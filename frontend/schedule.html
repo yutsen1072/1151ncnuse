@@ -8,109 +8,161 @@
   <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
   <style>
     :root {
-      --bg: #f4f3ef;
-      --card: #ffffff;
-      --primary: #5c768d;
-      --primary-hover: #485e72;
-      --sage: #7a9486;
-      --amber: #d4a373;
-      --danger: #b55d5d;
-      --text: #333a40;
-      --border: #dcdfe2;
+      --bg: #F8F8F5;
+      --surface: #FFFFFF;
+      --nav: #3D5241;
+      --primary: #7C9A82;
+      --primary-hover: #68856E;
+      --priority: #E8A598;
+      --conflict: #D98282;
+      --course-bg: #EDF3EE;
+      --course-text: #3D5241;
+      --text: #343D35;
+      --muted: #6D776E;
+      --border: #E5E8E2;
+      --table-head: #F4F6F2;
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); }
+    body {
+      margin: 0; min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+    }
 
     /* 頂部導覽列 */
     header {
-      background: var(--card); border-bottom: 1px solid var(--border);
+      background: var(--nav); color: #fff; border-bottom: 1px solid #344638;
       padding: 14px 28px; display: flex; justify-content: space-between; align-items: center;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
     }
-    header h1 { margin: 0; font-size: 1.25rem; color: var(--primary); }
-    .user-bar { display: flex; align-items: center; gap: 12px; font-size: 0.92rem; }
+    header h1 { margin: 0; font-size: 1.25rem; color: #fff; line-height: 1.4; }
+    .user-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 0.92rem; }
     .badge {
       padding: 4px 10px; border-radius: 20px; font-weight: 600; font-size: 0.82rem;
-      background: #e9eff4; color: var(--primary);
+      background: var(--course-bg); color: var(--nav);
     }
     .btn-outline {
-      padding: 6px 12px; border: 1px solid var(--border); background: #fff;
-      border-radius: 6px; cursor: pointer; font-size: 0.85rem; color: var(--text);
+      padding: 7px 12px; border: 1px solid rgba(255, 255, 255, 0.55);
+      background: transparent; border-radius: 6px; cursor: pointer;
+      font-size: 0.85rem; color: #fff;
     }
-    .btn-outline:hover { background: #f2f2ef; }
+    .btn-outline:hover { background: rgba(255, 255, 255, 0.14); }
 
     /* 主版面網格 */
     .main-layout {
       max-width: 1320px; margin: 24px auto; padding: 0 20px;
-      display: grid; grid-template-columns: 360px 1fr; gap: 24px; align-items: start;
+      display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+      gap: 24px; align-items: start;
     }
-    @media (max-width: 960px) { .main-layout { grid-template-columns: 1fr; } }
+    @media (max-width: 960px) { .main-layout { grid-template-columns: minmax(0, 1fr); } }
 
     .card {
-      background: var(--card); padding: 24px; border-radius: 14px;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.05); margin-bottom: 20px;
+      min-width: 0; background: var(--surface); padding: 24px; border-radius: 8px;
+      border: 1px solid var(--border); margin-bottom: 20px;
     }
     .card h2 {
-      margin: 0 0 16px; font-size: 1.1rem; color: var(--primary);
+      margin: 0 0 16px; font-size: 1.15rem; line-height: 1.4; color: var(--primary);
       border-bottom: 1px solid var(--border); padding-bottom: 10px;
     }
 
     /* 表單樣式 */
     .form-group { margin-bottom: 12px; }
-    label { display: block; margin-bottom: 5px; font-size: 0.88rem; font-weight: 500; }
+    label { display: block; margin-bottom: 6px; font-size: 0.9rem; font-weight: 600; }
     input, select {
-      width: 100%; padding: 9px 11px; border: 1px solid var(--border);
-      border-radius: 8px; font-size: 0.92rem; background: #fff;
+      width: 100%; padding: 10px 11px; border: 1px solid #C9D0D6;
+      border-radius: 6px; font-size: 0.95rem; background: var(--surface);
+      color: var(--text);
+    }
+    input:focus, select:focus {
+      outline: 2px solid rgba(124, 154, 130, 0.2);
+      border-color: var(--primary);
     }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .btn-submit {
-      width: 100%; padding: 11px; margin-top: 8px; background: var(--sage);
-      color: #fff; border: none; border-radius: 8px; font-size: 0.95rem;
+      width: 100%; padding: 12px; margin-top: 8px; background: var(--primary);
+      color: #fff; border: none; border-radius: 6px; font-size: 0.95rem;
       font-weight: 600; cursor: pointer;
     }
-    .btn-submit:hover { opacity: 0.92; }
+    .btn-submit:hover { background: var(--primary-hover); }
 
     /* 衝突警告區塊 */
     .conflict-box {
-      background: #fdf3f3; border: 1px solid #ecc8c8; border-radius: 10px;
+      background: #FBF0EF; border: 1px solid #EBC9C6; border-radius: 6px;
       padding: 14px 16px; margin-bottom: 18px;
     }
-    .conflict-box.clean { background: #eef6f1; border-color: #c5dfd0; color: #2d5a43; }
-    .conflict-title { font-weight: 700; color: var(--danger); margin-bottom: 8px; font-size: 0.95rem; }
-    .conflict-box.clean .conflict-title { color: #2d5a43; margin-bottom: 0; }
-    .conflict-list { margin: 0; padding-left: 18px; font-size: 0.88rem; color: #6e2b2b; }
+    .conflict-box.clean { background: #F0F4F0; border-color: #D4DED5; color: #4F6652; }
+    .conflict-title { font-weight: 700; color: #A44F4F; margin-bottom: 8px; font-size: 0.95rem; }
+    .conflict-box.clean .conflict-title { color: #4F6652; margin-bottom: 0; }
+    .conflict-list { margin: 0; padding-left: 18px; font-size: 0.9rem; color: #854747; }
     .conflict-list li { margin-bottom: 4px; }
 
     /* 課程清單表格 */
-    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin-top: 10px; }
-    th, td { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--border); }
-    th { color: var(--primary); font-weight: 600; background: #faf9f6; }
+    .table-wrap { width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+    table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 0.9rem; margin-top: 10px; }
+    th, td { padding: 11px 9px; text-align: left; border-bottom: 1px solid var(--border); line-height: 1.45; }
+    th { color: var(--primary); font-weight: 700; background: var(--table-head); }
+    tbody tr:hover { background: #F7F9F6; }
     .status-tag {
-      padding: 3px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; color: #fff;
+      display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 700;
     }
-    .status-confirmed { background: #4f772d; }
-    .status-pending { background: var(--amber); }
+    .status-confirmed { background: var(--course-bg); color: var(--course-text); }
+    .status-pending { background: #FCECE8; color: #744B47; }
     .btn-del {
-      padding: 4px 8px; background: #fbeaea; color: var(--danger);
-      border: 1px solid #ecc8c8; border-radius: 5px; cursor: pointer; font-size: 0.8rem;
+      padding: 5px 9px; background: #FBF0EF; color: #A44F4F;
+      border: 1px solid #EBC9C6; border-radius: 5px; cursor: pointer; font-size: 0.82rem;
     }
-    .btn-del:hover { background: var(--danger); color: #fff; }
+    .btn-del:hover { background: var(--conflict); border-color: var(--conflict); color: #fff; }
     .btn-confirm {
-      padding: 4px 8px; background: #e6f2ec; color: #2d5a43;
-      border: 1px solid #c5dfd0; border-radius: 5px; cursor: pointer; font-size: 0.8rem;
+      padding: 5px 9px; background: #F0F4F0; color: #4F6652;
+      border: 1px solid #D4DED5; border-radius: 5px; cursor: pointer; font-size: 0.82rem;
       margin-right: 4px;
     }
-    .btn-confirm:hover { background: #4f772d; color: #fff; }
+    .btn-confirm:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
 
     /* Toast 提示 */
     #toast {
       position: fixed; bottom: 24px; right: 24px; padding: 12px 18px;
-      border-radius: 8px; color: #fff; font-size: 0.9rem; font-weight: 500;
-      box-shadow: 0 6px 16px rgba(0,0,0,0.15); display: none; z-index: 999;
+      border-radius: 6px; color: #fff; font-size: 0.9rem; font-weight: 600;
+      display: none; z-index: 999;
     }
     .hidden { display: none !important; }
-    .legend { display: flex; gap: 14px; font-size: 0.82rem; margin-bottom: 10px; }
+    .calendar-heading {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 12px;
+    }
+    .legend { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 14px; font-size: 0.82rem; }
     .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+
+    .fc {
+      --fc-border-color: var(--border);
+      --fc-neutral-bg-color: var(--table-head);
+      --fc-neutral-text-color: var(--muted);
+      --fc-page-bg-color: var(--surface);
+      --fc-today-bg-color: #F3F7F3;
+      --fc-button-bg-color: var(--primary);
+      --fc-button-border-color: var(--primary);
+      --fc-button-hover-bg-color: var(--primary-hover);
+      --fc-button-hover-border-color: var(--primary-hover);
+      --fc-button-active-bg-color: var(--primary-hover);
+      --fc-button-active-border-color: var(--primary-hover);
+    }
+    .fc .fc-button { border-radius: 5px; box-shadow: none; }
+    .fc .fc-toolbar-title { color: var(--primary); font-size: 1.15rem; }
+
+    @media (max-width: 640px) {
+      header { align-items: flex-start; flex-direction: column; gap: 12px; padding: 16px; }
+      header h1 { font-size: 1.1rem; }
+      .user-bar { width: 100%; gap: 8px; }
+      .user-bar #user-info { flex: 1 1 100%; }
+      .main-layout { margin: 16px auto; padding: 0 12px; gap: 12px; }
+      .card { padding: 18px 14px; border-radius: 8px; margin-bottom: 12px; }
+      .calendar-heading { align-items: flex-start; flex-direction: column; }
+      .legend { justify-content: flex-start; margin: 0; }
+      .fc .fc-toolbar { flex-wrap: wrap; gap: 8px; }
+      .fc .fc-toolbar-title { font-size: 1rem; }
+      .fc .fc-button { padding: 0.35em 0.5em; font-size: 0.85rem; }
+      .fc .fc-view-harness { overflow-x: auto; }
+      #toast { right: 12px; bottom: 12px; left: 12px; text-align: center; }
+    }
   </style>
 </head>
 <body>
@@ -177,11 +229,12 @@
 
       <!-- FullCalendar 週日曆 -->
       <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-          <h2 style="border:none; margin:0; padding:0;">排課總覽日曆 <small id="drag-hint" style="font-weight:400; color:#666;"></small></h2>
+        <div class="calendar-heading">
+          <h2 style="border:none; margin:0; padding:0;">排課總覽日曆 <small id="drag-hint" style="font-weight:400; color:var(--muted);"></small></h2>
           <div class="legend">
-            <span><i class="dot" style="background:#4f772d;"></i>已核定 (confirmed)</span>
-            <span><i class="dot" style="background:#d4a373;"></i>志願待審 (pending)</span>
+            <span><i class="dot" style="background:var(--course-bg); border:1px solid var(--border);"></i>已核定 (confirmed)</span>
+            <span><i class="dot" style="background:var(--priority);"></i>志願待審 (pending)</span>
+            <span><i class="dot" style="background:var(--primary);"></i>空間借用 (booking)</span>
           </div>
         </div>
         <div id="calendar"></div>
@@ -190,22 +243,24 @@
       <!-- 課程明細列表 -->
       <div class="card">
         <h2>課程清單與管理</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>代碼</th>
-              <th>課程名稱</th>
-              <th>授課教師</th>
-              <th>教室</th>
-              <th>日期與時段</th>
-              <th>狀態</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="course-table-body">
-            <tr><td colspan="7" style="text-align:center;">載入資料中...</td></tr>
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>代碼</th>
+                <th>課程名稱</th>
+                <th>授課教師</th>
+                <th>教室</th>
+                <th>日期與時段</th>
+                <th>狀態</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="course-table-body">
+              <tr><td colspan="7" style="text-align:center;">載入資料中...</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>

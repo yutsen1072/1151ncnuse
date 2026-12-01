@@ -32,6 +32,16 @@ function clearMessage() {
   msgBox.className = "";
 }
 
+function refreshCaptcha() {
+  const randomBytes = new Uint32Array(1);
+  crypto.getRandomValues(randomBytes);
+  document.getElementById("captcha-code").textContent = String(randomBytes[0] % 10000).padStart(4, "0");
+  document.getElementById("login-captcha").value = "";
+}
+
+document.getElementById("captcha-refresh").addEventListener("click", refreshCaptcha);
+refreshCaptcha();
+
 // 處理註冊送出
 document.getElementById("register-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -65,10 +75,19 @@ document.getElementById("register-form").addEventListener("submit", async (e) =>
 // 處理登入送出
 document.getElementById("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const captchaInput = document.getElementById("login-captcha");
+  const captchaCode = document.getElementById("captcha-code").textContent;
+  if (captchaInput.value !== captchaCode) {
+    showMessage("數字驗證碼錯誤，請重新輸入", false);
+    refreshCaptcha();
+    return;
+  }
+
   const payload = {
     username: document.getElementById("login-username").value.trim(),
     password: document.getElementById("login-password").value,
   };
+  refreshCaptcha();
 
   try {
     const res = await fetch(`${API_BASE}/login`, {

@@ -1,23 +1,23 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 from passlib.context import CryptContext
-from database import get_session
-from models import User
+from backend.database import get_session
+from backend.models import User
 
 router = APIRouter(prefix="/api/auth", tags=["Auth 帳號驗證"])
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 class RegisterRequest(BaseModel):
     username: str
-    password: str
+    password: str = Field(min_length=8)
     name: str
     email: str
     role: str = "student"
 
 class LoginRequest(BaseModel):
     username: str
-    password: str
+    password: str = Field(min_length=8)
 
 @router.post("/register")
 def register(req: RegisterRequest, session: Session = Depends(get_session)):

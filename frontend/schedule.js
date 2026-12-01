@@ -20,7 +20,7 @@ document.addEventListener("DOMContentLoaded", () => {
 function showToast(msg, isError = false) {
   const toast = document.getElementById("toast");
   toast.textContent = msg;
-  toast.style.background = isError ? "#b55d5d" : "#4f772d";
+  toast.style.background = isError ? "#D98282" : "#7C9A82";
   toast.style.display = "block";
   setTimeout(() => {
     toast.style.display = "none";
@@ -143,12 +143,14 @@ async function loadAllScheduleData() {
     const courses = await res.json();
 
     // 更新日曆事件
+    // 更新日曆事件（包含課程 + 藍色空間借用）
     calendar.removeAllEvents();
     calendar.addEventSource(courses);
 
-    // 更新下方表格
-    renderCourseTable(courses);
-
+    // 過濾掉空間借用，下方表格只顯示正式課程
+    const onlyCourses = courses.filter((item) => !item.is_booking);
+    renderCourseTable(onlyCourses);
+    
     // 若為管理員，同步執行衝堂偵測
     if (currentUser.role === "admin") {
       await loadConflicts();

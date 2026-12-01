@@ -2,9 +2,9 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, select
 
-from database import get_session
-from models import Classroom, User
-from routers import auth, schedule  # 補上 auth
+from backend.database import get_session
+from backend.models import Classroom, User
+from backend.routers import auth, schedule  # 補上 auth
 
 app = FastAPI(title="管院空間與排課整合系統 API")
 

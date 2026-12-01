@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from database import get_session
-from models import Booking, Classroom, Course, User
+from backend.database import get_session
+from backend.models import Course, Classroom, Course, User
 
 router = APIRouter(prefix="/api/courses", tags=["Schedule (志願排課模組)"])
 
@@ -42,7 +42,7 @@ class CourseMove(BaseModel):
 
 
 # ==========================================
-# 1. 取得課程清單 (支援依老師篩選，同時回傳 FullCalendar 格式欄位)
+# 1. 取得課程清單 (包含已核准空間借用，供 FullCalendar 渲染)
 # ==========================================
 @router.get("")
 def get_courses(
@@ -76,12 +76,34 @@ def get_courses(
             "start_time": str(c.start_time),
             "end_time": str(c.end_time),
             "status": c.status,
-            # 以下三個欄位專供前端 FullCalendar 週日曆直接渲染使用
+            # 以下欄位專供前端 FullCalendar 週日曆直接渲染使用
             "title": f"[{room_code}] {c.course_name} ({teacher_name})",
             "start": f"{c.course_date}T{c.start_time}",
             "end": f"{c.course_date}T{c.end_time}",
-            "color": "#4f772d" if c.status == "confirmed" else "#d4a373",
+            "backgroundColor": "#EDF3EE" if c.status == "confirmed" else "#E8A598",
+            "borderColor": "#E5E8E2" if c.status == "confirmed" else "#D99A8F",
+            "textColor": "#3D5241",
         })
+
+    # 將已核准的空間借用一併加入日曆事件，方便管理員排課時避開活動時段
+    approved_bookings = session.exec(
+        select(Booking).where(Booking.status.in_(["approved", "checked_out"]))
+    ).all()
+
+    for b in approved_bookings:
+        room_code = rooms_map.get(b.classroom_id, "未定教室") if b.classroom_id else "未定教室"
+        result.append({
+            "id": f"booking-{b.id}",
+            "title": f"[{room_code}] 活動：{b.purpose}",
+            "start": f"{b.booking_date}T{b.start_time}",
+            "end": f"{b.booking_date}T{b.end_time}",
+            "backgroundColor": "#DDE8DF",
+            "borderColor": "#BFCFC2",
+            "textColor": "#3D5241",
+            "editable": False,       # 空間借用不可在排課日曆直接拖曳
+            "is_booking": True,      # 標記為空間借用，避免混入下方課程管理表格
+        })
+
     return result
 
 
@@ -130,7 +152,7 @@ def get_schedule_conflicts(session: Session = Depends(get_session)):
                     "course_ids": [c1.id, c2.id],
                 })
 
-    # B. 完整款整合：檢查排課是否與「空間借用模組」已核准的借用衝突
+    # B. 跨模組整合：檢查排課是否與「空間借用模組」已核准的借用衝突
     for c in courses:
         if not c.classroom_id:
             continue
