@@ -1,5 +1,19 @@
 const COURSE_API = "http://127.0.0.1:8000/api/courses";
-
+const LUNCH_BREAK_MESSAGE = "下午課程最早需從 13:30 開始（12:00 - 13:30 為午休時間）";
+const LESSON_PERIODS = [
+  { code: "A", start: "08:10", end: "09:00" },
+  { code: "B", start: "09:10", end: "10:00" },
+  { code: "C", start: "10:10", end: "11:00" },
+  { code: "D", start: "11:10", end: "12:00" },
+  { code: "E", start: "13:30", end: "14:20" },
+  { code: "F", start: "14:30", end: "15:20" },
+  { code: "G", start: "15:30", end: "16:20" },
+  { code: "H", start: "16:30", end: "17:20" },
+  { code: "I", start: "17:30", end: "18:20" },
+  { code: "J", start: "18:30", end: "19:20" },
+  { code: "K", start: "19:30", end: "20:20" },
+  { code: "L", start: "20:30", end: "21:20" },
+];
 // 讀取登入使用者資訊；若直接開啟頁面未登入，預設提供一組教師測試帳號方便檢視
 let currentUser = JSON.parse(localStorage.getItem("currentUser")) || {
   id: 1,
@@ -7,12 +21,29 @@ let currentUser = JSON.parse(localStorage.getItem("currentUser")) || {
   role: "teacher",
 };
 
-let calendar = null;
+let is24Hour = localStorage.getItem("scheduleTimeFormat") !== "12";
+let scheduleEvents = [];
+let conflictingEventIds = new Set();
+let scheduleWeekDate = new Date();
+let scheduleMonthDate = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let activeScheduleView = "week";
 
 // 初始化頁面
 document.addEventListener("DOMContentLoaded", () => {
   applyRoleUI();
-  initCalendar();
+  document.querySelectorAll("#timeFormatSegmented [data-format]").forEach((button) => {
+    button.addEventListener("click", () => setTimeFormat(button.dataset.format));
+  });
+  document.getElementById("calendar-prev").addEventListener("click", () => navigateCalendar(-1));
+  document.getElementById("calendar-next").addEventListener("click", () => navigateCalendar(1));
+  document.getElementById("calendar-today").addEventListener("click", goToToday);
+  document.querySelectorAll(".calendar-view-btn").forEach((button) => {
+    button.addEventListener("click", () => setScheduleView(button.dataset.view));
+  });
+  updateTimeFormatButton();
+  renderWeekGrid();
+  renderMonthGrid();
+  setScheduleView("week");
   loadAllScheduleData();
 });
 
@@ -20,11 +51,20 @@ document.addEventListener("DOMContentLoaded", () => {
 function showToast(msg, isError = false) {
   const toast = document.getElementById("toast");
   toast.textContent = msg;
-  toast.style.background = isError ? "#D98282" : "#7C9A82";
+  toast.style.background = isError ? "#D38882" : "#7F988D";
   toast.style.display = "block";
   setTimeout(() => {
     toast.style.display = "none";
   }, 3200);
+}
+
+function timeToMinutes(value) {
+  const [hours, minutes] = value.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+function overlapsLunchBreak(startTime, endTime) {
+  return timeToMinutes(startTime) < 13 * 60 + 30 && timeToMinutes(endTime) > 12 * 60;
 }
 
 // 依據登入身分調整畫面權限與欄位
@@ -35,21 +75,19 @@ function applyRoleUI() {
   const isAdmin = currentUser.role === "admin";
   const isTeacher = currentUser.role === "teacher";
 
-  // 學生僅能瀏覽日曆，隱藏新增表單與衝堂面板
+  // 學生僅能瀏覽日曆，隱藏新增表單與衝突明細
   document.getElementById("form-card").classList.toggle("hidden", !isAdmin && !isTeacher);
-  document.getElementById("conflict-panel").classList.toggle("hidden", !isAdmin);
+  document.getElementById("conflict-list").classList.toggle("hidden", !isAdmin);
 
   if (isTeacher) {
     document.getElementById("form-title").textContent = "教師登記排課志願";
     document.getElementById("submit-course-btn").textContent = "送出志願登記";
     document.getElementById("teacher-id").value = currentUser.id;
     document.getElementById("teacher-id").readOnly = true;
-    document.getElementById("drag-hint").textContent = "（教師僅可檢視，管理員可拖曳調整時段）";
   } else if (isAdmin) {
     document.getElementById("form-title").textContent = "管理員直接指派排課";
     document.getElementById("submit-course-btn").textContent = "確認並排入課表";
     document.getElementById("teacher-id").readOnly = false;
-    document.getElementById("drag-hint").textContent = "（支援滑鼠直接拖曳課程方塊調整日期與時間）";
   }
 }
 
@@ -62,9 +100,8 @@ function switchDemoRole() {
   }
   localStorage.setItem("currentUser", JSON.stringify(currentUser));
   applyRoleUI();
-  if (calendar) {
-    calendar.setOption("editable", currentUser.role === "admin");
-  }
+  renderWeekGrid();
+  renderMonthGrid();
   loadAllScheduleData();
   showToast(`已切換為 ${currentUser.role} 身分檢視`);
 }
@@ -74,64 +111,465 @@ function logout() {
   window.location.href = "index.html";
 }
 
-// 初始化 FullCalendar 週日曆
-function initCalendar() {
-  const calendarEl = document.getElementById("calendar");
-  calendar = new FullCalendar.Calendar(calendarEl, {
-    initialView: "timeGridWeek",
-    locale: "zh-tw",
-    slotMinTime: "08:00:00",
-    slotMaxTime: "21:00:00",
-    allDaySlot: false,
-    height: "auto",
-    headerToolbar: {
-      left: "prev,next today",
-      center: "title",
-      right: "dayGridMonth,timeGridWeek",
-    },
-    // 僅管理員允許滑鼠拖曳調整時間
-    editable: currentUser.role === "admin",
-    eventDrop: async function (info) {
-      await handleCalendarDrag(info);
-    },
-    eventResize: async function (info) {
-      await handleCalendarDrag(info);
-    },
-  });
-  calendar.render();
+function localDateString(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
-// 處理管理員滑鼠 Drag & Drop 拖曳更新時段 (呼叫 PATCH /api/courses/{id}/move)
-async function handleCalendarDrag(info) {
-  const event = info.event;
-  const start = event.start;
-  const end = event.end || new Date(start.getTime() + 60 * 60 * 1000);
+function getWeekDates(date) {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  start.setDate(start.getDate() - start.getDay());
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(start);
+    day.setDate(start.getDate() + index);
+    return day;
+  });
+}
 
-  const courseDate = start.toISOString().split("T")[0];
-  const startTime = start.toTimeString().slice(0, 8);
-  const endTime = end.toTimeString().slice(0, 8);
+function getEventClock(event, key) {
+  const props = event.extendedProps || {};
+  const directTime = event[`${key}_time`] || props[`${key}_time`];
+  if (typeof directTime === "string") return directTime.slice(0, 5);
 
+  const value = event[key] || props[key];
+  if (value instanceof Date) {
+    return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
+  }
+  if (typeof value === "string") {
+    const match = value.match(/T(\d{2}:\d{2})/);
+    return match ? match[1] : value.slice(0, 5);
+  }
+  return "";
+}
+
+function getEventDate(event) {
+  const props = event.extendedProps || {};
+  const explicitDate = event.course_date || event.booking_date || props.course_date || props.booking_date;
+  if (typeof explicitDate === "string") return explicitDate.slice(0, 10);
+  const start = event.start || props.start;
+  if (start instanceof Date) return localDateString(start);
+  if (typeof start === "string") return start.slice(0, 10);
+  return "";
+}
+
+function getEventPeriodSpan(event) {
+  const startTime = getEventClock(event, "start");
+  const endTime = getEventClock(event, "end");
+  if (!startTime || !endTime) return null;
+  const startMinute = timeToMinutes(startTime);
+  const endMinute = timeToMinutes(endTime);
+  const occupied = LESSON_PERIODS
+    .map((period, index) => ({
+      index,
+      start: timeToMinutes(period.start),
+      end: timeToMinutes(period.end),
+    }))
+    .filter((period) => startMinute < period.end && endMinute > period.start);
+  if (occupied.length === 0) return null;
+  return { first: occupied[0].index, last: occupied[occupied.length - 1].index };
+}
+
+function formatPeriodSpan(span) {
+  const startCode = LESSON_PERIODS[span.first].code;
+  const endCode = LESSON_PERIODS[span.last].code;
+  return startCode === endCode ? startCode : `${startCode}–${endCode}`;
+}
+
+function formatPeriodTime(value) {
+  const [hours, minutes] = value.split(":").map(Number);
+  const date = new Date(2000, 0, 1, hours, minutes);
+  return new Intl.DateTimeFormat("zh-TW", is24Hour
+    ? { hour: "2-digit", minute: "2-digit", hour12: false }
+    : { hour: "numeric", minute: "2-digit", hour12: true }).format(date);
+}
+
+function getEventText(event) {
+  const props = event.extendedProps || {};
+  const isBooking = Boolean(event.is_booking || props.is_booking);
+  return {
+    isBooking,
+    name: isBooking ? props.purpose || event.purpose || "未命名活動" : props.course_name || event.course_name || event.title || "未命名課程",
+    room: props.room_code || event.room_code || "未定教室",
+    teacher: props.teacher_name || event.teacher_name || "",
+  };
+}
+
+function updateTimeFormatButton() {
+  const activeFormat = is24Hour ? "24" : "12";
+  document.querySelectorAll("#timeFormatSegmented [data-format]").forEach((button) => {
+    const isActive = button.dataset.format === activeFormat;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
+  });
+}
+
+function setTimeFormat(format) {
+  is24Hour = format === "24";
+  localStorage.setItem("scheduleTimeFormat", is24Hour ? "24" : "12");
+  updateTimeFormatButton();
+  renderWeekGrid();
+}
+
+function updateCalendarControls() {
+  const range = document.getElementById("calendar-range");
+  if (!range) return;
+  if (activeScheduleView === "month") {
+    range.textContent = `${scheduleMonthDate.getFullYear()}年${scheduleMonthDate.getMonth() + 1}月`;
+    return;
+  }
+  const week = getWeekDates(scheduleWeekDate);
+  const formatter = new Intl.DateTimeFormat("zh-TW", { year: "numeric", month: "numeric", day: "numeric" });
+  range.textContent = `${formatter.format(week[0])} – ${formatter.format(week[6])}`;
+}
+
+function setScheduleView(view) {
+  activeScheduleView = view === "month" ? "month" : "week";
+  document.getElementById("period-grid-wrap").classList.toggle("hidden", activeScheduleView !== "week");
+  document.getElementById("calendar-month").classList.toggle("hidden", activeScheduleView !== "month");
+  document.querySelectorAll(".calendar-view-btn").forEach((button) => {
+    const isActive = button.dataset.view === activeScheduleView;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
+  });
+  if (activeScheduleView === "month") {
+    scheduleMonthDate = new Date(scheduleWeekDate.getFullYear(), scheduleWeekDate.getMonth(), 1);
+    renderMonthGrid();
+  } else {
+    renderWeekGrid();
+  }
+  updateCalendarControls();
+}
+
+function navigateCalendar(direction) {
+  if (activeScheduleView === "month") {
+    scheduleMonthDate = new Date(scheduleMonthDate.getFullYear(), scheduleMonthDate.getMonth() + direction, 1);
+    scheduleWeekDate = new Date(scheduleMonthDate);
+    renderMonthGrid();
+  } else {
+    scheduleWeekDate.setDate(scheduleWeekDate.getDate() + direction * 7);
+    renderWeekGrid();
+  }
+  updateCalendarControls();
+}
+
+function goToToday() {
+  const today = new Date();
+  scheduleWeekDate = today;
+  scheduleMonthDate = new Date(today.getFullYear(), today.getMonth(), 1);
+  if (activeScheduleView === "month") renderMonthGrid();
+  else renderWeekGrid();
+  updateCalendarControls();
+}
+
+function createPeriodGridCell(date, period, dayIndex) {
+  const cell = document.createElement("button");
+  cell.type = "button";
+  cell.className = "period-grid-cell";
+  cell.style.gridColumn = String(dayIndex + 2);
+  const periodIndex = LESSON_PERIODS.indexOf(period);
+  cell.style.gridRow = String(periodIndex + 2);
+  cell.setAttribute("aria-label", `${localDateString(date)} ${period.code} 節`);
+  cell.addEventListener("click", () => fillCourseForm(date, period));
+  cell.addEventListener("dragover", (event) => {
+    if (currentUser.role === "admin") {
+      event.preventDefault();
+      cell.classList.add("drag-over");
+    }
+  });
+  cell.addEventListener("dragleave", () => cell.classList.remove("drag-over"));
+  cell.addEventListener("drop", async (event) => {
+    event.preventDefault();
+    cell.classList.remove("drag-over");
+    const courseId = event.dataTransfer.getData("text/plain");
+    const course = scheduleEvents.find((item) => String(item.id) === courseId);
+    if (course) await moveCourseToPeriod(course, date, periodIndex);
+  });
+  return cell;
+}
+
+function fillCourseForm(date, period) {
+  if (document.getElementById("form-card").classList.contains("hidden")) return;
+  document.getElementById("course-date").value = localDateString(date);
+  document.getElementById("start-time").value = period.start;
+  document.getElementById("end-time").value = period.end;
+}
+
+function getGridEventItems(dates) {
+  const dateIndexes = new Map(dates.map((date, index) => [localDateString(date), index]));
+  const items = scheduleEvents.map((event) => {
+    const dayIndex = dateIndexes.get(getEventDate(event));
+    if (dayIndex === undefined) return null;
+    const span = getEventPeriodSpan(event);
+    const startTime = getEventClock(event, "start");
+    const endTime = getEventClock(event, "end");
+    if (!span) return null;
+    return {
+      event,
+      dayIndex,
+      span,
+      startMinute: timeToMinutes(startTime),
+      endMinute: timeToMinutes(endTime),
+    };
+  }).filter(Boolean);
+
+  for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
+    const dailyItems = items.filter((item) => item.dayIndex === dayIndex)
+      .sort((a, b) => a.startMinute - b.startMinute);
+    const laneEnds = [];
+    dailyItems.forEach((item) => {
+      let lane = laneEnds.findIndex((end) => end <= item.startMinute);
+      if (lane === -1) lane = laneEnds.length;
+      laneEnds[lane] = item.endMinute;
+      item.lane = lane;
+    });
+    dailyItems.forEach((item) => {
+      const overlappingItems = dailyItems.filter(
+        (other) => item.startMinute < other.endMinute && item.endMinute > other.startMinute
+      );
+      item.laneCount = Math.max(...overlappingItems.map((other) => other.lane + 1));
+    });
+  }
+  return items;
+}
+
+function createPeriodEventCard(item) {
+  const event = item.event;
+  const props = event.extendedProps || event;
+  const { isBooking, name, room, teacher } = getEventText(event);
+  const span = item.span;
+  const card = document.createElement("article");
+  card.className = "period-event";
+  if (isBooking) card.classList.add("schedule-booking");
+  else card.classList.add(props.status === "confirmed" ? "status-confirmed" : "status-pending");
+  if (conflictingEventIds.has(String(event.id))) card.classList.add("schedule-conflict");
+  card.style.gridColumn = String(item.dayIndex + 2);
+  card.style.gridRow = `${span.first + 2} / ${span.last + 3}`;
+  const laneCount = item.laneCount || 1;
+  card.style.width = `calc(${100 / laneCount}% - 8px)`;
+  card.style.marginLeft = `calc(${(item.lane || 0) * 100 / laneCount}% + 4px)`;
+  if (span) {
+    const range = document.createElement("div");
+    range.className = "period-event-range";
+    range.textContent = formatPeriodSpan(span);
+    card.appendChild(range);
+  }
+  const title = document.createElement("div");
+  title.className = "period-event-name";
+  title.textContent = name;
+  card.appendChild(title);
+  const meta = document.createElement("div");
+  meta.className = "period-event-meta";
+  meta.textContent = [room, !isBooking && teacher].filter(Boolean).join(" · ");
+  card.appendChild(meta);
+
+  if (currentUser.role === "admin" && !isBooking) {
+    card.draggable = true;
+    card.addEventListener("dragstart", (dragEvent) => {
+      dragEvent.dataTransfer.setData("text/plain", String(event.id));
+      dragEvent.dataTransfer.effectAllowed = "move";
+    });
+  }
+  return card;
+}
+
+function renderWeekGrid() {
+  const grid = document.getElementById("period-grid");
+  if (!grid) return;
+  grid.replaceChildren();
+  const dates = getWeekDates(scheduleWeekDate);
+  const today = localDateString(new Date());
+  document.querySelectorAll(".period-weekday-name span").forEach((label, index) => {
+    label.classList.toggle("is-today", localDateString(dates[index]) === today);
+  });
+  const corner = document.createElement("div");
+  corner.className = "period-grid-corner";
+  corner.textContent = "節 / 時間";
+  corner.style.gridColumn = "1";
+  corner.style.gridRow = "1";
+  grid.appendChild(corner);
+
+  dates.forEach((date, index) => {
+    const day = document.createElement("div");
+    day.className = "period-grid-day";
+    day.style.gridColumn = String(index + 2);
+    day.style.gridRow = "1";
+    const dateLabel = document.createElement("span");
+    dateLabel.textContent = `${date.getMonth() + 1}/${date.getDate()}`;
+    dateLabel.classList.toggle("is-today", localDateString(date) === today);
+    day.appendChild(dateLabel);
+    grid.appendChild(day);
+  });
+
+  LESSON_PERIODS.forEach((period, index) => {
+    const row = index + 2;
+    const label = document.createElement("div");
+    label.className = "period-label";
+    label.style.gridColumn = "1";
+    label.style.gridRow = String(row);
+    const code = document.createElement("strong");
+    code.textContent = period.code;
+    const startTime = document.createElement("span");
+    startTime.className = "period-time";
+    startTime.textContent = formatPeriodTime(period.start);
+    const endTime = document.createElement("span");
+    endTime.className = "period-time";
+    endTime.textContent = formatPeriodTime(period.end);
+    label.append(code, startTime, endTime);
+    grid.appendChild(label);
+    dates.forEach((date, dayIndex) => grid.appendChild(createPeriodGridCell(date, period, dayIndex)));
+  });
+
+  getGridEventItems(dates).forEach((item) => grid.appendChild(createPeriodEventCard(item)));
+  updateCalendarControls();
+}
+
+function createMonthEventCard(event) {
+  const props = event.extendedProps || event;
+  const { isBooking, name, room, teacher } = getEventText(event);
+  const card = document.createElement("div");
+  card.className = "month-event";
+  if (isBooking) card.classList.add("schedule-booking");
+  else card.classList.add(props.status === "confirmed" ? "status-confirmed" : "status-pending");
+  if (conflictingEventIds.has(String(event.id))) card.classList.add("schedule-conflict");
+
+  const span = getEventPeriodSpan(event);
+  if (span) {
+    const range = document.createElement("div");
+    range.textContent = formatPeriodSpan(span);
+    card.appendChild(range);
+  }
+  const title = document.createElement("div");
+  title.className = "month-event-name";
+  title.textContent = name;
+  card.appendChild(title);
+  const meta = document.createElement("div");
+  meta.className = "month-event-meta";
+  meta.textContent = [room, !isBooking && teacher].filter(Boolean).join(" · ");
+  card.appendChild(meta);
+
+  if (currentUser.role === "admin" && !isBooking) {
+    card.draggable = true;
+    card.addEventListener("dragstart", (dragEvent) => {
+      dragEvent.dataTransfer.setData("text/plain", String(event.id));
+      dragEvent.dataTransfer.effectAllowed = "move";
+    });
+  }
+  return card;
+}
+
+function renderMonthGrid() {
+  const grid = document.getElementById("month-grid");
+  if (!grid) return;
+  grid.replaceChildren();
+
+  const year = scheduleMonthDate.getFullYear();
+  const month = scheduleMonthDate.getMonth();
+  const today = localDateString(new Date());
+  const firstWeekday = new Date(year, month, 1).getDay();
+  const dayCount = new Date(year, month + 1, 0).getDate();
+  const weekCount = Math.ceil((firstWeekday + dayCount) / 7);
+  grid.style.gridTemplateRows = `36px repeat(${weekCount}, minmax(110px, auto))`;
+
+  ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].forEach((name, index) => {
+    const heading = document.createElement("div");
+    heading.className = "month-weekday";
+    heading.style.gridColumn = String(index + 1);
+    heading.style.gridRow = "1";
+    heading.textContent = name;
+    grid.appendChild(heading);
+  });
+
+  for (let slot = 0; slot < weekCount * 7; slot += 1) {
+    const dayNumber = slot - firstWeekday + 1;
+    const cell = document.createElement("div");
+    cell.className = "month-cell";
+    cell.style.gridColumn = String((slot % 7) + 1);
+    cell.style.gridRow = String(Math.floor(slot / 7) + 2);
+
+    if (dayNumber < 1 || dayNumber > dayCount) {
+      cell.classList.add("empty");
+      grid.appendChild(cell);
+      continue;
+    }
+
+    const date = new Date(year, month, dayNumber);
+    const dateLabel = document.createElement("div");
+    dateLabel.className = "month-date";
+    const dateText = document.createElement("span");
+    dateText.textContent = String(dayNumber);
+    dateText.classList.toggle("is-today", localDateString(date) === today);
+    dateLabel.appendChild(dateText);
+    cell.appendChild(dateLabel);
+    const eventList = document.createElement("div");
+    eventList.className = "month-events";
+    scheduleEvents
+      .filter((event) => getEventDate(event) === localDateString(date))
+      .forEach((event) => eventList.appendChild(createMonthEventCard(event)));
+    cell.appendChild(eventList);
+
+    cell.addEventListener("dragover", (dragEvent) => {
+      if (currentUser.role === "admin") dragEvent.preventDefault();
+    });
+    cell.addEventListener("drop", async (dropEvent) => {
+      if (currentUser.role !== "admin") return;
+      dropEvent.preventDefault();
+      const courseId = dropEvent.dataTransfer.getData("text/plain");
+      const course = scheduleEvents.find((item) => String(item.id) === courseId);
+      if (course && !course.is_booking) await moveCourseToDate(course, date);
+    });
+    grid.appendChild(cell);
+  }
+  updateCalendarControls();
+}
+
+async function moveCourseToPeriod(course, date, startPeriodIndex) {
+  const span = getEventPeriodSpan(course);
+  if (!span) return;
+  const periodCount = span.last - span.first + 1;
+  const endPeriodIndex = startPeriodIndex + periodCount - 1;
+  if (endPeriodIndex >= LESSON_PERIODS.length) {
+    showToast("課程超出當日最後一節，無法移動", true);
+    return;
+  }
+  const startTime = LESSON_PERIODS[startPeriodIndex].start;
+  const endTime = LESSON_PERIODS[endPeriodIndex].end;
+  if (overlapsLunchBreak(startTime, endTime)) {
+    showToast(LUNCH_BREAK_MESSAGE, true);
+    return;
+  }
+  await saveCourseMove(course, date, startTime, endTime);
+}
+
+async function moveCourseToDate(course, date) {
+  const startTime = getEventClock(course, "start");
+  const endTime = getEventClock(course, "end");
+  if (!startTime || !endTime) return;
+  if (overlapsLunchBreak(startTime, endTime)) {
+    showToast(LUNCH_BREAK_MESSAGE, true);
+    return;
+  }
+  await saveCourseMove(course, date, startTime, endTime);
+}
+
+async function saveCourseMove(course, date, startTime, endTime) {
+  const courseDate = localDateString(date);
   try {
-    const res = await fetch(`${COURSE_API}/${event.id}/move`, {
+    const res = await fetch(`${COURSE_API}/${course.id}/move`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        course_date: courseDate,
-        start_time: startTime,
-        end_time: endTime,
-      }),
+      body: JSON.stringify({ course_date: courseDate, start_time: `${startTime}:00`, end_time: `${endTime}:00` }),
     });
     const data = await res.json();
     if (!res.ok) {
       showToast(data.detail || "拖曳更新失敗", true);
-      info.revert();
       return;
     }
-    showToast(`已將「${event.title}」調整至 ${courseDate} ${startTime.slice(0, 5)}-${endTime.slice(0, 5)}`);
-    loadAllScheduleData();
-  } catch (err) {
-    showToast("連線後端失敗，已還原位置", true);
-    info.revert();
+    showToast(`已將「${course.course_name || course.title}」調整至 ${courseDate} ${startTime.slice(0, 5)}-${endTime.slice(0, 5)}`);
+    await loadAllScheduleData();
+  } catch (error) {
+    showToast("連線後端失敗，課程時段未更新", true);
   }
 }
 
@@ -141,20 +579,17 @@ async function loadAllScheduleData() {
     // 老師登入時可選擇看全部課表或只看自己；此處撈全部課表方便參考空堂，並在操作鈕做權限控管
     const res = await fetch(COURSE_API);
     const courses = await res.json();
+    scheduleEvents = courses;
+    conflictingEventIds = new Set();
 
-    // 更新日曆事件
-    // 更新日曆事件（包含課程 + 藍色空間借用）
-    calendar.removeAllEvents();
-    calendar.addEventSource(courses);
+    renderWeekGrid();
+    renderMonthGrid();
 
     // 過濾掉空間借用，下方表格只顯示正式課程
     const onlyCourses = courses.filter((item) => !item.is_booking);
     renderCourseTable(onlyCourses);
     
-    // 若為管理員，同步執行衝堂偵測
-    if (currentUser.role === "admin") {
-      await loadConflicts();
-    }
+    await loadConflicts();
   } catch (err) {
     showToast("無法讀取排課資料，請確認 FastAPI 後端是否啟動", true);
   }
@@ -166,24 +601,45 @@ async function loadConflicts() {
   const summary = document.getElementById("conflict-summary");
   const list = document.getElementById("conflict-list");
 
+  panel.classList.remove("clean");
+  panel.classList.add("checking");
+  summary.textContent = "正在檢查排課與空間借用衝突...";
+  list.innerHTML = "";
   try {
     const res = await fetch(`${COURSE_API}/conflicts`);
     const data = await res.json();
+    conflictingEventIds = new Set(
+      data.conflicts.flatMap((conflict) => [
+        ...(conflict.course_ids || []).map(String),
+        ...(conflict.booking_id === undefined ? [] : [`booking-${conflict.booking_id}`]),
+      ])
+    );
+    renderWeekGrid();
+    renderMonthGrid();
 
-    list.innerHTML = "";
     if (data.total_conflicts === 0) {
+      panel.classList.remove("checking");
       panel.classList.add("clean");
       summary.textContent = "目前排課與空間借用均無任何時間衝突";
     } else {
+      panel.classList.remove("checking");
       panel.classList.remove("clean");
-      summary.textContent = `偵測到 ${data.total_conflicts} 筆排課／空間衝堂，請拖曳日曆或調整時段：`;
-      data.conflicts.forEach((c) => {
-        const li = document.createElement("li");
-        li.textContent = `【${c.type}】(${c.date}) ${c.detail}`;
-        list.appendChild(li);
-      });
+      if (currentUser.role === "admin") {
+        summary.textContent = `偵測到 ${data.total_conflicts} 筆排課／空間衝堂，請拖曳課表或調整時段：`;
+        data.conflicts.forEach((c) => {
+          const li = document.createElement("li");
+          li.textContent = `【${c.type}】(${c.date}) ${c.detail}`;
+          list.appendChild(li);
+        });
+      } else {
+        summary.textContent = `偵測到 ${data.total_conflicts} 筆排課／空間衝堂，管理員正在確認。`;
+      }
     }
   } catch (err) {
+    panel.classList.remove("checking", "clean");
+    conflictingEventIds = new Set();
+    renderWeekGrid();
+    renderMonthGrid();
     summary.textContent = "衝突偵測載入失敗";
   }
 }
@@ -230,6 +686,13 @@ function renderCourseTable(courses) {
 // 送出新增排課志願 / 管理員直接排課 (POST /api/courses)
 document.getElementById("course-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const startTime = document.getElementById("start-time").value;
+  const endTime = document.getElementById("end-time").value;
+  if (overlapsLunchBreak(startTime, endTime)) {
+    showToast(LUNCH_BREAK_MESSAGE, true);
+    return;
+  }
+
   const roomVal = document.getElementById("classroom-id").value.trim();
 
   const payload = {
@@ -238,8 +701,8 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
     teacher_id: parseInt(document.getElementById("teacher-id").value, 10),
     classroom_id: roomVal ? parseInt(roomVal, 10) : null,
     course_date: document.getElementById("course-date").value,
-    start_time: document.getElementById("start-time").value + ":00",
-    end_time: document.getElementById("end-time").value + ":00",
+    start_time: startTime + ":00",
+    end_time: endTime + ":00",
     status: currentUser.role === "admin" ? "confirmed" : "pending",
   };
 

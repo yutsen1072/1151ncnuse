@@ -5,9 +5,19 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from backend.database import get_session
-from backend.models import Course, Classroom, Course, User
+from backend.models import Booking, Course, Classroom, User
 
 router = APIRouter(prefix="/api/courses", tags=["Schedule (志願排課模組)"])
+LUNCH_BREAK_START = time(12, 0)
+LUNCH_BREAK_END = time(13, 30)
+LUNCH_BREAK_ERROR = "下午課程最早需從 13:30 開始（12:00 - 13:30 為午休時間）"
+
+
+def validate_course_time(start_time: time, end_time: time) -> None:
+    if start_time >= end_time:
+        raise HTTPException(status_code=400, detail="結束時間必須晚於開始時間")
+    if start_time < LUNCH_BREAK_END and end_time > LUNCH_BREAK_START:
+        raise HTTPException(status_code=400, detail=LUNCH_BREAK_ERROR)
 
 
 # ==========================================
@@ -76,13 +86,13 @@ def get_courses(
             "start_time": str(c.start_time),
             "end_time": str(c.end_time),
             "status": c.status,
-            # 以下欄位專供前端 FullCalendar 週日曆直接渲染使用
+            # Keep date-time fields compatible with the custom calendar views.
             "title": f"[{room_code}] {c.course_name} ({teacher_name})",
             "start": f"{c.course_date}T{c.start_time}",
             "end": f"{c.course_date}T{c.end_time}",
-            "backgroundColor": "#EDF3EE" if c.status == "confirmed" else "#E8A598",
-            "borderColor": "#E5E8E2" if c.status == "confirmed" else "#D99A8F",
-            "textColor": "#3D5241",
+            "backgroundColor": "#E4EEF3" if c.status == "confirmed" else "#F8E7DD",
+            "borderColor": "#9BB3CD" if c.status == "confirmed" else "#E09A78",
+            "textColor": "#34475C" if c.status == "confirmed" else "#663B26",
         })
 
     # 將已核准的空間借用一併加入日曆事件，方便管理員排課時避開活動時段
@@ -95,11 +105,14 @@ def get_courses(
         result.append({
             "id": f"booking-{b.id}",
             "title": f"[{room_code}] 活動：{b.purpose}",
+            "room_code": room_code,
+            "purpose": b.purpose,
             "start": f"{b.booking_date}T{b.start_time}",
             "end": f"{b.booking_date}T{b.end_time}",
-            "backgroundColor": "#DDE8DF",
-            "borderColor": "#BFCFC2",
-            "textColor": "#3D5241",
+            "backgroundColor": "#F7ECD7",
+            "borderColor": "#DFB273",
+            "textColor": "#614722",
+            "classNames": ["schedule-booking"],
             "editable": False,       # 空間借用不可在排課日曆直接拖曳
             "is_booking": True,      # 標記為空間借用，避免混入下方課程管理表格
         })
@@ -175,8 +188,7 @@ def get_schedule_conflicts(session: Session = Depends(get_session)):
 # ==========================================
 @router.post("")
 def create_course(payload: CourseCreate, session: Session = Depends(get_session)):
-    if payload.start_time >= payload.end_time:
-        raise HTTPException(status_code=400, detail="結束時間必須晚於開始時間")
+    validate_course_time(payload.start_time, payload.end_time)
 
     new_course = Course(**payload.model_dump())
     session.add(new_course)
@@ -205,11 +217,12 @@ def update_course(
         raise HTTPException(status_code=403, detail="權限不足：老師只能修改自己的課程")
 
     update_data = payload.model_dump(exclude_unset=True)
+    validate_course_time(
+        update_data.get("start_time", course.start_time),
+        update_data.get("end_time", course.end_time),
+    )
     for key, value in update_data.items():
         setattr(course, key, value)
-
-    if course.start_time >= course.end_time:
-        raise HTTPException(status_code=400, detail="結束時間必須晚於開始時間")
 
     session.add(course)
     session.commit()
@@ -230,8 +243,7 @@ def move_course_schedule(
     if not course:
         raise HTTPException(status_code=404, detail="找不到該課程")
 
-    if payload.start_time >= payload.end_time:
-        raise HTTPException(status_code=400, detail="結束時間必須晚於開始時間")
+    validate_course_time(payload.start_time, payload.end_time)
 
     course.course_date = payload.course_date
     course.start_time = payload.start_time

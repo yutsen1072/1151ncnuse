@@ -6,13 +6,14 @@
   <title>管院空間與排課系統 — 帳號登入與註冊</title>
   <style>
     :root {
-      --bg: #f4f3ef;
+      --bg: #F8F7F4;
       --card: #ffffff;
-      --primary: #5c768d;
-      --primary-hover: #485e72;
-      --sage: #7a9486;
-      --text: #333a40;
-      --border: #dcdfe2;
+      --primary: #7F988D;
+      --primary-hover: #6B8378;
+      --sage: #7F988D;
+      --text: #3F3C3A;
+      --muted: #88827D;
+      --border: #EAE7E1;
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     body {
@@ -23,10 +24,10 @@
       background: var(--card); width: 100%; max-width: 420px; padding: 32px;
       border-radius: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
     }
-    h2 { margin: 0 0 20px; text-align: center; color: var(--primary); font-size: 1.4rem; }
+    h2 { margin: 0 0 20px; text-align: center; color: var(--text); font-size: 1.4rem; }
     .tabs { display: flex; gap: 8px; margin-bottom: 20px; }
     .tab-btn {
-      flex: 1; padding: 10px; border: 1px solid var(--border); background: #f9f9f7;
+      flex: 1; padding: 10px; border: 1px solid var(--border); background: var(--bg);
       border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--text);
     }
     .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
@@ -39,7 +40,7 @@
     .captcha-row { display: flex; align-items: center; gap: 8px; }
     .captcha-code {
       min-width: 90px; padding: 9px 14px; border-radius: 8px;
-      background: #f0f3f5; color: var(--primary); font-size: 1.15rem;
+      background: #E4EEF3; color: #34475C; font-size: 1.15rem;
       font-weight: 700; letter-spacing: 0.2em; text-align: center;
     }
     .captcha-row input { flex: 1; }
@@ -52,13 +53,13 @@
       color: #fff; border: none; border-radius: 8px; font-size: 1rem;
       font-weight: 600; cursor: pointer;
     }
-    button.submit-btn:hover { opacity: 0.92; }
+    button.submit-btn:hover { background: var(--primary-hover); }
     #message {
       margin-top: 16px; padding: 10px 12px; border-radius: 8px;
       font-size: 0.9rem; display: none;
     }
-    .msg-ok { background: #e6f2ec; color: #2d5a43; display: block !important; }
-    .msg-err { background: #fbeaea; color: #8c2d2d; display: block !important; }
+    .msg-ok { background: #E6F0EB; color: #324A3E; display: block !important; }
+    .msg-err { background: #F9DFDD; color: #8F3D37; display: block !important; }
     .hidden { display: none; }
   </style>
 </head>
