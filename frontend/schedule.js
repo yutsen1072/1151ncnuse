@@ -264,6 +264,90 @@ function getEventText(event) {
   };
 }
 
+function getBookingCardDetails(event) {
+  const props = event.extendedProps || event;
+  const purpose = props.purpose || event.purpose || "未命名活動";
+  const match = purpose.match(/^(.*)（借用人：(.+?)\s*\/\s*(.+)）$/);
+  return {
+    name: match ? match[1] : purpose,
+    applicantName: match ? match[2] : props.applicant_name || event.applicant_name || "",
+    username: match ? match[3] : props.username || event.username || "",
+  };
+}
+
+function getCourseStatus(event, isBooking) {
+  const props = event.extendedProps || event;
+  if (conflictingEventIds.has(String(event.id))) {
+    return { label: "衝堂警示", className: "status-conflict" };
+  }
+  if (isBooking) return { label: "空間借用", className: "status-booking" };
+  if (props.status === "confirmed") return { label: "已核定", className: "status-confirmed" };
+  return { label: "志願待審", className: "status-pending" };
+}
+
+function positionCourseTooltip(pointerEvent) {
+  const tooltip = document.getElementById("courseHoverTooltip");
+  if (!tooltip.classList.contains("is-visible")) return;
+
+  const gap = 14;
+  const edge = 8;
+  const bounds = tooltip.getBoundingClientRect();
+  let left = pointerEvent.clientX + gap;
+  let top = pointerEvent.clientY + gap;
+  if (left + bounds.width > window.innerWidth - edge) left = pointerEvent.clientX - bounds.width - gap;
+  if (top + bounds.height > window.innerHeight - edge) top = pointerEvent.clientY - bounds.height - gap;
+  tooltip.style.left = `${Math.max(edge, left)}px`;
+  tooltip.style.top = `${Math.max(edge, top)}px`;
+}
+
+function showCourseTooltip(item, pointerEvent) {
+  const tooltip = document.getElementById("courseHoverTooltip");
+  const event = item.event;
+  const props = event.extendedProps || event;
+  const { isBooking, name: eventName, room, teacher } = getEventText(event);
+  const bookingDetails = isBooking ? getBookingCardDetails(event) : null;
+  const name = bookingDetails ? bookingDetails.name : eventName;
+  const courseCode = props.course_code || event.course_code || "";
+  const startTime = getEventClock(event, "start");
+  const endTime = getEventClock(event, "end");
+  const person = isBooking
+    ? [bookingDetails.applicantName, bookingDetails.username].filter(Boolean).join(" / ")
+    : teacher || "未指派";
+  const status = getCourseStatus(event, isBooking);
+
+  tooltip.replaceChildren();
+  const title = document.createElement("div");
+  title.className = "course-hover-title";
+  title.textContent = [courseCode, name].filter(Boolean).join(" · ");
+  tooltip.appendChild(title);
+
+  const period = document.createElement("div");
+  period.className = "course-hover-detail";
+  period.textContent = `${formatPeriodSpan(item.span)} (${startTime} - ${endTime})`;
+  tooltip.appendChild(period);
+
+  const details = document.createElement("div");
+  details.className = "course-hover-detail";
+  details.textContent = `教室：${room} ｜ ${isBooking ? "借用人" : "教師"}：${person}`;
+  tooltip.appendChild(details);
+
+  const statusLabel = document.createElement("span");
+  statusLabel.className = `course-hover-status ${status.className}`;
+  statusLabel.textContent = status.label;
+  tooltip.appendChild(statusLabel);
+
+  tooltip.classList.add("is-visible");
+  tooltip.setAttribute("aria-hidden", "false");
+  positionCourseTooltip(pointerEvent);
+}
+
+function hideCourseTooltip() {
+  const tooltip = document.getElementById("courseHoverTooltip");
+  if (!tooltip) return;
+  tooltip.classList.remove("is-visible");
+  tooltip.setAttribute("aria-hidden", "true");
+}
+
 function updateTimeFormatButton() {
   const activeFormat = is24Hour ? "24" : "12";
   document.querySelectorAll("#timeFormatSegmented [data-format]").forEach((button) => {
@@ -389,20 +473,43 @@ function getGridEventItems(dates) {
 
   for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
     const dailyItems = items.filter((item) => item.dayIndex === dayIndex)
-      .sort((a, b) => a.startMinute - b.startMinute);
-    const laneEnds = [];
+      .sort((a, b) => a.span.first - b.span.first || a.startMinute - b.startMinute);
+    let overlapGroup = [];
+    let groupEnd = Number.NEGATIVE_INFINITY;
+    const layoutOverlapGroup = () => {
+      if (overlapGroup.length === 0) return;
+
+      const laneEnds = [];
+      overlapGroup.forEach((item) => {
+        let lane = laneEnds.findIndex((end) => end <= item.span.first);
+        if (lane === -1) lane = laneEnds.length;
+        laneEnds[lane] = item.span.last + 1;
+        item.lane = lane;
+      });
+
+      const boundaries = overlapGroup.flatMap((item) => [
+        { time: item.span.first, change: 1 },
+        { time: item.span.last + 1, change: -1 },
+      ]).sort((a, b) => a.time - b.time || a.change - b.change);
+      let activeCount = 0;
+      let overlapCount = 1;
+      boundaries.forEach(({ change }) => {
+        activeCount += change;
+        overlapCount = Math.max(overlapCount, activeCount);
+      });
+      overlapGroup.forEach((item) => {
+        item.overlapCount = overlapCount;
+        item.laneCount = overlapCount;
+      });
+      overlapGroup = [];
+    };
+
     dailyItems.forEach((item) => {
-      let lane = laneEnds.findIndex((end) => end <= item.startMinute);
-      if (lane === -1) lane = laneEnds.length;
-      laneEnds[lane] = item.endMinute;
-      item.lane = lane;
+      if (overlapGroup.length && item.span.first >= groupEnd) layoutOverlapGroup();
+      overlapGroup.push(item);
+      groupEnd = Math.max(groupEnd, item.span.last + 1);
     });
-    dailyItems.forEach((item) => {
-      const overlappingItems = dailyItems.filter(
-        (other) => item.startMinute < other.endMinute && item.endMinute > other.startMinute
-      );
-      item.laneCount = Math.max(...overlappingItems.map((other) => other.lane + 1));
-    });
+    layoutOverlapGroup();
   }
   return items;
 }
@@ -410,10 +517,13 @@ function getGridEventItems(dates) {
 function createPeriodEventCard(item) {
   const event = item.event;
   const props = event.extendedProps || event;
-  const { isBooking, name, room, teacher } = getEventText(event);
+  const { isBooking, name: eventName, room, teacher } = getEventText(event);
+  const bookingDetails = isBooking ? getBookingCardDetails(event) : null;
+  const name = bookingDetails ? bookingDetails.name : eventName;
   const span = item.span;
   const card = document.createElement("article");
   card.className = "period-event";
+  if (item.overlapCount >= 2) card.classList.add("compact-card");
   if (isBooking) card.classList.add("schedule-booking");
   else card.classList.add(props.status === "confirmed" ? "status-confirmed" : "status-pending");
   if (conflictingEventIds.has(String(event.id))) card.classList.add("schedule-conflict");
@@ -422,7 +532,7 @@ function createPeriodEventCard(item) {
   const laneCount = item.laneCount || 1;
   card.style.width = `calc(${100 / laneCount}% - 8px)`;
   card.style.marginLeft = `calc(${(item.lane || 0) * 100 / laneCount}% + 4px)`;
-  if (span) {
+  if (item.overlapCount < 2 && span) {
     const range = document.createElement("div");
     range.className = "period-event-range";
     range.textContent = formatPeriodSpan(span);
@@ -432,10 +542,18 @@ function createPeriodEventCard(item) {
   title.className = "period-event-name";
   title.textContent = name;
   card.appendChild(title);
-  const meta = document.createElement("div");
-  meta.className = "period-event-meta";
-  meta.textContent = [room, !isBooking && teacher].filter(Boolean).join(" · ");
-  card.appendChild(meta);
+  if (item.overlapCount < 2) {
+    const meta = document.createElement("div");
+    meta.className = "period-event-meta";
+    meta.textContent = isBooking
+      ? [room, bookingDetails.applicantName].filter(Boolean).join(" · ")
+      : [room, teacher].filter(Boolean).join(" · ");
+    card.appendChild(meta);
+  }
+
+  card.addEventListener("mouseenter", (pointerEvent) => showCourseTooltip(item, pointerEvent));
+  card.addEventListener("mousemove", positionCourseTooltip);
+  card.addEventListener("mouseleave", hideCourseTooltip);
 
   if (currentUser.role === "admin" && !isBooking) {
     card.draggable = true;
@@ -450,6 +568,7 @@ function createPeriodEventCard(item) {
 function renderWeekGrid() {
   const grid = document.getElementById("period-grid");
   if (!grid) return;
+  hideCourseTooltip();
   grid.replaceChildren();
   const dates = getWeekDates(scheduleWeekDate);
   const today = localDateString(new Date());
