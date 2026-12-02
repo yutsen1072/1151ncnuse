@@ -1,4 +1,4 @@
-from datetime import date, time
+from datetime import date, time, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -11,6 +11,8 @@ router = APIRouter(prefix="/api/courses", tags=["Schedule (志願排課模組)"]
 LUNCH_BREAK_START = time(12, 0)
 LUNCH_BREAK_END = time(13, 30)
 LUNCH_BREAK_ERROR = "下午課程最早需從 13:30 開始（12:00 - 13:30 為午休時間）"
+SEMESTER_START_DATE = date(2026, 9, 7)
+SEMESTER_WEEK_COUNT = 18
 
 
 def validate_course_time(start_time: time, end_time: time) -> None:
@@ -29,6 +31,7 @@ class CourseCreate(BaseModel):
     teacher_id: int
     classroom_id: Optional[int] = None
     course_date: date
+    dates: Optional[List[date]] = None
     start_time: time
     end_time: time
     status: str = "pending"  # 老師登記預設 'pending'，管理員指派可傳 'confirmed'
@@ -95,12 +98,12 @@ def get_courses(
             "textColor": "#34475C" if c.status == "confirmed" else "#663B26",
         })
 
-    # 將已核准的空間借用一併加入日曆事件，方便管理員排課時避開活動時段
-    approved_bookings = session.exec(
-        select(Booking).where(Booking.status.in_(["approved", "checked_out"]))
+    # Include pending and active bookings so the calendar shows requests immediately.
+    calendar_bookings = session.exec(
+        select(Booking).where(Booking.status.in_(["pending", "approved", "checked_out"]))
     ).all()
 
-    for b in approved_bookings:
+    for b in calendar_bookings:
         room_code = rooms_map.get(b.classroom_id, "未定教室") if b.classroom_id else "未定教室"
         result.append({
             "id": f"booking-{b.id}",
@@ -127,7 +130,7 @@ def get_courses(
 def get_schedule_conflicts(session: Session = Depends(get_session)):
     courses = session.exec(select(Course)).all()
     bookings = session.exec(
-        select(Booking).where(Booking.status.in_(["approved", "checked_out"]))
+        select(Booking).where(Booking.status.in_(["pending", "approved", "checked_out"]))
     ).all()
 
     users_map = {u.id: u.name for u in session.exec(select(User)).all()}
@@ -190,11 +193,79 @@ def get_schedule_conflicts(session: Session = Depends(get_session)):
 def create_course(payload: CourseCreate, session: Session = Depends(get_session)):
     validate_course_time(payload.start_time, payload.end_time)
 
-    new_course = Course(**payload.model_dump())
-    session.add(new_course)
+    recurring_dates = payload.dates or []
+    if len(set(recurring_dates)) != len(recurring_dates):
+        raise HTTPException(status_code=400, detail="申請日期重複，請檢查租用週次")
+
+    if recurring_dates:
+        if len(recurring_dates) > SEMESTER_WEEK_COUNT:
+            raise HTTPException(status_code=400, detail="申請週次不可超過 18 週")
+        if any(requested_date.weekday() != payload.course_date.weekday() for requested_date in recurring_dates):
+            raise HTTPException(status_code=400, detail="各週上課日期必須與所選上課日期為相同星期")
+        semester_end_date = SEMESTER_START_DATE + timedelta(days=SEMESTER_WEEK_COUNT * 7 - 1)
+        if any(not SEMESTER_START_DATE <= requested_date <= semester_end_date for requested_date in recurring_dates):
+            raise HTTPException(status_code=400, detail="申請日期必須位於 115 學年度第 1 學期（第 1～18 週）")
+
+        courses_by_date: dict[date, list[Course]] = {}
+        existing_courses = session.exec(
+            select(Course).where(Course.course_date.in_(recurring_dates))
+        ).all()
+        for existing_course in existing_courses:
+            courses_by_date.setdefault(existing_course.course_date, []).append(existing_course)
+
+        bookings_by_date: dict[date, list[Booking]] = {}
+        if payload.classroom_id is not None:
+            existing_bookings = session.exec(
+                select(Booking).where(
+                    Booking.booking_date.in_(recurring_dates),
+                    Booking.classroom_id == payload.classroom_id,
+                    Booking.status.in_(["pending", "approved", "checked_out"]),
+                )
+            ).all()
+            for booking in existing_bookings:
+                bookings_by_date.setdefault(booking.booking_date, []).append(booking)
+
+        for requested_date in recurring_dates:
+            week_number = (requested_date - SEMESTER_START_DATE).days // 7 + 1
+            for existing_course in courses_by_date.get(requested_date, []):
+                if payload.start_time < existing_course.end_time and payload.end_time > existing_course.start_time:
+                    conflict_reasons = []
+                    if existing_course.teacher_id == payload.teacher_id:
+                        conflict_reasons.append("授課教師時段重疊")
+                    if payload.classroom_id is not None and existing_course.classroom_id == payload.classroom_id:
+                        conflict_reasons.append("教室時段重疊")
+                    if conflict_reasons:
+                        reason = "、".join(conflict_reasons)
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"第 {week_number} 週（{requested_date}）與現有課程衝突：{existing_course.course_name}（{reason}）",
+                        )
+
+            for booking in bookings_by_date.get(requested_date, []):
+                if payload.start_time < booking.end_time and payload.end_time > booking.start_time:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"第 {week_number} 週（{requested_date}）與現有空間借用衝突：{booking.purpose or '未命名活動'}",
+                    )
+
+    requested_dates = recurring_dates or [payload.course_date]
+    course_data = payload.model_dump(exclude={"dates"})
+    new_courses = [
+        Course(
+            **{
+                **course_data,
+                "course_date": requested_date,
+                **({"status": "pending"} if recurring_dates else {}),
+            }
+        )
+        for requested_date in requested_dates
+    ]
+    session.add_all(new_courses)
     session.commit()
-    session.refresh(new_course)
-    return {"message": "課程登記成功", "course": new_course}
+    for new_course in new_courses:
+        session.refresh(new_course)
+    message = "課程登記成功" if not recurring_dates else f"課程志願已批次登記，共 {len(new_courses)} 筆"
+    return {"message": message, "course": new_courses[0], "courses": new_courses}
 
 
 # ==========================================

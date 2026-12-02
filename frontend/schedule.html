@@ -89,6 +89,36 @@
       border-radius: 6px; font-size: 0.95rem; background: var(--surface);
       color: var(--text);
     }
+    .semester-toggle {
+      display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
+      cursor: pointer; font-size: 0.88rem;
+    }
+    .semester-toggle input {
+      width: 16px; height: 16px; margin: 0; accent-color: var(--primary);
+    }
+    .semester-toggle span { margin: 0; }
+    .week-picker {
+      display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px;
+    }
+    .week-option { position: relative; margin: 0; cursor: pointer; }
+    .week-option input {
+      position: absolute; width: 1px; height: 1px; padding: 0;
+      opacity: 0; overflow: hidden;
+    }
+    .week-option span {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 34px; padding: 4px 1px; border: 1px solid var(--border);
+      border-radius: 999px; background: var(--surface); color: var(--muted);
+      font-size: 0.72rem; font-weight: 600; white-space: nowrap;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .week-option input:checked + span {
+      border-color: var(--primary); background: var(--primary); color: #fff;
+    }
+    .week-option input:focus-visible + span {
+      outline: 2px solid rgba(127, 152, 141, 0.4); outline-offset: 2px;
+    }
+    .week-help { margin: 7px 0 0; color: var(--muted); font-size: 0.78rem; }
     input:focus, select:focus {
       outline: 2px solid rgba(127, 152, 141, 0.2);
       border-color: var(--primary);
@@ -356,6 +386,34 @@
             <label>上課日期</label>
             <input type="date" id="course-date" required />
           </div>
+          <div class="form-group" id="recurring-schedule-section">
+            <label>租用週次設定</label>
+            <label class="semester-toggle">
+              <input type="checkbox" id="full-semester-checkbox" />
+              <span>申請整學期使用（第 1～18 週）</span>
+            </label>
+            <div class="week-picker" id="week-picker" role="group" aria-label="選擇租用週次">
+              <label class="week-option" title="第 1 週"><input type="checkbox" name="schedule-week" value="1" /><span>1 週</span></label>
+              <label class="week-option" title="第 2 週"><input type="checkbox" name="schedule-week" value="2" /><span>2 週</span></label>
+              <label class="week-option" title="第 3 週"><input type="checkbox" name="schedule-week" value="3" /><span>3 週</span></label>
+              <label class="week-option" title="第 4 週"><input type="checkbox" name="schedule-week" value="4" /><span>4 週</span></label>
+              <label class="week-option" title="第 5 週"><input type="checkbox" name="schedule-week" value="5" /><span>5 週</span></label>
+              <label class="week-option" title="第 6 週"><input type="checkbox" name="schedule-week" value="6" /><span>6 週</span></label>
+              <label class="week-option" title="第 7 週"><input type="checkbox" name="schedule-week" value="7" /><span>7 週</span></label>
+              <label class="week-option" title="第 8 週"><input type="checkbox" name="schedule-week" value="8" /><span>8 週</span></label>
+              <label class="week-option" title="第 9 週"><input type="checkbox" name="schedule-week" value="9" /><span>9 週</span></label>
+              <label class="week-option" title="第 10 週"><input type="checkbox" name="schedule-week" value="10" /><span>10 週</span></label>
+              <label class="week-option" title="第 11 週"><input type="checkbox" name="schedule-week" value="11" /><span>11 週</span></label>
+              <label class="week-option" title="第 12 週"><input type="checkbox" name="schedule-week" value="12" /><span>12 週</span></label>
+              <label class="week-option" title="第 13 週"><input type="checkbox" name="schedule-week" value="13" /><span>13 週</span></label>
+              <label class="week-option" title="第 14 週"><input type="checkbox" name="schedule-week" value="14" /><span>14 週</span></label>
+              <label class="week-option" title="第 15 週"><input type="checkbox" name="schedule-week" value="15" /><span>15 週</span></label>
+              <label class="week-option" title="第 16 週"><input type="checkbox" name="schedule-week" value="16" /><span>16 週</span></label>
+              <label class="week-option" title="第 17 週"><input type="checkbox" name="schedule-week" value="17" /><span>17 週</span></label>
+              <label class="week-option" title="第 18 週"><input type="checkbox" name="schedule-week" value="18" /><span>18 週</span></label>
+            </div>
+            <p class="week-help">未選擇週次時，依上課日期登記單次課程。</p>
+          </div>
           <div class="row-2">
             <div class="form-group">
               <label>開始時間</label>
@@ -367,6 +425,42 @@
             </div>
           </div>
           <button type="submit" class="btn-submit" id="submit-course-btn">送出排課志願</button>
+        </form>
+      </div>
+      <div class="card" id="booking-card">
+        <h2>申請空間租借（所有人適用）</h2>
+        <form id="booking-form">
+          <div class="form-group">
+            <label for="booking-purpose">活動名稱</label>
+            <input type="text" id="booking-purpose" required />
+          </div>
+          <div class="form-group">
+            <label for="booking-applicant-name">租借人</label>
+            <input type="text" id="booking-applicant-name" required />
+          </div>
+          <div class="form-group">
+            <label for="booking-username">學號 / 教師編號</label>
+            <input type="text" id="booking-username" required />
+          </div>
+          <div class="form-group">
+            <label for="booking-classroom-id">租借教室編號 (classroom_id)</label>
+            <input type="number" id="booking-classroom-id" min="1" step="1" required />
+          </div>
+          <div class="form-group">
+            <label for="booking-date">租借日期</label>
+            <input type="date" id="booking-date" required />
+          </div>
+          <div class="row-2">
+            <div class="form-group">
+              <label for="booking-start-time">開始時間</label>
+              <input type="time" id="booking-start-time" required value="09:00" />
+            </div>
+            <div class="form-group">
+              <label for="booking-end-time">結束時間</label>
+              <input type="time" id="booking-end-time" required value="10:00" />
+            </div>
+          </div>
+          <button type="submit" class="btn-submit">送出租借申請</button>
         </form>
       </div>
     </div>

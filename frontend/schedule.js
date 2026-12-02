@@ -1,4 +1,6 @@
 const COURSE_API = "http://127.0.0.1:8000/api/courses";
+const BOOKING_API = "http://127.0.0.1:8000/api/bookings";
+const SEMESTER_START_DATE = "2026-09-07";
 const LUNCH_BREAK_MESSAGE = "下午課程最早需從 13:30 開始（12:00 - 13:30 為午休時間）";
 const LESSON_PERIODS = [
   { code: "A", start: "08:10", end: "09:00" },
@@ -31,6 +33,8 @@ let activeScheduleView = "week";
 // 初始化頁面
 document.addEventListener("DOMContentLoaded", () => {
   applyRoleUI();
+  prefillBookingApplicant();
+  initRecurringWeekSelection();
   document.querySelectorAll("#timeFormatSegmented [data-format]").forEach((button) => {
     button.addEventListener("click", () => setTimeFormat(button.dataset.format));
   });
@@ -71,9 +75,12 @@ function overlapsLunchBreak(startTime, endTime) {
 function applyRoleUI() {
   document.getElementById("user-info").textContent = `${currentUser.name} (ID: ${currentUser.id})`;
   document.getElementById("user-role-badge").textContent = currentUser.role.toUpperCase();
+  document.getElementById("booking-card").classList.remove("hidden");
 
   const isAdmin = currentUser.role === "admin";
   const isTeacher = currentUser.role === "teacher";
+  document.getElementById("recurring-schedule-section").classList.toggle("hidden", !isTeacher);
+  if (!isTeacher) resetRecurringWeekSelection();
 
   // 學生僅能瀏覽日曆，隱藏新增表單與衝突明細
   document.getElementById("form-card").classList.toggle("hidden", !isAdmin && !isTeacher);
@@ -100,6 +107,7 @@ function switchDemoRole() {
   }
   localStorage.setItem("currentUser", JSON.stringify(currentUser));
   applyRoleUI();
+  prefillBookingApplicant();
   renderWeekGrid();
   renderMonthGrid();
   loadAllScheduleData();
@@ -116,6 +124,66 @@ function localDateString(date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function resetRecurringWeekSelection() {
+  document.getElementById("full-semester-checkbox").checked = false;
+  document.querySelectorAll('input[name="schedule-week"]').forEach((input) => {
+    input.checked = false;
+  });
+}
+
+function prefillBookingApplicant() {
+  document.getElementById("booking-applicant-name").value = currentUser.name || "";
+  document.getElementById("booking-username").value = currentUser.username || "";
+}
+
+function initRecurringWeekSelection() {
+  const fullSemester = document.getElementById("full-semester-checkbox");
+  const weekInputs = Array.from(document.querySelectorAll('input[name="schedule-week"]'));
+  fullSemester.addEventListener("change", () => {
+    weekInputs.forEach((input) => {
+      input.checked = fullSemester.checked;
+    });
+  });
+  weekInputs.forEach((input) => {
+    input.addEventListener("change", () => {
+      fullSemester.checked = weekInputs.every((weekInput) => weekInput.checked);
+    });
+  });
+}
+
+function getSelectedWeeks() {
+  return Array.from(document.querySelectorAll('input[name="schedule-week"]:checked'))
+    .map((input) => Number(input.value))
+    .sort((a, b) => a - b);
+}
+
+function getSemesterDates(selectedWeeks, anchorDate) {
+  const [anchorYear, anchorMonth, anchorDay] = anchorDate.split("-").map(Number);
+  const weekday = new Date(anchorYear, anchorMonth - 1, anchorDay).getDay();
+  const weekdayOffset = (weekday + 6) % 7;
+  const [startYear, startMonth, startDay] = SEMESTER_START_DATE.split("-").map(Number);
+
+  return selectedWeeks.map((week) => localDateString(
+    new Date(startYear, startMonth - 1, startDay + (week - 1) * 7 + weekdayOffset)
+  ));
+}
+
+function formatSelectedWeekRange(weeks) {
+  const ranges = [];
+  let start = weeks[0];
+  let end = weeks[0];
+  for (const week of weeks.slice(1)) {
+    if (week === end + 1) {
+      end = week;
+    } else {
+      ranges.push(start === end ? String(start) : `${start}～${end}`);
+      start = end = week;
+    }
+  }
+  ranges.push(start === end ? String(start) : `${start}～${end}`);
+  return `第 ${ranges.join("、")} 週`;
 }
 
 function getWeekDates(date) {
@@ -290,10 +358,15 @@ function createPeriodGridCell(date, period, dayIndex) {
 }
 
 function fillCourseForm(date, period) {
-  if (document.getElementById("form-card").classList.contains("hidden")) return;
-  document.getElementById("course-date").value = localDateString(date);
-  document.getElementById("start-time").value = period.start;
-  document.getElementById("end-time").value = period.end;
+  const dateValue = localDateString(date);
+  document.getElementById("booking-date").value = dateValue;
+  document.getElementById("booking-start-time").value = period.start;
+  document.getElementById("booking-end-time").value = period.end;
+  if (!document.getElementById("form-card").classList.contains("hidden")) {
+    document.getElementById("course-date").value = dateValue;
+    document.getElementById("start-time").value = period.start;
+    document.getElementById("end-time").value = period.end;
+  }
 }
 
 function getGridEventItems(dates) {
@@ -694,6 +767,10 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
   }
 
   const roomVal = document.getElementById("classroom-id").value.trim();
+  const selectedWeeks = currentUser.role === "teacher" ? getSelectedWeeks() : [];
+  const recurringDates = selectedWeeks.length
+    ? getSemesterDates(selectedWeeks, document.getElementById("course-date").value)
+    : null;
 
   const payload = {
     course_code: document.getElementById("course-code").value.trim(),
@@ -705,6 +782,7 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
     end_time: endTime + ":00",
     status: currentUser.role === "admin" ? "confirmed" : "pending",
   };
+  if (recurringDates) payload.dates = recurringDates;
 
   try {
     const res = await fetch(COURSE_API, {
@@ -719,12 +797,65 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
       return;
     }
 
-    showToast(data.message || "課程登記成功");
+    if (recurringDates) {
+      showToast(`已成功登記${formatSelectedWeekRange(selectedWeeks)}共 ${recurringDates.length} 筆排課志願（待審核）`);
+    } else {
+      showToast(data.message || "課程登記成功");
+    }
     e.target.reset();
     applyRoleUI();
     loadAllScheduleData();
   } catch (err) {
     showToast("無法連線至後端伺服器", true);
+  }
+});
+
+document.getElementById("booking-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const startTime = document.getElementById("booking-start-time").value;
+  const endTime = document.getElementById("booking-end-time").value;
+  if (timeToMinutes(startTime) >= timeToMinutes(endTime)) {
+    showToast("結束時間必須晚於開始時間", true);
+    return;
+  }
+  if (overlapsLunchBreak(startTime, endTime)) {
+    showToast(LUNCH_BREAK_MESSAGE, true);
+    return;
+  }
+
+  const classroomId = Number(document.getElementById("booking-classroom-id").value);
+  if (!Number.isInteger(classroomId) || classroomId < 1) {
+    showToast("請輸入有效的教室編號", true);
+    return;
+  }
+  const payload = {
+    purpose: document.getElementById("booking-purpose").value.trim(),
+    applicant_name: document.getElementById("booking-applicant-name").value.trim(),
+    username: document.getElementById("booking-username").value.trim(),
+    classroom_id: classroomId,
+    booking_date: document.getElementById("booking-date").value,
+    start_time: `${startTime}:00`,
+    end_time: `${endTime}:00`,
+  };
+
+  try {
+    const res = await fetch(BOOKING_API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.detail || "空間租借申請失敗", true);
+      return;
+    }
+
+    showToast(data.message || "空間租借申請已送出");
+    e.target.reset();
+    prefillBookingApplicant();
+    await loadAllScheduleData();
+  } catch (error) {
+    showToast("無法連線至後端伺服器，空間租借申請未送出", true);
   }
 });
 
