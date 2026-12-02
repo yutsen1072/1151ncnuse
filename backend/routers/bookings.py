@@ -1,11 +1,11 @@
 from datetime import date, time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from backend.database import get_session
-from backend.models import Booking, Classroom, User
+from backend.models import Booking, Classroom, Course, User
 
 router = APIRouter(prefix="/api/bookings", tags=["Space Bookings"])
 
@@ -52,3 +52,73 @@ def create_booking(payload: BookingCreate, session: Session = Depends(get_sessio
     session.commit()
     session.refresh(booking)
     return {"message": "空間租借申請已送出，等待管理員審核", "booking": booking}
+
+
+@router.patch("/{booking_id}/approve")
+def approve_booking(
+    booking_id: int,
+    operator_id: int = Query(...),
+    operator_role: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    if operator_role != "admin" or session.get(User, operator_id) is None:
+        raise HTTPException(status_code=403, detail="只有管理員可以核准空間借用")
+
+    booking = session.get(Booking, booking_id)
+    if booking is None:
+        raise HTTPException(status_code=404, detail="找不到該空間借用紀錄")
+    if booking.status != "pending":
+        raise HTTPException(status_code=400, detail="此空間借用已處理，無法再次核准")
+
+    confirmed_courses = session.exec(
+        select(Course).where(
+            Course.course_date == booking.booking_date,
+            Course.classroom_id == booking.classroom_id,
+            Course.status == "confirmed",
+        )
+    ).all()
+    for course in confirmed_courses:
+        if booking.start_time < course.end_time and booking.end_time > course.start_time:
+            raise HTTPException(
+                status_code=400,
+                detail=f"教室已被已核定課程「{course.course_name}」佔用，無法核准空間借用",
+            )
+
+    approved_bookings = session.exec(
+        select(Booking).where(
+            Booking.id != booking.id,
+            Booking.booking_date == booking.booking_date,
+            Booking.classroom_id == booking.classroom_id,
+            Booking.status.in_(["approved", "checked_out"]),
+        )
+    ).all()
+    for existing in approved_bookings:
+        if booking.start_time < existing.end_time and booking.end_time > existing.start_time:
+            raise HTTPException(
+                status_code=400,
+                detail=f"此時段已被已核定空間借用「{existing.purpose or '未命名活動'}」佔用",
+            )
+
+    booking.status = "approved"
+    session.add(booking)
+    session.commit()
+    session.refresh(booking)
+    return {"message": "空間借用已核准", "booking": booking}
+
+
+@router.delete("/{booking_id}")
+def delete_booking(
+    booking_id: int,
+    operator_id: int = Query(...),
+    operator_role: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    if operator_role != "admin" or session.get(User, operator_id) is None:
+        raise HTTPException(status_code=403, detail="只有管理員可以刪除空間借用")
+
+    booking = session.get(Booking, booking_id)
+    if booking is None:
+        raise HTTPException(status_code=404, detail="找不到該空間借用紀錄")
+    session.delete(booking)
+    session.commit()
+    return {"message": "空間借用紀錄已刪除"}

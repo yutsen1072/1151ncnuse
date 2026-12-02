@@ -14,16 +14,16 @@
       --nav: #4E6359;
       --primary: #7F988D;
       --primary-hover: #6B8378;
-      --priority: #F8E7DD;
-      --priority-accent: #E09A78;
+      --priority: #F5E5DF;
+      --priority-accent: #C98A7A;
       --priority-text: #663B26;
       --conflict: #D38882;
       --course-bg: #E4EEF3;
-      --course-accent: #9BB3CD;
+      --course-accent: #6A8D9D;
       --course-text: #34475C;
-      --booking-bg: #F7ECD7;
-      --booking-accent: #DFB273;
-      --booking-text: #614722;
+      --booking-bg: #ECE7F2;
+      --booking-accent: #8E7FA1;
+      --booking-text: #4B3F59;
       --text: #3F3C3A;
       --muted: #88827D;
       --border: #EAE7E1;
@@ -160,23 +160,32 @@
     table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 0.9rem; margin-top: 10px; }
     th, td { padding: 11px 9px; text-align: left; border-bottom: 1px solid var(--border); line-height: 1.45; }
     th { color: var(--primary); font-weight: 700; background: var(--table-head); }
-    tbody tr:hover { background: #F8F7F4; }
+    tbody tr { background-color: #FAF8F5; }
+    tbody tr:hover { background-color: #F4F0EA; }
+    tbody tr.row-booking { background-color: #F2ECE4; }
+    tbody tr.row-booking:hover { background-color: #EAE2D8; }
+    .booking-type-tag {
+      display: inline-block; padding: 3px 7px; border-radius: 4px;
+      background: #E6DDD1; color: #6E6256; font-size: 0.78rem; font-weight: 700;
+      white-space: nowrap;
+    }
     .status-tag {
       display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 700;
     }
     .status-confirmed { background: var(--course-bg); color: var(--course-text); }
+    .status-approved { background: var(--course-bg); color: var(--course-text); }
     .status-pending { background: var(--priority); color: var(--priority-text); }
+    .table-actions { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
     .btn-del {
       padding: 5px 9px; background: #F9DFDD; color: #8F3D37;
       border: 1px solid #D38882; border-radius: 5px; cursor: pointer; font-size: 0.82rem;
     }
     .btn-del:hover { background: var(--conflict); border-color: var(--conflict); color: #fff; }
     .btn-confirm {
-      padding: 5px 9px; background: #E6F0EB; color: #324A3E;
-      border: 1px solid #94B4A4; border-radius: 5px; cursor: pointer; font-size: 0.82rem;
-      margin-right: 4px;
+      padding: 5px 9px; background: #6B8478; color: #fff;
+      border: 1px solid #6B8478; border-radius: 5px; cursor: pointer; font-size: 0.82rem;
     }
-    .btn-confirm:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-confirm:hover { background: #4E6359; border-color: #4E6359; color: #fff; }
 
     /* Toast 提示 */
     #toast {
@@ -290,14 +299,17 @@
       overflow-wrap: anywhere;
     }
     .period-event.status-confirmed {
-      background: #E4EEF3; border-color: #9BB3CD; color: #34475C;
+      background: #E4EEF3; border-color: #6A8D9D; color: #34475C;
+    }
+    .period-event.event-semester {
+      background: #E4ECE6; border-color: #6B8478; color: #364D42;
     }
     .period-event.status-pending {
-      background: #F8E7DD; border-color: #E09A78; color: #663B26;
+      background: #F5E5DF; border-color: #C98A7A; color: #663B26;
     }
     .period-event.schedule-booking {
-      background: #F7ECD7; border: 1px dashed #DFB273;
-      border-left: 4px dashed #DFB273; color: #614722;
+      background: #ECE7F2; border: 1.5px dashed #8E7FA1;
+      border-left: 4px dashed #8E7FA1; color: #4B3F59;
     }
     .period-event.schedule-conflict {
       background: #F9DFDD; border: 1px solid #D38882;
@@ -318,9 +330,10 @@
       border-radius: 999px; font-size: 0.75rem; font-weight: 700;
     }
     .course-hover-status.status-conflict { background: #F9DFDD; color: #8F3D37; }
-    .course-hover-status.status-booking { background: #F7ECD7; color: #614722; }
+    .course-hover-status.status-booking { background: #ECE7F2; color: #4B3F59; }
     .course-hover-status.status-confirmed { background: #E4EEF3; color: #34475C; }
-    .course-hover-status.status-pending { background: #F8E7DD; color: #663B26; }
+    .course-hover-status.status-semester { background: #E4ECE6; color: #364D42; }
+    .course-hover-status.status-pending { background: #F5E5DF; color: #663B26; }
     .month-grid {
       display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
       border-top: 1px solid var(--border); border-left: 1px solid var(--border);
@@ -347,13 +360,16 @@
     .month-event-name { font-weight: 600; }
     .month-event-meta { margin-top: 2px; font-size: 0.72rem; }
     .month-event.status-confirmed {
-      background: #E4EEF3; border-color: #9BB3CD; color: #34475C;
+      background: #E4EEF3; border-left: 4px solid #6A8D9D; color: #34475C;
+    }
+    .month-event.event-semester {
+      background: #E4ECE6; border-left: 4px solid #6B8478; color: #364D42;
     }
     .month-event.status-pending {
-      background: #F8E7DD; border-color: #E09A78; color: #663B26;
+      background: #F5E5DF; border-left: 4px solid #C98A7A; color: #663B26;
     }
     .month-event.schedule-booking {
-      background: #F7ECD7; border: 1px dashed #DFB273; color: #614722;
+      background: #ECE7F2; border: 1.5px dashed #8E7FA1; color: #4B3F59;
     }
     .month-event.schedule-conflict {
       background: #F9DFDD; border: 1px solid #D38882; color: #8F3D37;
@@ -526,9 +542,10 @@
             <small id="drag-hint">（教師僅可檢視，管理員可拖曳調整時段）</small>
           </div>
           <div class="legend">
-            <span><i class="dot" style="background:var(--course-accent);"></i>已核定 (confirmed)</span>
-            <span><i class="dot" style="background:var(--priority-accent);"></i>志願待審 (pending)</span>
-            <span><i class="dot" style="background:var(--booking-accent);"></i>空間借用 (booking)</span>
+            <span><i class="dot" style="background:#6B8478;"></i>固定課程</span>
+            <span><i class="dot" style="background:#6A8D9D;"></i>單次課程</span>
+            <span><i class="dot" style="background:#C98A7A;"></i>志願待審</span>
+            <span><i class="dot" style="background:#8E7FA1;"></i>空間借用</span>
           </div>
         </div>
         <div class="calendar-controls">
@@ -563,14 +580,14 @@
 
       <!-- 課程明細列表 -->
       <div class="card">
-        <h2>課程清單與管理</h2>
+        <h2>課程與空間借用清單管理</h2>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>代碼</th>
                 <th>課程名稱</th>
-                <th>授課教師</th>
+                <th>教師 / 借用人</th>
                 <th>教室</th>
                 <th>日期與時段</th>
                 <th>狀態</th>

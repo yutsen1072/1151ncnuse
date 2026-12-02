@@ -55,7 +55,7 @@ class CourseMove(BaseModel):
 
 
 # ==========================================
-# 1. 取得課程清單 (包含已核准空間借用，供 FullCalendar 渲染)
+# 1. 取得排課與空間借用清單，供自訂日曆與管理表格使用
 # ==========================================
 @router.get("")
 def get_courses(
@@ -69,7 +69,9 @@ def get_courses(
     courses = session.exec(statement).all()
 
     # 預先撈出老師與教室對照表，方便組裝顯示名稱
-    users_map = {u.id: u.name for u in session.exec(select(User)).all()}
+    users = session.exec(select(User)).all()
+    users_map = {u.id: u.name for u in users}
+    usernames_map = {u.id: u.username for u in users}
     rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
 
     result = []
@@ -107,9 +109,16 @@ def get_courses(
         room_code = rooms_map.get(b.classroom_id, "未定教室") if b.classroom_id else "未定教室"
         result.append({
             "id": f"booking-{b.id}",
+            "booking_id": b.id,
             "title": f"[{room_code}] 活動：{b.purpose}",
             "room_code": room_code,
             "purpose": b.purpose,
+            "applicant_name": users_map.get(b.user_id, "未提供"),
+            "username": usernames_map.get(b.user_id, ""),
+            "status": b.status,
+            "booking_date": str(b.booking_date),
+            "start_time": str(b.start_time),
+            "end_time": str(b.end_time),
             "start": f"{b.booking_date}T{b.start_time}",
             "end": f"{b.booking_date}T{b.end_time}",
             "backgroundColor": "#F7ECD7",
@@ -168,7 +177,7 @@ def get_schedule_conflicts(session: Session = Depends(get_session)):
                     "course_ids": [c1.id, c2.id],
                 })
 
-    # B. 跨模組整合：檢查排課是否與「空間借用模組」已核准的借用衝突
+    # B. 跨模組整合：檢查排課是否與待審或已核准的空間借用衝突
     for c in courses:
         if not c.classroom_id:
             continue
@@ -288,10 +297,49 @@ def update_course(
         raise HTTPException(status_code=403, detail="權限不足：老師只能修改自己的課程")
 
     update_data = payload.model_dump(exclude_unset=True)
+    if update_data.get("status") == "confirmed" and operator_role != "admin":
+        raise HTTPException(status_code=403, detail="只有管理員可以核定課程")
+
     validate_course_time(
         update_data.get("start_time", course.start_time),
         update_data.get("end_time", course.end_time),
     )
+
+    if update_data.get("status") == "confirmed":
+        target_date = update_data.get("course_date", course.course_date)
+        target_room_id = update_data.get("classroom_id", course.classroom_id)
+        target_start = update_data.get("start_time", course.start_time)
+        target_end = update_data.get("end_time", course.end_time)
+        if target_room_id is not None:
+            confirmed_courses = session.exec(
+                select(Course).where(
+                    Course.course_date == target_date,
+                    Course.classroom_id == target_room_id,
+                    Course.status == "confirmed",
+                    Course.id != course.id,
+                )
+            ).all()
+            for existing in confirmed_courses:
+                if target_start < existing.end_time and target_end > existing.start_time:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"教室已被已核定課程「{existing.course_name}」佔用，無法核定",
+                    )
+
+            approved_bookings = session.exec(
+                select(Booking).where(
+                    Booking.booking_date == target_date,
+                    Booking.classroom_id == target_room_id,
+                    Booking.status.in_(["approved", "checked_out"]),
+                )
+            ).all()
+            for booking in approved_bookings:
+                if target_start < booking.end_time and target_end > booking.start_time:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"教室已被已核定空間借用「{booking.purpose or '未命名活動'}」佔用，無法核定",
+                    )
+
     for key, value in update_data.items():
         setattr(course, key, value)
 
