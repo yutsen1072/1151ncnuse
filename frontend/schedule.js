@@ -30,6 +30,7 @@ let conflictingEventIds = new Set();
 let scheduleWeekDate = new Date();
 let scheduleMonthDate = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let activeScheduleView = "week";
+let applicationSortDirection = "desc";
 
 // 初始化頁面
 document.addEventListener("DOMContentLoaded", () => {
@@ -42,6 +43,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("calendar-prev").addEventListener("click", () => navigateCalendar(-1));
   document.getElementById("calendar-next").addEventListener("click", () => navigateCalendar(1));
   document.getElementById("calendar-today").addEventListener("click", goToToday);
+  document.getElementById("application-sort-toggle").addEventListener("click", toggleApplicationSort);
   document.querySelectorAll(".calendar-view-btn").forEach((button) => {
     button.addEventListener("click", () => setScheduleView(button.dataset.view));
   });
@@ -883,10 +885,193 @@ async function loadConflicts() {
 }
 
 // 渲染下方排課與空間借用管理表格
+function getApplicationTimestamp(item) {
+  const timestamp = Date.parse(item.created_at || "");
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function getApplicationRecordId(item) {
+  const id = Number(item.booking_id ?? item.id);
+  return Number.isFinite(id) ? id : 0;
+}
+
+function compareApplicationTime(left, right, direction = applicationSortDirection) {
+  const leftTime = getApplicationTimestamp(left);
+  const rightTime = getApplicationTimestamp(right);
+  if (leftTime !== null && rightTime !== null && leftTime !== rightTime) {
+    return direction === "desc" ? rightTime - leftTime : leftTime - rightTime;
+  }
+  if ((leftTime === null) !== (rightTime === null)) return leftTime === null ? 1 : -1;
+  return getApplicationRecordId(right) - getApplicationRecordId(left);
+}
+
+function groupCourseTableItems(items) {
+  const groupedByKey = new Map();
+  const orderedEntries = [];
+
+  items.forEach((item, index) => {
+    if (item.is_booking) {
+      orderedEntries.push({ item });
+      return;
+    }
+
+    const itemDate = item.course_date || "";
+    const parsedDate = new Date(`${itemDate}T00:00:00`);
+    const weekday = Number.isNaN(parsedDate.getTime()) ? null : parsedDate.getDay();
+    const key = weekday === null
+      ? `unique:${index}`
+      : JSON.stringify([
+          item.course_code || "",
+          item.course_name || "",
+          item.teacher_id ?? "",
+          item.classroom_id ?? item.room_code ?? "",
+          weekday,
+          (item.start_time || "").slice(0, 5),
+          (item.end_time || "").slice(0, 5),
+          item.status || "",
+        ]);
+    let group = groupedByKey.get(key);
+    if (!group) {
+      group = { records: [] };
+      groupedByKey.set(key, group);
+      orderedEntries.push({ group });
+    }
+    group.records.push(item);
+  });
+
+  return orderedEntries.flatMap((entry) => {
+    if (entry.item) return [{ ...entry.item, ids: [entry.item.id] }];
+
+    const records = entry.group.records.slice().sort((left, right) =>
+      (left.course_date || "").localeCompare(right.course_date || ""));
+    const dates = [...new Set(records.map((record) => record.course_date).filter(Boolean))];
+    if (dates.length < 2) return records.map((record) => ({ ...record, ids: [record.id] }));
+    const latestRecord = records.slice().sort((left, right) =>
+      compareApplicationTime(left, right, "desc"))[0];
+
+    return [{
+      ...records[0],
+      id: latestRecord.id,
+      created_at: latestRecord.created_at,
+      ids: records.map((record) => record.id),
+      grouped_dates: dates,
+      is_course_group: true,
+    }];
+  });
+}
+
+function getCourseWeekdayName(dateString) {
+  const date = new Date(`${dateString}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return "";
+  return ["日", "一", "二", "三", "四", "五", "六"][date.getDay()];
+}
+
+function getSemesterWeekNumber(dateString) {
+  const start = Date.parse(`${SEMESTER_START_DATE}T00:00:00Z`);
+  const date = Date.parse(`${dateString}T00:00:00Z`);
+  if (!Number.isFinite(date)) return null;
+  return Math.floor((date - start) / (7 * 24 * 60 * 60 * 1000)) + 1;
+}
+
+function formatApplicationTime(value) {
+  const timestamp = Date.parse(value || "");
+  if (!Number.isFinite(timestamp)) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(timestamp));
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day} ${values.hour}:${values.minute}`;
+}
+
+function formatCourseTableDate(item) {
+  const startTime = typeof item.start_time === "string" ? item.start_time.slice(0, 5) : "";
+  const endTime = typeof item.end_time === "string" ? item.end_time.slice(0, 5) : "";
+  if (!item.is_course_group) {
+    const itemDate = item.booking_date || item.course_date || "";
+    return `${itemDate} ${startTime}~${endTime}`.trim();
+  }
+
+  const firstDate = item.grouped_dates[0];
+  const lastDate = item.grouped_dates[item.grouped_dates.length - 1];
+  return `${firstDate} ~ ${lastDate} (每週${getCourseWeekdayName(firstDate)}) ${startTime}~${endTime}`;
+}
+
+function positionCourseDatesTooltip(pointerEvent) {
+  const tooltip = document.getElementById("courseDatesTooltip");
+  if (!tooltip.classList.contains("is-visible")) return;
+
+  const gap = 14;
+  const edge = 8;
+  const bounds = tooltip.getBoundingClientRect();
+  let left = pointerEvent.clientX + gap;
+  let top = pointerEvent.clientY + gap;
+  if (left + bounds.width > window.innerWidth - edge) left = pointerEvent.clientX - bounds.width - gap;
+  if (top + bounds.height > window.innerHeight - edge) top = pointerEvent.clientY - bounds.height - gap;
+  tooltip.style.left = `${Math.max(edge, left)}px`;
+  tooltip.style.top = `${Math.max(edge, top)}px`;
+}
+
+function showCourseDatesTooltip(item, pointerEvent) {
+  const tooltip = document.getElementById("courseDatesTooltip");
+  const title = document.createElement("div");
+  title.className = "course-dates-tooltip-title";
+  title.textContent = `${[item.course_code, item.course_name].filter(Boolean).join(" ")} · 租用日期明細 (共 ${item.grouped_dates.length} 週)`;
+
+  const period = document.createElement("div");
+  period.className = "course-dates-tooltip-period";
+  const startTime = typeof item.start_time === "string" ? item.start_time.slice(0, 5) : "";
+  const endTime = typeof item.end_time === "string" ? item.end_time.slice(0, 5) : "";
+  period.textContent = `每週${getCourseWeekdayName(item.grouped_dates[0])} ${startTime}~${endTime}`;
+
+  const dates = document.createElement("div");
+  dates.className = "course-dates-tooltip-grid";
+  item.grouped_dates.forEach((date) => {
+    const dateItem = document.createElement("div");
+    dateItem.className = "course-dates-tooltip-item";
+    const weekNumber = getSemesterWeekNumber(date);
+    dateItem.textContent = weekNumber && weekNumber > 0 ? `第 ${weekNumber} 週：${date}` : date;
+    dates.appendChild(dateItem);
+  });
+
+  tooltip.replaceChildren(title, period, dates);
+  tooltip.classList.add("is-visible");
+  tooltip.setAttribute("aria-hidden", "false");
+  positionCourseDatesTooltip(pointerEvent);
+}
+
+function hideCourseDatesTooltip() {
+  const tooltip = document.getElementById("courseDatesTooltip");
+  if (!tooltip) return;
+  tooltip.classList.remove("is-visible");
+  tooltip.setAttribute("aria-hidden", "true");
+}
+
+function updateApplicationSortButton() {
+  const button = document.getElementById("application-sort-toggle");
+  if (!button) return;
+  button.textContent = applicationSortDirection === "desc"
+    ? "申請時間：新 → 舊"
+    : "申請時間：舊 → 新";
+  button.setAttribute("aria-pressed", String(applicationSortDirection === "asc"));
+}
+
+function toggleApplicationSort() {
+  applicationSortDirection = applicationSortDirection === "desc" ? "asc" : "desc";
+  updateApplicationSortButton();
+  renderCourseTable(scheduleEvents);
+}
+
 function renderCourseTable(items) {
   const tbody = document.getElementById("course-table-body");
+  hideCourseDatesTooltip();
   tbody.replaceChildren();
-  if (!items || items.length === 0) {
+  const tableItems = groupCourseTableItems(items || []).sort(compareApplicationTime);
+  if (tableItems.length === 0) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = 7;
@@ -897,7 +1082,7 @@ function renderCourseTable(items) {
     return;
   }
 
-  items.forEach((item) => {
+  tableItems.forEach((item) => {
     const isBooking = Boolean(item.is_booking);
     const bookingDetails = isBooking ? getBookingCardDetails(item) : null;
     const row = document.createElement("tr");
@@ -933,10 +1118,31 @@ function renderCourseTable(items) {
     roomCell.textContent = item.room_code || "未定教室";
 
     const dateCell = document.createElement("td");
-    const itemDate = item.booking_date || item.course_date || "";
-    const startTime = typeof item.start_time === "string" ? item.start_time.slice(0, 5) : "";
-    const endTime = typeof item.end_time === "string" ? item.end_time.slice(0, 5) : "";
-    dateCell.textContent = `${itemDate} ${startTime}~${endTime}`.trim();
+    if (item.is_course_group) {
+      dateCell.className = "course-date-cell";
+      const dateContent = document.createElement("div");
+      dateContent.className = "course-date-content";
+      const dateRange = document.createElement("span");
+      dateRange.className = "course-date-range";
+      dateRange.textContent = formatCourseTableDate(item);
+      const weekCount = document.createElement("span");
+      weekCount.className = "course-week-count";
+      weekCount.textContent = `共 ${item.grouped_dates.length} 週`;
+      dateContent.append(dateRange, weekCount);
+      dateCell.appendChild(dateContent);
+      dateCell.addEventListener("mouseenter", (event) => showCourseDatesTooltip(item, event));
+      dateCell.addEventListener("mousemove", positionCourseDatesTooltip);
+      dateCell.addEventListener("mouseleave", hideCourseDatesTooltip);
+    } else {
+      dateCell.textContent = formatCourseTableDate(item);
+    }
+    const applicationTime = formatApplicationTime(item.created_at);
+    if (applicationTime) {
+      const applicationNote = document.createElement("small");
+      applicationNote.className = "application-time";
+      applicationNote.textContent = `申請於：${applicationTime}`;
+      dateCell.appendChild(applicationNote);
+    }
 
     const statusCell = document.createElement("td");
     const statusTag = document.createElement("span");
@@ -966,7 +1172,7 @@ function renderCourseTable(items) {
         approveButton.textContent = "同意";
         approveButton.addEventListener("click", () => {
           if (isBooking) approveBooking(item.booking_id);
-          else confirmCourse(item.id);
+          else confirmCourse(item);
         });
         actions.appendChild(approveButton);
       }
@@ -977,7 +1183,7 @@ function renderCourseTable(items) {
         deleteButton.textContent = "刪除";
         deleteButton.addEventListener("click", () => {
           if (isBooking) deleteBooking(item.booking_id);
-          else deleteCourse(item.id);
+          else deleteCourse(item);
         });
         actions.appendChild(deleteButton);
       }
@@ -1094,26 +1300,38 @@ document.getElementById("booking-form").addEventListener("submit", async (e) => 
   }
 });
 
-// 管理員單擊「同意」將 pending 課程改為 confirmed (PUT /api/courses/{id})
-async function confirmCourse(courseId) {
-  try {
-    const res = await fetch(
-      `${COURSE_API}/${courseId}?operator_id=${currentUser.id}&operator_role=${currentUser.role}`,
-      {
+// 管理員可一次核定同批次的多週課程
+async function confirmCourse(item) {
+  const courseIds = item.ids || [item.id];
+  const isBatch = courseIds.length > 1;
+  const url = isBatch
+    ? `${COURSE_API}/batch/approve?operator_id=${currentUser.id}&operator_role=${currentUser.role}`
+    : `${COURSE_API}/${courseIds[0]}?operator_id=${currentUser.id}&operator_role=${currentUser.role}`;
+  const options = isBatch
+    ? {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: courseIds }),
+      }
+    : {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "confirmed" }),
-      }
-    );
+      };
+
+  try {
+    const res = await fetch(url, options);
     const data = await res.json();
     if (!res.ok) {
       showToast(data.detail || "核定失敗", true);
       return;
     }
-    showToast("課程已核定為正式排課");
+    showToast(isBatch
+      ? `「${item.course_name}」共 ${item.grouped_dates.length} 週已核定`
+      : "課程已核定為正式排課");
     await loadAllScheduleData();
   } catch (err) {
-    showToast("連線後端失敗", true);
+    showToast("連線後端失敗，課程未核定", true);
   }
 }
 
@@ -1135,21 +1353,33 @@ async function approveBooking(bookingId) {
   }
 }
 
-// 刪除課程 (DELETE /api/courses/{id})
-async function deleteCourse(courseId) {
-  if (!confirm("確定要刪除此筆排課紀錄嗎？")) return;
+// 刪除單筆課程或同批次多週課程
+async function deleteCourse(item) {
+  const courseIds = item.ids || [item.id];
+  const isBatch = courseIds.length > 1;
+  const message = isBatch
+    ? `確定要整批刪除「${item.course_name}」共 ${item.grouped_dates.length} 週的紀錄嗎？`
+    : "確定要刪除此筆排課紀錄嗎？";
+  if (!confirm(message)) return;
 
   try {
-    const res = await fetch(
-      `${COURSE_API}/${courseId}?operator_id=${currentUser.id}&operator_role=${currentUser.role}`,
-      { method: "DELETE" }
-    );
+    const url = isBatch
+      ? `${COURSE_API}/batch?operator_id=${currentUser.id}&operator_role=${currentUser.role}`
+      : `${COURSE_API}/${courseIds[0]}?operator_id=${currentUser.id}&operator_role=${currentUser.role}`;
+    const options = isBatch
+      ? {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: courseIds }),
+        }
+      : { method: "DELETE" };
+    const res = await fetch(url, options);
     const data = await res.json();
     if (!res.ok) {
       showToast(data.detail || "刪除失敗", true);
       return;
     }
-    showToast("課程已刪除");
+    showToast(data.message || (isBatch ? "課程批次刪除完成" : "課程已刪除"));
     await loadAllScheduleData();
   } catch (err) {
     showToast("連線後端失敗", true);
