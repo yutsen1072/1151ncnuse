@@ -64,7 +64,7 @@ export class AdminController {
   handleClassroomSubmit(formData, editingId = null) {
     const facilitiesArray = formData.facilities
       ? formData.facilities.split(',').map(s => s.trim()).filter(Boolean)
-      : ['高高畫質投影機', '冷氣與循環電扇', '無線高速網路 (Wi-Fi 6)'];
+      : ['投影機', '冷氣與電扇', '無線網路'];
 
     const classroomPayload = {
       room_code: formData.room_code.trim(),

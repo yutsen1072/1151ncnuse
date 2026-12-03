@@ -47,7 +47,8 @@ app.get('/api/v1/floors', (req, res) => {
       { floor_code: '1F', floor_name: '一樓主門廳與創業育成空間', svg_map_path: '/assets/maps/floor-1f.svg' },
       { floor_code: '2F', floor_name: '二樓主要教學區與演講廳', svg_map_path: '/assets/maps/floor-2f.svg' },
       { floor_code: '3F', floor_name: '三樓綜合教室與大型會議廳', svg_map_path: '/assets/maps/floor-3f.svg' },
-      { floor_code: '4F', floor_name: '四樓系所辦公室與專題研討室', svg_map_path: '/assets/maps/floor-4f.svg' }
+      { floor_code: '4F', floor_name: '四樓系所辦公室與專題研討室', svg_map_path: '/assets/maps/floor-4f.svg' },
+      { floor_code: '5F', floor_name: '五樓教師研究室', svg_map_path: '/assets/maps/floor-5f.svg' }
     ]
   });
 });

@@ -90,10 +90,14 @@
               <option value="">全部類型</option>
               <option value="一般教室">一般教室</option>
               <option value="個案教室">個案教室</option>
-              <option value="階梯教室">個案階梯教室</option>
+              <option value="個案階梯教室">個案階梯教室</option>
+              <option value="未來教室">未來教室</option>
               <option value="會議室">會議室</option>
+              <option value="會議廳">會議廳</option>
               <option value="研討室">研討室</option>
-              <option value="研究室">碩士生研究室</option>
+              <option value="研究室">研究室</option>
+              <option value="辦公室">辦公室</option>
+              <option value="交誼空間">交誼空間</option>
             </select>
           </div>
 
@@ -241,11 +245,12 @@
         <div>
           <label class="block text-xs text-slate-400 mb-1">所屬樓層*</label>
           <select id="form-floor" required class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white">
+            <option value="B1">B1 (地下一樓)</option>
             <option value="1F">1F (一樓)</option>
             <option value="2F">2F (二樓)</option>
             <option value="3F">3F (三樓)</option>
             <option value="4F">4F (四樓)</option>
-            <option value="教院">教育學院</option>
+            <option value="5F">5F (五樓)</option>
           </select>
         </div>
 
@@ -254,16 +259,20 @@
           <select id="form-type" required class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white">
             <option value="一般教室">一般教室</option>
             <option value="個案教室">個案教室</option>
-            <option value="階梯教室">階梯教室</option>
+            <option value="個案階梯教室">個案階梯教室</option>
+            <option value="未來教室">未來教室</option>
             <option value="會議室">會議室</option>
+            <option value="會議廳">會議廳</option>
             <option value="研討室">研討室</option>
             <option value="研究室">研究室</option>
+            <option value="辦公室">辦公室</option>
+            <option value="交誼空間">交誼空間</option>
           </select>
         </div>
 
         <div>
-          <label class="block text-xs text-slate-400 mb-1">容納人數 (人)*</label>
-          <input type="number" id="form-capacity" min="1" max="500" required class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white">
+          <label class="block text-xs text-slate-400 mb-1">容納人數 (人)</label>
+          <input type="number" id="form-capacity" min="1" max="500" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white" placeholder="未標示可留空">
         </div>
 
         <div>
@@ -285,7 +294,7 @@
 
         <div class="md:col-span-2">
           <label class="block text-xs text-slate-400 mb-1">配備設施 (請以半形逗號分隔)</label>
-          <input type="text" id="form-facilities" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white" placeholder="高高畫質投影機, 電動投影布幕, 無線高速網路 (Wi-Fi 6), 智慧講桌">
+          <input type="text" id="form-facilities" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white" placeholder="投影機, 投影螢幕, 無線網路, 白板, 冷氣與電扇">
         </div>
 
         <div class="md:col-span-2">

@@ -1,294 +1,617 @@
 /**
  * 國立暨南國際大學 管理學院空間查詢模組
  * 前端整合執行腳本 (自包含獨立運行版，相容 file:// 協議與 http:// 協議)
- * 教室資料來源: https://www.ibs.ncnu.edu.tw/index.php/resources/space-classroom
+ * 教室資料完全依據官網 3 頁清單：
+ * - https://www.ibs.ncnu.edu.tw/index.php/resources/space-classroom
+ * - https://www.ibs.ncnu.edu.tw/index.php/resources/space-classroom?start=18
+ * - https://www.ibs.ncnu.edu.tw/index.php/resources/space-classroom?start=36
  */
 
 (function () {
   'use strict';
 
-  // 1. 依據國立暨南國際大學國際企業學系官網之真實教室資料集
+  // 1. 依據國立暨南國際大學國際企業學系官網之管理學院完整空間資料 (不含教育學院)
   const OFFICIAL_CLASSROOMS = [
+    // ================= B1 =================
     {
       id: 1,
+      room_code: '管B11',
+      name: '一般教室',
+      floor_code: 'B1',
+      room_type: '一般教室',
+      capacity: 100,
+      map_coord_x: 32.0,
+      map_coord_y: 32.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院B1樓。管理單位：管院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
+    },
+    {
+      id: 2,
+      room_code: '管B15',
+      name: '未來教室',
+      floor_code: 'B1',
+      room_type: '未來教室',
+      capacity: 40,
+      map_coord_x: 68.0,
+      map_coord_y: 32.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院地下1樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
+    },
+
+    // ================= 1F =================
+    {
+      id: 3,
       room_code: '管112',
       name: '一般教室',
       floor_code: '1F',
       room_type: '一般教室',
       capacity: 50,
-      map_coord_x: 28.5,
-      map_coord_y: 30.0,
-      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
-      description: '管理學院一樓西側標準教學教室。配備投影機、布幕、白板、冷氣與電扇、無線網路。',
-      borrow_info: '課程教學優先。借用請洽管院辦公室登記並借用鑰匙。',
-      facilities: ['高高畫質投影機', '電動投影布幕', '教學專面白板', '冷氣與循環電扇', '無線高速網路 (Wi-Fi 6)']
+      map_coord_x: 25.0,
+      map_coord_y: 32.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院1樓。管理單位：管院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
     },
     {
-      id: 2,
+      id: 4,
       room_code: '管113',
       name: '一般教室',
       floor_code: '1F',
       room_type: '一般教室',
       capacity: 50,
-      map_coord_x: 48.0,
-      map_coord_y: 30.0,
-      panorama_url: 'https://pannellum.org/images/alma.jpg',
-      description: '管理學院一樓中央標準教學空間。配備高流明投影設備、冷氣、白板、麥克風。',
-      borrow_info: '課程教學優先。借用請洽管院辦公室。',
-      facilities: ['高高畫質投影機', '冷氣與循環電扇', '教學專面白板', '有線/無線麥克風音響']
+      map_coord_x: 50.0,
+      map_coord_y: 32.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院1樓。管理單位：觀餐系辦公室。',
+      borrow_info: '需先向觀餐系借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['黑板', '冷氣與電扇', '無線網路', '投影機', '布幕', '智慧講桌']
     },
     {
-      id: 3,
+      id: 5,
+      room_code: '管115',
+      name: '一般教室',
+      floor_code: '1F',
+      room_type: '一般教室',
+      capacity: 50,
+      map_coord_x: 75.0,
+      map_coord_y: 32.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院1樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
+    },
+
+    // ================= 2F =================
+    {
+      id: 6,
+      room_code: '管203',
+      name: '一般教室',
+      floor_code: '2F',
+      room_type: '一般教室',
+      capacity: 40,
+      map_coord_x: 15.0,
+      map_coord_y: 26.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院2樓。管理單位：資管系辦公室。',
+      borrow_info: '需先向資管系借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['白板', '冷氣與電扇', '無線網路', '投影機', '布幕', '智慧講桌']
+    },
+    {
+      id: 7,
       room_code: '管204',
       name: '一般教室',
       floor_code: '2F',
       room_type: '一般教室',
       capacity: 40,
-      map_coord_x: 16.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
-      description: '二樓西翼多功能教學教室，容納40人，適合中小型必選修課程授課與分組研習。',
-      borrow_info: '課程教學優先。借用請洽管院辦公室。',
-      facilities: ['高高畫質投影機', '冷氣與循環電扇', '教學專面白板']
+      map_coord_x: 24.0,
+      map_coord_y: 26.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院2樓。管理單位：資管系辦公室。',
+      borrow_info: '需先向資管系借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['白板', '冷氣與電扇', '無線網路', '投影機', '布幕', '智慧講桌']
     },
     {
-      id: 4,
+      id: 8,
       room_code: '管206',
       name: '一般教室',
       floor_code: '2F',
       room_type: '一般教室',
       capacity: 40,
-      map_coord_x: 26.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
-      description: '二樓西側標準教室，容納40人。配備投影設備、白板、空調及無線網路。',
-      borrow_info: '研討會議與教學優先。',
-      facilities: ['高高畫質投影機', '教學專面白板', '冷氣與循環電扇', '無線高速網路 (Wi-Fi 6)']
+      map_coord_x: 33.0,
+      map_coord_y: 26.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院2樓。管理單位：國企系辦公室。',
+      borrow_info: '需先向國企系辦借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
     },
     {
-      id: 5,
+      id: 9,
       room_code: '管207',
       name: '一般教室',
       floor_code: '2F',
       room_type: '一般教室',
       capacity: 40,
-      map_coord_x: 36.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/alma.jpg',
-      description: '二樓一般教室，容納40人。適合系所專案課程、選修課程教學。',
-      borrow_info: '課程教學優先。',
-      facilities: ['高高畫質投影機', '冷氣與循環電扇', '教學專面白板']
+      map_coord_x: 42.0,
+      map_coord_y: 26.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院2樓。管理單位：國企系辦公室。',
+      borrow_info: '需先向國企系辦借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
     },
     {
-      id: 6,
+      id: 10,
       room_code: '管210',
       name: '一般教室',
       floor_code: '2F',
       room_type: '一般教室',
       capacity: 40,
-      map_coord_x: 46.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
-      description: '二樓標準教室，容納40人。配備智慧數位講桌與冷氣電扇。',
-      borrow_info: '課程教學優先。',
-      facilities: ['高高畫質投影機', '智慧數位教學講桌', '冷氣與循環電扇']
+      map_coord_x: 51.0,
+      map_coord_y: 26.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院2樓。管理單位：經濟系辦公室。',
+      borrow_info: '需先向經濟系借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['黑板', '冷氣與電扇', '無線網路', '投影機', '布幕', '智慧講桌']
     },
     {
-      id: 7,
+      id: 11,
       room_code: '管212',
       name: '一般教室',
       floor_code: '2F',
       room_type: '一般教室',
       capacity: 40,
-      map_coord_x: 56.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
-      description: '二樓一般教室，容納40人。採光明亮，配備教學投影機與白板。',
-      borrow_info: '課程教學優先。',
-      facilities: ['高高畫質投影機', '冷氣與循環電扇', '教學專面白板']
+      map_coord_x: 60.0,
+      map_coord_y: 26.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院2樓。管理單位：財金系辦公室（內頁標示：財金系教室）。',
+      borrow_info: '需先向財金系辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線麥克風', '數位講桌']
     },
     {
-      id: 8,
+      id: 12,
       room_code: '管213',
       name: '個案教室',
       floor_code: '2F',
       room_type: '個案教室',
       capacity: 50,
-      map_coord_x: 66.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/alma.jpg',
-      description: '哈佛式個案討論教室，容納50人。採半圓弧形座席，專為個案思辨、互動式討論設計。',
-      borrow_info: '個案討論、EMBA課程、國際企業專題優先借用。',
-      facilities: ['智慧數位教學講桌', '環形階梯討論座位', '高高畫質投影機', '有線/無線麥克風音響']
+      map_coord_x: 69.0,
+      map_coord_y: 26.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院2樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管理學院辦公室借鑰匙',
+      facilities: ['投影機', '布幕', '無線麥克風1支', '擴大機']
     },
     {
-      id: 9,
+      id: 13,
       room_code: '管215',
       name: '個案階梯教室',
       floor_code: '2F',
-      room_type: '階梯教室',
+      room_type: '個案階梯教室',
       capacity: 100,
-      map_coord_x: 76.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
-      description: '百人規模大型個案階梯教室，馬蹄型階梯座席，無死角音響視訊與錄播設施。',
-      borrow_info: '管理學院大型必修、跨系演講優先。',
-      facilities: ['高高畫質投影機', '環形階梯討論座位', '有線/無線麥克風音響', '冷氣與循環電扇']
+      map_coord_x: 78.0,
+      map_coord_y: 26.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院2樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管理學院辦公室借鑰匙',
+      facilities: ['投影機', '布幕2個', '資訊講桌', '無線麥克風2支']
     },
     {
-      id: 10,
+      id: 14,
+      room_code: '管217',
+      name: '財金系研討室',
+      floor_code: '2F',
+      room_type: '研討室',
+      capacity: 20,
+      map_coord_x: 86.0,
+      map_coord_y: 26.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院2樓。管理單位：財金系辦公室。',
+      borrow_info: '需先向財金系辦公室借鑰匙，多為討論使用的空間。',
+      facilities: ['投影機', '移動式白板']
+    },
+    {
+      id: 15,
       room_code: '管226',
       name: '個案階梯教室',
       floor_code: '2F',
-      room_type: '階梯教室',
+      room_type: '個案階梯教室',
       capacity: 80,
-      map_coord_x: 86.0,
-      map_coord_y: 38.0,
-      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
-      description: '二樓東側個案階梯教室，容納80人。具備階梯式桌椅、高流明投影與擴音系統。',
-      borrow_info: '個案分析與大堂授課優先。',
-      facilities: ['高高畫質投影機', '環形階梯討論座位', '冷氣與循環電扇', '有線/無線麥克風音響']
+      map_coord_x: 20.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院2樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管理學院辦公室借鑰匙',
+      facilities: ['投影機', '布幕', '資訊講桌', '無線麥克風1支', '冷氣']
     },
     {
-      id: 11,
+      id: 16,
       room_code: '管228',
       name: '個案階梯教室',
       floor_code: '2F',
-      room_type: '階梯教室',
+      room_type: '個案階梯教室',
       capacity: 80,
-      map_coord_x: 86.0,
-      map_coord_y: 68.0,
-      panorama_url: 'https://pannellum.org/images/alma.jpg',
-      description: '二樓階梯教室，容納80人。適合演講論壇、全系大合班授課。',
-      borrow_info: '洽管院辦公室辦理登記。',
-      facilities: ['高高畫質投影機', '環形階梯討論座位', '冷氣與循環電扇', '有線/無線麥克風音響']
+      map_coord_x: 34.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院2樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管理學院辦公室借鑰匙',
+      facilities: ['投影機', '布幕', '資訊講桌', '無線麥克風1支', '冷氣', '擴大機']
     },
     {
-      id: 12,
+      id: 17,
+      room_code: '管241',
+      name: '個案階梯教室',
+      floor_code: '2F',
+      room_type: '個案階梯教室',
+      capacity: 100,
+      map_coord_x: 48.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院2樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管理學院辦公室借鑰匙',
+      facilities: ['投影機', '布幕', '資訊講桌', '無線麥克風1支', '冷氣']
+    },
+    {
+      id: 18,
+      room_code: '管255',
+      name: '會議室',
+      floor_code: '2F',
+      room_type: '會議室',
+      capacity: 30,
+      map_coord_x: 62.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院2樓。管理單位：逕洽管院祕書。',
+      borrow_info: '逕洽管院祕書',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
+    },
+    {
+      id: 19,
+      room_code: '管260',
+      name: '會議廳',
+      floor_code: '2F',
+      room_type: '會議廳',
+      capacity: 120,
+      map_coord_x: 76.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院2樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
+    },
+    {
+      id: 20,
+      room_code: '管268',
+      name: '會議廳',
+      floor_code: '2F',
+      room_type: '會議廳',
+      capacity: 270,
+      map_coord_x: 88.0,
+      map_coord_y: 55.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院2樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
+    },
+
+    // ================= 3F =================
+    {
+      id: 21,
+      room_code: '管305',
+      name: '一般教室',
+      floor_code: '3F',
+      room_type: '一般教室',
+      capacity: 30,
+      map_coord_x: 18.0,
+      map_coord_y: 28.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院3樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
+    },
+    {
+      id: 22,
+      room_code: '管312',
+      name: '一般教室',
+      floor_code: '3F',
+      room_type: '一般教室',
+      capacity: 40,
+      map_coord_x: 34.0,
+      map_coord_y: 28.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院3樓。管理單位：管院辦公室。',
+      borrow_info: '需先向管院借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['白板', '冷氣與電扇', '無線網路', '投影機', '布幕', '智慧講桌']
+    },
+    {
+      id: 23,
+      room_code: '管316',
+      name: '經濟系會議室',
+      floor_code: '3F',
+      room_type: '會議室',
+      capacity: 10,
+      map_coord_x: 50.0,
+      map_coord_y: 28.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院3樓。管理單位：經濟系辦公室。',
+      borrow_info: '需先向經濟系借鑰匙，多為討論的空間。',
+      facilities: ['白板', '冷氣與電扇', '無線網路']
+    },
+    {
+      id: 24,
+      room_code: '管320',
+      name: '經濟系研討室',
+      floor_code: '3F',
+      room_type: '研討室',
+      capacity: 15,
+      map_coord_x: 66.0,
+      map_coord_y: 28.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院3樓。管理單位：經濟系辦公室。',
+      borrow_info: '需先向經濟系借鑰匙，多為討論的空間。',
+      facilities: ['黑板', '冷氣與電扇', '無線網路', '投影機', '布幕']
+    },
+    {
+      id: 25,
+      room_code: '管328',
+      name: '觀餐系研討室',
+      floor_code: '3F',
+      room_type: '研討室',
+      capacity: 20,
+      map_coord_x: 82.0,
+      map_coord_y: 28.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院3樓。管理單位：觀餐系辦公室。',
+      borrow_info: '需先向觀餐系借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['黑板', '冷氣與電扇', '無線網路', '投影機', '布幕', '智慧講桌']
+    },
+    {
+      id: 26,
+      room_code: '管329',
+      name: '一般教室',
+      floor_code: '3F',
+      room_type: '一般教室',
+      capacity: 60,
+      map_coord_x: 18.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院3樓。管理單位：經濟系辦公室。',
+      borrow_info: '需先向經濟系借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['黑板', '冷氣與電扇', '無線網路', '投影機', '布幕', '智慧講桌']
+    },
+    {
+      id: 27,
       room_code: '管331',
       name: '一般教室',
       floor_code: '3F',
       room_type: '一般教室',
       capacity: 100,
-      map_coord_x: 50.0,
-      map_coord_y: 32.0,
+      map_coord_x: 34.0,
+      map_coord_y: 72.0,
       panorama_url: 'https://pannellum.org/images/bma-0.jpg',
-      description: '三樓百人大型標準教室，容納100人。配備雙投影布幕、中央空調、智慧講桌。',
-      borrow_info: '院共同必修課程優先使用。',
-      facilities: ['高高畫質投影機', '電動投影布幕', '冷氣與循環電扇', '智慧數位教學講桌']
+      description: '所在位置：管理學院3樓。管理單位：觀餐系辦公室。',
+      borrow_info: '需先向觀餐系借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['黑板', '冷氣與電扇', '無線網路', '投影機', '布幕', '智慧講桌']
     },
     {
-      id: 13,
+      id: 28,
+      room_code: '管350',
+      name: '國企系研討室',
+      floor_code: '3F',
+      room_type: '研討室',
+      capacity: 20,
+      map_coord_x: 50.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院3樓，用於企專討論。備註：因地板材質關係，入內需脫鞋。',
+      borrow_info: '用於企專討論（入內需脫鞋）。',
+      facilities: ['投影機', '投影螢幕', '無線網路', '有線網路', '玻璃白板', '冷氣與電扇']
+    },
+    {
+      id: 29,
+      room_code: '管352',
+      name: '默契咖啡',
+      floor_code: '3F',
+      room_type: '交誼空間',
+      capacity: 42,
+      map_coord_x: 66.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院3樓。管理單位：逕洽管院祕書。',
+      borrow_info: '逕洽管院祕書',
+      facilities: ['咖啡機', '冰箱', '沙發']
+    },
+    {
+      id: 30,
+      room_code: '管371',
+      name: '會議廳',
+      floor_code: '3F',
+      room_type: '會議廳',
+      capacity: 250,
+      map_coord_x: 82.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院3樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
+    },
+
+    // ================= 4F =================
+    {
+      id: 31,
+      room_code: '管405',
+      name: '國企系碩士生研究室(1)',
+      floor_code: '4F',
+      room_type: '研究室',
+      capacity: 12,
+      map_coord_x: 18.0,
+      map_coord_y: 28.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院4樓，國企系碩士生專用。管理單位：國企系辦公室。研究室內設有討論桌、電腦和投影機，供同學進行個案研討、論文撰寫，並有印表機與儲物櫃。',
+      borrow_info: '國企系碩士生專用空間。',
+      facilities: ['鐵櫃*2', '冰箱*1', '白板*1', '螢幕*2', '主機*2', '印表機*1', '椅子*24', '桌子*2', '桌板*22', '活動櫃*22', '電腦桌*2', '電風扇*1', 'IP分享器*1', '電話*1', 'OA*1']
+    },
+    {
+      id: 32,
       room_code: '管406',
       name: '國企系碩士生研究室(2)',
       floor_code: '4F',
       room_type: '研究室',
       capacity: 12,
-      map_coord_x: 22.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
-      description: '國企系專屬研究生自習與論文研討空間，容納12人，配備門禁與個人研究桌位。',
-      borrow_info: '國企系碩士生專屬研究室，門禁管制。',
-      facilities: ['冷氣與循環電扇', '無線高速網路 (Wi-Fi 6)', '個人自習隔間']
+      map_coord_x: 34.0,
+      map_coord_y: 28.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院4樓，國企系碩士生專用。管理單位：國企系辦公室。研究室內設有討論桌、電腦和投影機，供同學進行個案研討、論文撰寫，並有印表機與儲物櫃。',
+      borrow_info: '國企系碩士生專用空間。',
+      facilities: ['鐵櫃*1', '冰箱*1', '白板*2', '螢幕*2', '主機*2', '印表機*2', '椅子*26', '桌子*16', '桌板*8', '活動櫃*8', '電腦桌*2', '電風扇*1', 'IP分享器*3', '電話*1', 'OA*1', '防潮箱*1', '塑膠架*1']
     },
     {
-      id: 14,
+      id: 33,
+      room_code: '管427',
+      name: '會議室',
+      floor_code: '4F',
+      room_type: '會議室',
+      capacity: 40,
+      map_coord_x: 50.0,
+      map_coord_y: 28.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院4樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
+    },
+    {
+      id: 34,
+      room_code: '管428',
+      name: '國企系學會辦公室',
+      floor_code: '4F',
+      room_type: '辦公室',
+      capacity: 14,
+      map_coord_x: 66.0,
+      map_coord_y: 28.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院4樓，國企系系學會專用。管理單位：國企系辦公室。',
+      borrow_info: '國企系系學會專用（網站未列設備明細）。',
+      facilities: []
+    },
+    {
+      id: 35,
+      room_code: '管429',
+      name: '國企系主任辦公室',
+      floor_code: '4F',
+      room_type: '辦公室',
+      capacity: null,
+      map_coord_x: 82.0,
+      map_coord_y: 28.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院4樓，國企系辦裏面。管理單位：國企系辦公室。',
+      borrow_info: '系主任辦公室（網站未標示容納人數與設備明細）。',
+      facilities: []
+    },
+    {
+      id: 36,
+      room_code: '管431',
+      name: '國企系辦公室',
+      floor_code: '4F',
+      room_type: '辦公室',
+      capacity: null,
+      map_coord_x: 18.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院4樓，電梯出來右轉第2間。人員：系主任、系辦助理姐姐、張老師。',
+      borrow_info: '國企系系辦公室（網站未標示容納人數與設備明細）。',
+      facilities: []
+    },
+    {
+      id: 37,
       room_code: '管432',
       name: '國企系會議室',
       floor_code: '4F',
       room_type: '會議室',
       capacity: 20,
-      map_coord_x: 36.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/alma.jpg',
-      description: '國企系會議室，容納20人。配備大型橢圓會議桌、視訊會議設備、投影幕。',
-      borrow_info: '國企系辦公室專管空間，系務會議與學術接待優先。',
-      facilities: ['高高畫質投影機', '視訊會議系統', '教學專面白板', '冷氣與循環電扇']
+      map_coord_x: 34.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院4樓，電梯出來右轉第1間。管理單位：國企系辦公室。',
+      borrow_info: '若需要使用，請先至國企系預約空教室網頁登記。',
+      facilities: ['投影機', '投影螢幕', '無線網路', '有線網路', '玻璃白板', '冷氣與電扇']
     },
     {
-      id: 15,
+      id: 38,
       room_code: '管443',
       name: '一般教室',
       floor_code: '4F',
       room_type: '一般教室',
       capacity: 50,
       map_coord_x: 50.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
-      description: '四樓一般教室，容納50人。適合專案研習、研究所課程與各項教學活動。',
-      borrow_info: '國企系及管院教學優先。',
-      facilities: ['高高畫質投影機', '教學專面白板', '冷氣與循環電扇']
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/alma.jpg',
+      description: '所在位置：管理學院4樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
     },
     {
-      id: 16,
+      id: 39,
       room_code: '管451',
       name: '研討室',
       floor_code: '4F',
       room_type: '研討室',
       capacity: 20,
-      map_coord_x: 64.0,
-      map_coord_y: 32.0,
-      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
-      description: '四樓專業小型研討室，容納20人。適宜專題審查、論文口試、小組專題探討。',
-      borrow_info: '研討會議與口試優先借用。',
-      facilities: ['高高畫質投影機', '教學專面白板', '冷氣與循環電扇']
+      map_coord_x: 66.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
+      description: '所在位置：管理學院4樓。管理單位：資管系辦公室。',
+      borrow_info: '需先向資管系借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['移動式白板', '冷氣與電扇', '無線網路', '投影機', '布幕', '智慧講桌']
     },
     {
-      id: 17,
+      id: 40,
       room_code: '管457',
       name: '一般教室',
       floor_code: '4F',
       room_type: '一般教室',
       capacity: 60,
-      map_coord_x: 78.0,
+      map_coord_x: 82.0,
+      map_coord_y: 72.0,
+      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
+      description: '所在位置：管理學院4樓。管理單位：管理學院辦公室。',
+      borrow_info: '需先向管院辦公室借鑰匙，多為上課使用的教室。（上課使用優先）',
+      facilities: ['投影機', '投影螢幕', '無線網路', '白板', '冷氣與電扇', '有線麥克風']
+    },
+
+    // ================= 5F =================
+    {
+      id: 41,
+      room_code: '管5003~5119',
+      name: '教師研究室',
+      floor_code: '5F',
+      room_type: '研究室',
+      capacity: null,
+      map_coord_x: 50.0,
       map_coord_y: 32.0,
       panorama_url: 'https://pannellum.org/images/alma.jpg',
-      description: '四樓一般教室，容納60人。空間寬敞通風，配備標準教學投影與活動白板。',
-      borrow_info: '課程教學優先。借用洽管院辦公室。',
-      facilities: ['高高畫質投影機', '教學專面白板', '冷氣與循環電扇']
-    },
-    {
-      id: 18,
-      room_code: '教A001',
-      name: '一般教室',
-      floor_code: '教院',
-      room_type: '一般教室',
-      capacity: 120,
-      map_coord_x: 35.0,
-      map_coord_y: 40.0,
-      panorama_url: 'https://pannellum.org/images/bma-0.jpg',
-      description: '教育學院地下1樓大階梯教室，容納120人。配備高階音響與DVD播放教學系統。',
-      borrow_info: '教育學院支援教室，借用依教務處及教院規範。',
-      facilities: ['高高畫質投影機', '電動投影布幕', '有線/無線麥克風音響', '冷氣與循環電扇']
-    },
-    {
-      id: 19,
-      room_code: '教A100',
-      name: '一般教室',
-      floor_code: '教院',
-      room_type: '一般教室',
-      capacity: 200,
-      map_coord_x: 65.0,
-      map_coord_y: 40.0,
-      panorama_url: 'https://pannellum.org/images/cerro-toco-0.jpg',
-      description: '教育學院1樓大型國際階梯講堂，容納200人。適合全校性大型講座、學術研討大會。',
-      borrow_info: '教育學院支援教室，借用須提早送單申請。',
-      facilities: ['高高畫質投影機', '雙電動投影布幕', '專業舞台音響', '冷氣與循環電扇']
+      description: '所在位置：管理學院5樓。',
+      borrow_info: '管理學院教師研究室（網站僅標示樓層，未標示容納人數與設備明細）。',
+      facilities: []
     }
   ];
 
   const FLOORS = [
-    { code: 'ALL', name: '全部教室' },
-    { code: '1F', name: '管院 1F' },
-    { code: '2F', name: '管院 2F' },
-    { code: '3F', name: '管院 3F' },
-    { code: '4F', name: '管院 4F' },
-    { code: '教院', name: '教育學院' }
+    { code: 'ALL', name: '全部空間' },
+    { code: 'B1', name: 'B1' },
+    { code: '1F', name: '1F' },
+    { code: '2F', name: '2F' },
+    { code: '3F', name: '3F' },
+    { code: '4F', name: '4F' },
+    { code: '5F', name: '5F' }
   ];
 
-  // 2. 資料庫本機儲存控制器
+  // 2. 資料庫本機儲存控制器 (使用 v3 key 以清除舊版含教院與舊設備名稱之快取)
   const DB = {
-    key: 'ncnu_official_space_v2',
+    key: 'ncnu_official_space_v3',
     getAll: function () {
       try {
         const stored = localStorage.getItem(this.key);
@@ -328,6 +651,10 @@
       list = list.filter(c => c.id !== id);
       this.save(list);
       return true;
+    },
+    reset: function () {
+      this.save(OFFICIAL_CLASSROOMS);
+      return [...OFFICIAL_CLASSROOMS];
     }
   };
 
@@ -347,7 +674,7 @@
         <!-- 中央通透中庭 -->
         <rect x="360" y="190" width="280" height="180" rx="10" fill="#0369a1" fill-opacity="0.15" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="6,4" />
         <text x="500" y="285" fill="#38bdf8" font-size="16" font-weight="bold" text-anchor="middle">
-          🌿 ${floorCode === '教院' ? '教育學院大樓採光中庭' : '暨大管院大樓中央中庭'}
+          🌿 暨大管院大樓中央中庭
         </text>
 
         <!-- 走廊與通道 -->
@@ -357,15 +684,15 @@
         <rect x="850" y="150" width="30" height="260" fill="#334155" fill-opacity="0.4" />
 
         <!-- 樓層示意標記 -->
-        <rect x="50" y="50" width="140" height="40" rx="8" fill="#1e293b" stroke="#475569" />
-        <text x="120" y="75" fill="#f8fafc" font-size="14" font-weight="bold" text-anchor="middle">
-          📍 ${floorCode === 'ALL' ? '全棟樓層導覽' : floorCode + ' 平面圖'}
+        <rect x="50" y="42" width="150" height="36" rx="8" fill="#1e293b" stroke="#475569" />
+        <text x="125" y="65" fill="#f8fafc" font-size="13" font-weight="bold" text-anchor="middle">
+          📍 ${floorCode === 'ALL' ? '管院全樓層總覽' : '管院 ' + floorCode + ' 平面圖'}
         </text>
 
         <!-- 出入口與安全梯 -->
-        <text x="135" y="440" fill="#ef4444" font-size="12" font-weight="bold">🛗 西側梯/電梯</text>
-        <text x="760" y="440" fill="#ef4444" font-size="12" font-weight="bold">🛗 東側梯/電梯</text>
-        <text x="500" y="475" fill="#22c55e" font-size="13" font-weight="bold" text-anchor="middle">🚪 空間通道主出入口</text>
+        <text x="135" y="445" fill="#ef4444" font-size="12" font-weight="bold">🛗 西側梯/電梯</text>
+        <text x="760" y="445" fill="#ef4444" font-size="12" font-weight="bold">🛗 東側梯/電梯</text>
+        <text x="500" y="475" fill="#22c55e" font-size="13" font-weight="bold" text-anchor="middle">🚪 管院空間通道主出入口</text>
       </svg>
     `;
   }
@@ -407,6 +734,7 @@
         searchInput.addEventListener('input', (e) => {
           this.filterKeyword = e.target.value.trim().toLowerCase();
           this.renderClassroomList();
+          this.renderFloorMap();
         });
       }
 
@@ -415,6 +743,7 @@
         typeFilter.addEventListener('change', (e) => {
           this.filterType = e.target.value;
           this.renderClassroomList();
+          this.renderFloorMap();
         });
       }
 
@@ -427,6 +756,7 @@
             sliderVal.textContent = this.filterCapacity === 0 ? '不限' : `${this.filterCapacity} 人以上`;
           }
           this.renderClassroomList();
+          this.renderFloorMap();
         });
       }
 
@@ -532,12 +862,14 @@
       if (form) {
         form.onsubmit = (e) => {
           e.preventDefault();
+          const rawCap = document.getElementById('form-capacity').value;
+          const parsedCap = rawCap ? parseInt(rawCap, 10) : null;
           const payload = {
             room_code: document.getElementById('form-room-code').value.trim(),
             name: document.getElementById('form-name').value.trim(),
             floor_code: document.getElementById('form-floor').value,
             room_type: document.getElementById('form-type').value,
-            capacity: parseInt(document.getElementById('form-capacity').value, 10) || 50,
+            capacity: Number.isNaN(parsedCap) ? null : parsedCap,
             map_coord_x: parseFloat(document.getElementById('form-coord-x').value) || 50.0,
             map_coord_y: parseFloat(document.getElementById('form-coord-y').value) || 35.0,
             panorama_url: document.getElementById('form-panorama').value.trim() || 'https://pannellum.org/images/cerro-toco-0.jpg',
@@ -547,7 +879,11 @@
           };
 
           if (this.editingId) {
-            DB.update(this.editingId, payload);
+            const updated = DB.update(this.editingId, payload);
+            if (this.selectedClassroom && this.selectedClassroom.id === this.editingId && updated) {
+              this.selectedClassroom = updated;
+              this.renderDetailCard(updated);
+            }
           } else {
             DB.add(payload);
           }
@@ -589,13 +925,13 @@
       if (this.isAdmin) {
         if (btn) {
           btn.innerHTML = '<i class="fas fa-user-shield text-emerald-400"></i> <span class="hidden sm:inline">管理員已登入 (登出)</span>';
-          btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-950/90 border border-emerald-500/50 text-emerald-300 hover:bg-emerald-900 transition flex items-center gap-1.5 shadow-sm';
+          btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-950/90 border border-emerald-500/50 text-emerald-300 hover:bg-emerald-900 transition flex items-center gap-1.5 shadow-sm cursor-pointer';
         }
         if (bar) bar.classList.remove('hidden');
       } else {
         if (btn) {
           btn.innerHTML = '<i class="fas fa-lock"></i> <span class="hidden sm:inline">管理員登入</span>';
-          btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 transition flex items-center gap-1.5 shadow-sm';
+          btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 transition flex items-center gap-1.5 shadow-sm cursor-pointer';
         }
         if (bar) bar.classList.add('hidden');
       }
@@ -606,7 +942,7 @@
       if (!container) return;
 
       container.innerHTML = FLOORS.map(f => `
-        <button data-floor="${f.code}" class="floor-tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+        <button data-floor="${f.code}" type="button" class="floor-tab-btn px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
           f.code === this.currentFloor 
             ? 'bg-blue-600 text-white shadow-md' 
             : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -630,9 +966,10 @@
       return all.filter(c => {
         if (this.currentFloor !== 'ALL' && c.floor_code !== this.currentFloor) return false;
         if (this.filterType && c.room_type !== this.filterType) return false;
-        if (this.filterCapacity > 0 && c.capacity < this.filterCapacity) return false;
+        if (this.filterCapacity > 0 && (c.capacity === null || c.capacity < this.filterCapacity)) return false;
         if (this.filterKeyword) {
-          const text = `${c.room_code} ${c.name} ${c.description || ''}`.toLowerCase();
+          const facText = (c.facilities || []).join(' ');
+          const text = `${c.room_code} ${c.name} ${c.room_type} ${c.description || ''} ${facText}`.toLowerCase();
           if (!text.includes(this.filterKeyword)) return false;
         }
         return true;
@@ -645,13 +982,13 @@
       if (!container) return;
 
       const list = this.getFilteredClassrooms();
-      if (badge) badge.textContent = `${list.length} 間教室`;
+      if (badge) badge.textContent = `${list.length} 間空間`;
 
       if (list.length === 0) {
         container.innerHTML = `
           <div class="p-8 text-center text-slate-400 bg-slate-900/40 rounded-xl border border-slate-800">
             <i class="fas fa-search text-3xl mb-3 text-slate-600"></i>
-            <p class="text-sm font-medium">查無相符之教室空間</p>
+            <p class="text-sm font-medium">查無相符之空間</p>
             <p class="text-xs text-slate-500 mt-1">請嘗試調整容納人數滑桿或切換至其他樓層</p>
           </div>
         `;
@@ -660,6 +997,7 @@
 
       container.innerHTML = list.map(c => {
         const isSelected = this.selectedClassroom && this.selectedClassroom.id === c.id;
+        const capacityLabel = c.capacity !== null && c.capacity !== undefined ? `容納 ${c.capacity} 人` : '未標示人數';
 
         return `
           <div data-id="${c.id}" class="classroom-card p-3.5 rounded-xl cursor-pointer transition-all border ${
@@ -669,7 +1007,7 @@
           }">
             <div class="flex items-start justify-between">
               <div>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-extrabold text-white text-base">${c.room_code}</span>
                   <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">
                     ${c.name}
@@ -679,17 +1017,19 @@
                   </span>
                 </div>
                 <div class="flex items-center gap-3 mt-1.5 text-xs text-slate-300 font-medium">
-                  <span class="text-sky-300 font-bold"><i class="fas fa-users mr-1"></i>容納 ${c.capacity} 人</span>
+                  <span class="${c.capacity !== null ? 'text-sky-300 font-bold' : 'text-slate-500'}">
+                    <i class="fas fa-users mr-1"></i>${capacityLabel}
+                  </span>
                   <span class="text-slate-400">${c.room_type}</span>
                 </div>
               </div>
 
               ${this.isAdmin ? `
-                <div class="flex items-center gap-1">
-                  <button class="btn-edit-room p-1.5 text-xs text-slate-400 hover:text-amber-300 transition" title="修改教室">
+                <div class="flex items-center gap-1 shrink-0">
+                  <button class="btn-edit-room p-1.5 text-xs text-slate-400 hover:text-amber-300 transition cursor-pointer" title="修改教室">
                     <i class="fas fa-edit"></i>
                   </button>
-                  <button class="btn-delete-room p-1.5 text-xs text-slate-400 hover:text-red-400 transition" title="刪除教室">
+                  <button class="btn-delete-room p-1.5 text-xs text-slate-400 hover:text-red-400 transition cursor-pointer" title="刪除教室">
                     <i class="fas fa-trash-alt"></i>
                   </button>
                 </div>
@@ -697,12 +1037,12 @@
             </div>
 
             <div class="mt-2.5 flex flex-wrap gap-1.5">
-              ${(c.facilities || []).slice(0, 3).map(f => `
+              ${(c.facilities || []).length > 0 ? (c.facilities || []).slice(0, 4).map(f => `
                 <span class="text-[10px] px-2 py-0.5 bg-slate-800 text-slate-300 rounded border border-slate-700/60">
                   ${f}
                 </span>
-              `).join('')}
-              ${(c.facilities || []).length > 3 ? `<span class="text-[10px] text-slate-400 self-center">+${c.facilities.length - 3}</span>` : ''}
+              `).join('') : '<span class="text-[10px] text-slate-500">官網未標示設備項目</span>'}
+              ${(c.facilities || []).length > 4 ? `<span class="text-[10px] text-slate-400 self-center">+${c.facilities.length - 4}</span>` : ''}
             </div>
           </div>
         `;
@@ -774,6 +1114,7 @@
 
       currentClassrooms.forEach(c => {
         const isSelected = this.selectedClassroom && this.selectedClassroom.id === c.id;
+        const capInfo = c.capacity !== null && c.capacity !== undefined ? `容納 ${c.capacity} 人` : '未標示人數';
 
         const pin = document.createElement('div');
         pin.className = 'absolute pointer-events-auto transform -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-all duration-300 z-10 group';
@@ -786,7 +1127,7 @@
             
             <div class="w-8 h-8 rounded-full flex items-center justify-center shadow-lg border-2 font-bold text-xs transition-transform transform group-hover:scale-125 ${
               isSelected 
-                ? 'bg-blue-600 text-white border-white scale-125 ring-4 ring-blue-300' 
+                ? 'bg-blue-600 text-white border-white scale-125 ring-4 ring-blue-300 z-20' 
                 : 'bg-white text-slate-800 border-blue-500 hover:bg-blue-50'
             }">
               <i class="fas fa-map-marker-alt"></i>
@@ -794,8 +1135,8 @@
 
             <div class="absolute bottom-full mb-2 left-1/2 transform -translate-x-1/2 hidden group-hover:flex flex-col items-center pointer-events-none z-30">
               <div class="bg-slate-900 text-white text-xs rounded-lg py-1.5 px-3 whitespace-nowrap shadow-xl border border-slate-700">
-                <span class="font-bold text-sky-400">${c.room_code}</span> · ${c.name}
-                <div class="text-[10px] text-slate-300 font-normal">容納 ${c.capacity} 人 | 點擊切換全景</div>
+                <span class="font-bold text-sky-400">${c.room_code}</span> · ${c.name} (${c.floor_code})
+                <div class="text-[10px] text-slate-300 font-normal">${capInfo} | 點擊切換全景</div>
               </div>
               <div class="w-2 h-2 bg-slate-900 transform rotate-45 -mt-1"></div>
             </div>
@@ -877,6 +1218,8 @@
       const pane = document.getElementById('classroom-detail-pane');
       if (!pane) return;
 
+      const capText = c.capacity !== null && c.capacity !== undefined ? c.capacity : '未標示';
+
       pane.innerHTML = `
         <div class="bg-slate-900/90 rounded-2xl p-5 border border-slate-800 shadow-xl backdrop-blur">
           <div class="flex items-center justify-between pb-3 border-b border-slate-800">
@@ -885,37 +1228,37 @@
                 <span class="text-sky-400">${c.room_code}</span> <span>${c.name}</span>
               </h2>
               <p class="text-xs text-slate-400 mt-1">
-                國立暨南國際大學 · ${c.floor_code} · ${c.room_type}
+                國立暨南國際大學 · 管理學院 ${c.floor_code} · ${c.room_type}
               </p>
             </div>
             <div class="text-right bg-blue-950/60 border border-blue-500/30 px-3.5 py-1.5 rounded-xl">
-              <div class="text-2xl font-black text-blue-400 leading-none">${c.capacity}</div>
+              <div class="text-2xl font-black text-blue-400 leading-none">${capText}</div>
               <div class="text-[10px] text-blue-300 font-semibold uppercase tracking-wider mt-0.5">容納人數</div>
             </div>
           </div>
 
           <div class="py-3">
-            <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">空間格局與教學特色</h4>
+            <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">空間位置與管理單位</h4>
             <p class="text-sm text-slate-200 leading-relaxed font-normal">
-              ${c.description || '提供教學與學術研討之標準空間。'}
+              ${c.description || '管理學院空間。'}
             </p>
           </div>
 
           <div class="py-3 border-t border-slate-800/80">
-            <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">配備主要設施與教學輔助</h4>
+            <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">設備與配備（依官網標示）</h4>
             <div class="flex flex-wrap gap-2">
-              ${(c.facilities || []).map(f => `
+              ${(c.facilities || []).length > 0 ? (c.facilities || []).map(f => `
                 <span class="inline-flex items-center gap-1.5 text-xs bg-slate-800/80 text-sky-200 px-3 py-1.5 rounded-lg border border-slate-700">
                   <i class="fas fa-check-circle text-sky-400 text-[10px]"></i> ${f}
                 </span>
-              `).join('')}
+              `).join('') : '<span class="text-xs text-slate-500">官網未提供設備明細</span>'}
             </div>
           </div>
 
           <div class="pt-3 border-t border-slate-800/80 flex items-start gap-2.5 text-xs text-amber-200/90 bg-amber-950/30 p-3 rounded-xl border border-amber-500/20">
             <i class="fas fa-info-circle text-amber-400 text-sm mt-0.5"></i>
             <div>
-              <span class="font-bold text-amber-300">借用注意事項與規範：</span>
+              <span class="font-bold text-amber-300">使用與借用方式：</span>
               ${c.borrow_info || '依管理學院相關借用辦法辦理。'}
             </div>
           </div>
@@ -935,7 +1278,7 @@
         document.getElementById('form-name').value = classroom.name;
         document.getElementById('form-floor').value = classroom.floor_code;
         document.getElementById('form-type').value = classroom.room_type;
-        document.getElementById('form-capacity').value = classroom.capacity;
+        document.getElementById('form-capacity').value = classroom.capacity !== null && classroom.capacity !== undefined ? classroom.capacity : '';
         document.getElementById('form-coord-x').value = classroom.map_coord_x;
         document.getElementById('form-coord-y').value = classroom.map_coord_y;
         document.getElementById('form-panorama').value = classroom.panorama_url;
