@@ -29,5 +29,14 @@ def get_form_options(session: Session = Depends(get_session)):
     classrooms = session.exec(select(Classroom)).all()
     return {
         "teachers": [{"id": t.id, "name": t.name} for t in teachers],
-        "classrooms": [{"id": c.id, "room_code": c.room_code, "name": c.name} for c in classrooms],
+        "classrooms": [
+            {
+                "id": c.id,
+                "room_code": c.room_code,
+                "name": c.name,
+                "floor": c.floor,
+                "capacity": c.capacity,
+            }
+            for c in classrooms
+        ],
     }

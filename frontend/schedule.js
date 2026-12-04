@@ -1,8 +1,10 @@
 const COURSE_API = "http://127.0.0.1:8000/api/courses";
 const BOOKING_API = "http://127.0.0.1:8000/api/bookings";
+const CLASSROOM_OPTIONS_API = "http://127.0.0.1:8000/api/options";
 const SEMESTER_START_DATE = "2026-09-07";
 const SEMESTER_END_DATE = "2027-01-10";
 const LUNCH_BREAK_MESSAGE = "下午課程最早需從 13:30 開始（12:00 - 13:30 為午休時間）";
+const CLASSROOM_SPECIAL_PURPOSES = ["階梯教室", "電腦教室", "個案教室", "視聽教室", "多媒體教室", "討論室", "研討室", "會議室", "實驗室"];
 const LESSON_PERIODS = [
   { code: "A", start: "08:10", end: "09:00" },
   { code: "B", start: "09:10", end: "10:00" },
@@ -31,11 +33,14 @@ let scheduleWeekDate = new Date();
 let scheduleMonthDate = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let activeScheduleView = "week";
 let applicationSortDirection = "desc";
+let allClassrooms = [];
+let classroomLoadState = "loading";
 
 // 初始化頁面
 document.addEventListener("DOMContentLoaded", () => {
   applyRoleUI();
   prefillBookingApplicant();
+  initClassroomAutocomplete();
   initRecurringWeekSelection();
   document.querySelectorAll("#timeFormatSegmented [data-format]").forEach((button) => {
     button.addEventListener("click", () => setTimeFormat(button.dataset.format));
@@ -51,6 +56,7 @@ document.addEventListener("DOMContentLoaded", () => {
   renderWeekGrid();
   renderMonthGrid();
   setScheduleView("week");
+  loadClassrooms();
   loadAllScheduleData();
 });
 
@@ -72,6 +78,152 @@ function timeToMinutes(value) {
 
 function overlapsLunchBreak(startTime, endTime) {
   return timeToMinutes(startTime) < 13 * 60 + 30 && timeToMinutes(endTime) > 12 * 60;
+}
+
+function getClassroomDisplayText(classroom) {
+  const roomCode = classroom.room_code || `教室 ${classroom.id}`;
+  const roomName = String(classroom.name || "");
+  const specialPurpose = CLASSROOM_SPECIAL_PURPOSES.find((purpose) => roomName.includes(purpose));
+  return specialPurpose ? `${roomCode} (${specialPurpose})` : roomCode;
+}
+
+function getClassroomAutocompleteFields() {
+  return [
+    {
+      wrapperId: "course-classroom-autocomplete",
+      inputId: "classroom-search",
+      hiddenId: "classroom-id",
+      dropdownId: "course-classroom-dropdown",
+    },
+    {
+      wrapperId: "booking-classroom-autocomplete",
+      inputId: "booking-classroom-search",
+      hiddenId: "booking-classroom-id",
+      dropdownId: "booking-classroom-dropdown",
+    },
+  ];
+}
+
+function initClassroomAutocomplete() {
+  const fields = getClassroomAutocompleteFields();
+  fields.forEach((field) => {
+    const input = document.getElementById(field.inputId);
+    const dropdown = document.getElementById(field.dropdownId);
+    input.addEventListener("focus", () => renderClassroomSuggestions(field));
+    input.addEventListener("input", () => {
+      document.getElementById(field.hiddenId).value = "";
+      renderClassroomSuggestions(field);
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") hideClassroomSuggestions(field);
+    });
+    dropdown.addEventListener("click", (event) => {
+      const option = event.target.closest(".classroom-option");
+      if (!option) return;
+      const classroom = allClassrooms.find((item) => String(item.id) === option.dataset.classroomId);
+      if (!classroom) return;
+
+      input.value = getClassroomDisplayText(classroom);
+      document.getElementById(field.hiddenId).value = String(classroom.id);
+      hideClassroomSuggestions(field);
+    });
+  });
+
+  document.addEventListener("click", (event) => {
+    fields.forEach((field) => {
+      const wrapper = document.getElementById(field.wrapperId);
+      if (!wrapper.contains(event.target)) hideClassroomSuggestions(field);
+    });
+  });
+}
+
+function renderClassroomSuggestions(field) {
+  const input = document.getElementById(field.inputId);
+  const dropdown = document.getElementById(field.dropdownId);
+  const keyword = input.value.trim().toLowerCase();
+  const matches = allClassrooms.filter((classroom) => {
+    const searchableText = [
+      classroom.room_code,
+      classroom.name,
+      classroom.floor,
+    ].map((value) => String(value ?? "").toLowerCase()).join(" ");
+    const displayText = getClassroomDisplayText(classroom).toLowerCase();
+    return !keyword || searchableText.includes(keyword) || displayText.includes(keyword);
+  });
+
+  dropdown.replaceChildren();
+  if (matches.length === 0) {
+    const emptyMessage = document.createElement("div");
+    emptyMessage.className = "classroom-empty";
+    emptyMessage.textContent = classroomLoadState === "loading"
+      ? "教室清單載入中..."
+      : classroomLoadState === "error"
+        ? "教室清單載入失敗"
+        : "找不到符合的教室";
+    dropdown.appendChild(emptyMessage);
+  } else {
+    matches.forEach((classroom) => {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "classroom-option";
+      option.setAttribute("role", "option");
+      option.dataset.classroomId = String(classroom.id);
+
+      const label = document.createElement("span");
+      label.className = "classroom-option-label";
+      label.textContent = getClassroomDisplayText(classroom);
+
+      const meta = document.createElement("small");
+      meta.className = "classroom-option-meta";
+      const floorValue = classroom.floor === null || classroom.floor === undefined
+        ? ""
+        : String(classroom.floor).trim();
+      const floor = !floorValue
+        ? "樓層未提供"
+        : /^\d+$/.test(floorValue)
+          ? `${floorValue}F`
+          : floorValue;
+      const capacity = classroom.capacity === null || classroom.capacity === undefined
+        ? "人數未提供"
+        : `${classroom.capacity}人`;
+      meta.textContent = `${floor} · ${capacity}`;
+      option.append(label, meta);
+      dropdown.appendChild(option);
+    });
+  }
+
+  dropdown.classList.add("is-open");
+  input.setAttribute("aria-expanded", "true");
+}
+
+function hideClassroomSuggestions(field) {
+  const dropdown = document.getElementById(field.dropdownId);
+  const input = document.getElementById(field.inputId);
+  dropdown.classList.remove("is-open");
+  input.setAttribute("aria-expanded", "false");
+}
+
+async function loadClassrooms() {
+  try {
+    const response = await fetch(CLASSROOM_OPTIONS_API);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "教室清單載入失敗");
+    if (!Array.isArray(data.classrooms)) throw new Error("後端未回傳有效的教室清單");
+
+    allClassrooms = data.classrooms.slice().sort((left, right) =>
+      Number(left.floor) - Number(right.floor) ||
+      String(left.room_code).localeCompare(String(right.room_code), "zh-Hant", { numeric: true, sensitivity: "base" }));
+    classroomLoadState = "ready";
+    getClassroomAutocompleteFields().forEach((field) => {
+      if (document.activeElement.id === field.inputId) renderClassroomSuggestions(field);
+    });
+  } catch (error) {
+    classroomLoadState = "error";
+    getClassroomAutocompleteFields().forEach((field) => {
+      if (document.activeElement.id === field.inputId) renderClassroomSuggestions(field);
+    });
+    showToast(error.message || "無法載入教室清單，請確認後端伺服器", true);
+  }
 }
 
 // 依據登入身分調整畫面權限與欄位
@@ -1207,7 +1359,12 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
     return;
   }
 
+  const roomSearch = document.getElementById("classroom-search").value.trim();
   const roomVal = document.getElementById("classroom-id").value.trim();
+  if (roomSearch && !roomVal) {
+    showToast("請從教室清單選擇教室，或清空欄位保留待定", true);
+    return;
+  }
   const selectedWeeks = currentUser.role === "teacher" ? getSelectedWeeks() : [];
   const recurringDates = selectedWeeks.length
     ? getSemesterDates(selectedWeeks, document.getElementById("course-date").value)
@@ -1266,7 +1423,7 @@ document.getElementById("booking-form").addEventListener("submit", async (e) => 
 
   const classroomId = Number(document.getElementById("booking-classroom-id").value);
   if (!Number.isInteger(classroomId) || classroomId < 1) {
-    showToast("請輸入有效的教室編號", true);
+    showToast("請從教室清單選擇有效的租借教室", true);
     return;
   }
   const payload = {

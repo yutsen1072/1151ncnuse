@@ -115,6 +115,24 @@
       border-radius: 6px; font-size: 0.95rem; background: var(--surface);
       color: var(--text);
     }
+    .classroom-autocomplete { position: relative; }
+    .classroom-dropdown {
+      position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 1000;
+      display: none; max-height: 220px; overflow-y: auto;
+      border: 1px solid #DCD7D0; border-radius: 8px; background: #FAF8F5;
+      box-shadow: 0 6px 18px rgba(63, 60, 58, 0.14);
+    }
+    .classroom-dropdown.is-open { display: block; }
+    .classroom-option {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      width: 100%; padding: 9px 11px; border: 0; border-bottom: 1px solid #EAE7E1;
+      background: transparent; color: #3F3C3A; text-align: left; cursor: pointer;
+    }
+    .classroom-option:last-child { border-bottom: 0; }
+    .classroom-option:hover, .classroom-option:focus-visible { background: #E6F0EB; outline: 0; }
+    .classroom-option-label { min-width: 0; overflow-wrap: anywhere; }
+    .classroom-option-meta { flex: 0 0 auto; color: #88827D; font-size: 0.78rem; white-space: nowrap; }
+    .classroom-empty { padding: 10px 11px; color: #88827D; font-size: 0.88rem; }
     .semester-toggle {
       display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
       cursor: pointer; font-size: 0.88rem;
@@ -509,8 +527,21 @@
             <input type="number" id="teacher-id" required placeholder="輸入教師的 user_id" />
           </div>
           <div class="form-group">
-            <label>希望教室編號 (classroom_id，可留空待定)</label>
-            <input type="number" id="classroom-id" placeholder="例如：1 (對應管院教室ID)" />
+            <label for="classroom-search">希望教室 (可留空待定)</label>
+            <div class="classroom-autocomplete" id="course-classroom-autocomplete">
+              <input
+                type="text"
+                id="classroom-search"
+                role="combobox"
+                autocomplete="off"
+                aria-autocomplete="list"
+                aria-controls="course-classroom-dropdown"
+                aria-expanded="false"
+                placeholder="輸入教室代碼或數字，如 203"
+              />
+              <input type="hidden" id="classroom-id" />
+              <div class="classroom-dropdown" id="course-classroom-dropdown" role="listbox"></div>
+            </div>
           </div>
           <div class="form-group">
             <label>上課日期</label>
@@ -573,8 +604,22 @@
             <input type="text" id="booking-username" required />
           </div>
           <div class="form-group">
-            <label for="booking-classroom-id">租借教室編號 (classroom_id)</label>
-            <input type="number" id="booking-classroom-id" min="1" step="1" required />
+            <label for="booking-classroom-search">租借教室</label>
+            <div class="classroom-autocomplete" id="booking-classroom-autocomplete">
+              <input
+                type="text"
+                id="booking-classroom-search"
+                role="combobox"
+                autocomplete="off"
+                aria-autocomplete="list"
+                aria-controls="booking-classroom-dropdown"
+                aria-expanded="false"
+                placeholder="輸入教室代碼或數字，如 203"
+                required
+              />
+              <input type="hidden" id="booking-classroom-id" />
+              <div class="classroom-dropdown" id="booking-classroom-dropdown" role="listbox"></div>
+            </div>
           </div>
           <div class="form-group">
             <label for="booking-date">租借日期</label>
