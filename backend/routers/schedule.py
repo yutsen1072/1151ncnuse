@@ -1,0 +1,502 @@
+from datetime import date, time, timedelta
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+from sqlmodel import Session, select
+
+from backend.database import get_session
+from backend.models import Booking, Course, Classroom, User
+
+router = APIRouter(prefix="/api/courses", tags=["Schedule (志願排課模組)"])
+LUNCH_BREAK_START = time(12, 0)
+LUNCH_BREAK_END = time(13, 30)
+LUNCH_BREAK_ERROR = "下午課程最早需從 13:30 開始（12:00 - 13:30 為午休時間）"
+SEMESTER_START_DATE = date(2026, 9, 7)
+SEMESTER_WEEK_COUNT = 18
+
+
+def validate_course_time(start_time: time, end_time: time) -> None:
+    if start_time >= end_time:
+        raise HTTPException(status_code=400, detail="結束時間必須晚於開始時間")
+    if start_time < LUNCH_BREAK_END and end_time > LUNCH_BREAK_START:
+        raise HTTPException(status_code=400, detail=LUNCH_BREAK_ERROR)
+
+
+# ==========================================
+# Pydantic 請求 / 回應格式定義 (Schemas)
+# ==========================================
+class CourseCreate(BaseModel):
+    course_code: str
+    course_name: str
+    teacher_id: int
+    classroom_id: Optional[int] = None
+    course_date: date
+    dates: Optional[List[date]] = None
+    start_time: time
+    end_time: time
+    status: str = "pending"  # 老師登記預設 'pending'，管理員指派可傳 'confirmed'
+
+
+class CourseUpdate(BaseModel):
+    course_code: Optional[str] = None
+    course_name: Optional[str] = None
+    teacher_id: Optional[int] = None
+    classroom_id: Optional[int] = None
+    course_date: Optional[date] = None
+    start_time: Optional[time] = None
+    end_time: Optional[time] = None
+    status: Optional[str] = None
+
+
+class CourseMove(BaseModel):
+    course_date: date
+    start_time: time
+    end_time: time
+
+
+class CourseBatchRequest(BaseModel):
+    ids: List[int]
+
+
+# ==========================================
+# 1. 取得排課與空間借用清單，供自訂日曆與管理表格使用
+# ==========================================
+@router.get("")
+def get_courses(
+    teacher_id: Optional[int] = Query(None, description="傳入老師ID則只回傳該老師的課程"),
+    session: Session = Depends(get_session),
+):
+    statement = select(Course)
+    if teacher_id is not None:
+        statement = statement.where(Course.teacher_id == teacher_id)
+
+    courses = session.exec(statement).all()
+
+    # 預先撈出老師與教室對照表，方便組裝顯示名稱
+    users = session.exec(select(User)).all()
+    users_map = {u.id: u.name for u in users}
+    usernames_map = {u.id: u.username for u in users}
+    rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
+
+    result = []
+    for c in courses:
+        teacher_name = users_map.get(c.teacher_id, "未指派")
+        room_code = rooms_map.get(c.classroom_id, "未定教室") if c.classroom_id else "未定教室"
+
+        result.append({
+            "id": c.id,
+            "course_code": c.course_code,
+            "course_name": c.course_name,
+            "teacher_id": c.teacher_id,
+            "teacher_name": teacher_name,
+            "classroom_id": c.classroom_id,
+            "room_code": room_code,
+            "course_date": str(c.course_date),
+            "start_time": str(c.start_time),
+            "end_time": str(c.end_time),
+            "status": c.status,
+            "created_at": c.created_at.isoformat() if c.created_at is not None else None,
+            # Keep date-time fields compatible with the custom calendar views.
+            "title": f"[{room_code}] {c.course_name} ({teacher_name})",
+            "start": f"{c.course_date}T{c.start_time}",
+            "end": f"{c.course_date}T{c.end_time}",
+            "backgroundColor": "#E4EEF3" if c.status == "confirmed" else "#F8E7DD",
+            "borderColor": "#9BB3CD" if c.status == "confirmed" else "#E09A78",
+            "textColor": "#34475C" if c.status == "confirmed" else "#663B26",
+        })
+
+    # Include pending and active bookings so the calendar shows requests immediately.
+    calendar_bookings = session.exec(
+        select(Booking).where(Booking.status.in_(["pending", "approved", "checked_out"]))
+    ).all()
+
+    for b in calendar_bookings:
+        room_code = rooms_map.get(b.classroom_id, "未定教室") if b.classroom_id else "未定教室"
+        result.append({
+            "id": f"booking-{b.id}",
+            "booking_id": b.id,
+            "title": f"[{room_code}] 活動：{b.purpose}",
+            "room_code": room_code,
+            "purpose": b.purpose,
+            "applicant_name": users_map.get(b.user_id, "未提供"),
+            "username": usernames_map.get(b.user_id, ""),
+            "status": b.status,
+            "booking_date": str(b.booking_date),
+            "start_time": str(b.start_time),
+            "end_time": str(b.end_time),
+            "created_at": b.created_at.isoformat() if b.created_at is not None else None,
+            "start": f"{b.booking_date}T{b.start_time}",
+            "end": f"{b.booking_date}T{b.end_time}",
+            "backgroundColor": "#F7ECD7",
+            "borderColor": "#DFB273",
+            "textColor": "#614722",
+            "classNames": ["schedule-booking"],
+            "editable": False,       # 空間借用不可在排課日曆直接拖曳
+            "is_booking": True,      # 標記為空間借用，避免混入下方課程管理表格
+        })
+
+    return result
+
+
+# ==========================================
+# 2. 時間衝突偵測 API (管理員專用：檢查老師衝堂、教室衝堂、空間借用衝堂)
+# ==========================================
+@router.get("/conflicts")
+def get_schedule_conflicts(session: Session = Depends(get_session)):
+    courses = session.exec(select(Course)).all()
+    bookings = session.exec(
+        select(Booking).where(Booking.status.in_(["pending", "approved", "checked_out"]))
+    ).all()
+
+    users_map = {u.id: u.name for u in session.exec(select(User)).all()}
+    rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
+
+    conflicts = []
+
+    def is_overlap(s1: time, e1: time, s2: time, e2: time) -> bool:
+        return s1 < e2 and e1 > s2
+
+    # A. 檢查課程與課程之間的衝突 (同老師衝堂 / 同教室衝堂)
+    for i in range(len(courses)):
+        for j in range(i + 1, len(courses)):
+            c1, c2 = courses[i], courses[j]
+            if c1.course_date != c2.course_date:
+                continue
+            if not is_overlap(c1.start_time, c1.end_time, c2.start_time, c2.end_time):
+                continue
+
+            # 條件 1：同一位老師在同一時段排了兩門課
+            if c1.teacher_id == c2.teacher_id:
+                conflicts.append({
+                    "type": "教師時間衝突",
+                    "date": str(c1.course_date),
+                    "detail": f"{users_map.get(c1.teacher_id)} 同時段有「{c1.course_name}」({c1.start_time}-{c1.end_time}) 與「{c2.course_name}」({c2.start_time}-{c2.end_time})",
+                    "course_ids": [c1.id, c2.id],
+                })
+
+            # 條件 2：同一間教室在同一時段被兩門課佔用
+            if c1.classroom_id and c2.classroom_id and c1.classroom_id == c2.classroom_id:
+                conflicts.append({
+                    "type": "教室排課衝突",
+                    "date": str(c1.course_date),
+                    "detail": f"教室 {rooms_map.get(c1.classroom_id)} 同時段有「{c1.course_name}」({c1.start_time}-{c1.end_time}) 與「{c2.course_name}」({c2.start_time}-{c2.end_time})",
+                    "course_ids": [c1.id, c2.id],
+                })
+
+    # B. 跨模組整合：檢查排課是否與待審或已核准的空間借用衝突
+    for c in courses:
+        if not c.classroom_id:
+            continue
+        for b in bookings:
+            if c.course_date == b.booking_date and c.classroom_id == b.classroom_id:
+                if is_overlap(c.start_time, c.end_time, b.start_time, b.end_time):
+                    conflicts.append({
+                        "type": "空間借用衝突",
+                        "date": str(c.course_date),
+                        "detail": f"教室 {rooms_map.get(c.classroom_id)} 排課「{c.course_name}」({c.start_time}-{c.end_time}) 與活動借用「{b.purpose}」({b.start_time}-{b.end_time}) 衝堂",
+                        "course_ids": [c.id],
+                        "booking_id": b.id,
+                    })
+
+    return {"total_conflicts": len(conflicts), "conflicts": conflicts}
+
+
+# ==========================================
+# 3. 老師登記志願 / 管理員新增課程
+# ==========================================
+@router.post("")
+def create_course(payload: CourseCreate, session: Session = Depends(get_session)):
+    validate_course_time(payload.start_time, payload.end_time)
+
+    recurring_dates = payload.dates or []
+    if len(set(recurring_dates)) != len(recurring_dates):
+        raise HTTPException(status_code=400, detail="申請日期重複，請檢查租用週次")
+
+    if recurring_dates:
+        if len(recurring_dates) > SEMESTER_WEEK_COUNT:
+            raise HTTPException(status_code=400, detail="申請週次不可超過 18 週")
+        if any(requested_date.weekday() != payload.course_date.weekday() for requested_date in recurring_dates):
+            raise HTTPException(status_code=400, detail="各週上課日期必須與所選上課日期為相同星期")
+        semester_end_date = SEMESTER_START_DATE + timedelta(days=SEMESTER_WEEK_COUNT * 7 - 1)
+        if any(not SEMESTER_START_DATE <= requested_date <= semester_end_date for requested_date in recurring_dates):
+            raise HTTPException(status_code=400, detail="申請日期必須位於 115 學年度第 1 學期（第 1～18 週）")
+
+        courses_by_date: dict[date, list[Course]] = {}
+        existing_courses = session.exec(
+            select(Course).where(Course.course_date.in_(recurring_dates))
+        ).all()
+        for existing_course in existing_courses:
+            courses_by_date.setdefault(existing_course.course_date, []).append(existing_course)
+
+        bookings_by_date: dict[date, list[Booking]] = {}
+        if payload.classroom_id is not None:
+            existing_bookings = session.exec(
+                select(Booking).where(
+                    Booking.booking_date.in_(recurring_dates),
+                    Booking.classroom_id == payload.classroom_id,
+                    Booking.status.in_(["pending", "approved", "checked_out"]),
+                )
+            ).all()
+            for booking in existing_bookings:
+                bookings_by_date.setdefault(booking.booking_date, []).append(booking)
+
+        for requested_date in recurring_dates:
+            week_number = (requested_date - SEMESTER_START_DATE).days // 7 + 1
+            for existing_course in courses_by_date.get(requested_date, []):
+                if payload.start_time < existing_course.end_time and payload.end_time > existing_course.start_time:
+                    conflict_reasons = []
+                    if existing_course.teacher_id == payload.teacher_id:
+                        conflict_reasons.append("授課教師時段重疊")
+                    if payload.classroom_id is not None and existing_course.classroom_id == payload.classroom_id:
+                        conflict_reasons.append("教室時段重疊")
+                    if conflict_reasons:
+                        reason = "、".join(conflict_reasons)
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"第 {week_number} 週（{requested_date}）與現有課程衝突：{existing_course.course_name}（{reason}）",
+                        )
+
+            for booking in bookings_by_date.get(requested_date, []):
+                if payload.start_time < booking.end_time and payload.end_time > booking.start_time:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"第 {week_number} 週（{requested_date}）與現有空間借用衝突：{booking.purpose or '未命名活動'}",
+                    )
+
+    requested_dates = recurring_dates or [payload.course_date]
+    course_data = payload.model_dump(exclude={"dates"})
+    new_courses = [
+        Course(
+            **{
+                **course_data,
+                "course_date": requested_date,
+                **({"status": "pending"} if recurring_dates else {}),
+            }
+        )
+        for requested_date in requested_dates
+    ]
+    session.add_all(new_courses)
+    session.commit()
+    for new_course in new_courses:
+        session.refresh(new_course)
+    message = "課程登記成功" if not recurring_dates else f"課程志願已批次登記，共 {len(new_courses)} 筆"
+    return {"message": message, "course": new_courses[0], "courses": new_courses}
+
+
+@router.patch("/batch/approve")
+def approve_courses_batch(
+    payload: CourseBatchRequest,
+    operator_id: int = Query(..., description="目前操作者的 user_id"),
+    operator_role: str = Query(..., description="目前操作者的角色"),
+    session: Session = Depends(get_session),
+):
+    if operator_role != "admin" or session.get(User, operator_id) is None:
+        raise HTTPException(status_code=403, detail="只有管理員可以核定課程")
+    if not payload.ids or len(set(payload.ids)) != len(payload.ids):
+        raise HTTPException(status_code=400, detail="批次課程 ID 不可為空或重複")
+
+    courses = session.exec(select(Course).where(Course.id.in_(payload.ids))).all()
+    courses_by_id = {course.id: course for course in courses}
+    missing_ids = [course_id for course_id in payload.ids if course_id not in courses_by_id]
+    if missing_ids:
+        raise HTTPException(status_code=404, detail=f"找不到課程紀錄：{missing_ids}")
+    if any(course.status != "pending" for course in courses):
+        raise HTTPException(status_code=400, detail="批次內含非待審核課程，無法核定")
+
+    target_ids = set(payload.ids)
+    for index, course in enumerate(courses):
+        validate_course_time(course.start_time, course.end_time)
+        if course.classroom_id is None:
+            continue
+
+        confirmed_courses = session.exec(
+            select(Course).where(
+                Course.course_date == course.course_date,
+                Course.classroom_id == course.classroom_id,
+                Course.status == "confirmed",
+            )
+        ).all()
+        for existing in confirmed_courses:
+            if existing.id in target_ids:
+                continue
+            if course.start_time < existing.end_time and course.end_time > existing.start_time:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{course.course_date} 教室已被已核定課程「{existing.course_name}」佔用，無法批次核定",
+                )
+
+        approved_bookings = session.exec(
+            select(Booking).where(
+                Booking.booking_date == course.course_date,
+                Booking.classroom_id == course.classroom_id,
+                Booking.status.in_(["approved", "checked_out"]),
+            )
+        ).all()
+        for booking in approved_bookings:
+            if course.start_time < booking.end_time and course.end_time > booking.start_time:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{course.course_date} 教室已被已核定空間借用「{booking.purpose or '未命名活動'}」佔用，無法批次核定",
+                )
+
+        for other in courses[index + 1:]:
+            if (other.classroom_id == course.classroom_id and
+                    other.course_date == course.course_date and
+                    course.start_time < other.end_time and course.end_time > other.start_time):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{course.course_date} 批次課程彼此時段衝突，無法核定",
+                )
+
+    for course in courses:
+        course.status = "confirmed"
+        session.add(course)
+    session.commit()
+    return {"message": f"共 {len(courses)} 筆課程已核定", "ids": payload.ids}
+
+
+# ==========================================
+# 4. 修改課程 (老師僅能改自己課程 / 管理員可改全部並指派老師)
+# ==========================================
+@router.put("/{course_id}")
+def update_course(
+    course_id: int,
+    payload: CourseUpdate,
+    operator_id: int = Query(..., description="目前操作者的 user_id"),
+    operator_role: str = Query(..., description="目前操作者的角色: teacher 或 admin"),
+    session: Session = Depends(get_session),
+):
+    course = session.get(Course, course_id)
+    if not course:
+        raise HTTPException(status_code=404, detail="找不到該課程")
+
+    # 權限驗證：老師只能修改自己的課程
+    if operator_role == "teacher" and course.teacher_id != operator_id:
+        raise HTTPException(status_code=403, detail="權限不足：老師只能修改自己的課程")
+
+    update_data = payload.model_dump(exclude_unset=True)
+    if update_data.get("status") == "confirmed" and operator_role != "admin":
+        raise HTTPException(status_code=403, detail="只有管理員可以核定課程")
+
+    validate_course_time(
+        update_data.get("start_time", course.start_time),
+        update_data.get("end_time", course.end_time),
+    )
+
+    if update_data.get("status") == "confirmed":
+        target_date = update_data.get("course_date", course.course_date)
+        target_room_id = update_data.get("classroom_id", course.classroom_id)
+        target_start = update_data.get("start_time", course.start_time)
+        target_end = update_data.get("end_time", course.end_time)
+        if target_room_id is not None:
+            confirmed_courses = session.exec(
+                select(Course).where(
+                    Course.course_date == target_date,
+                    Course.classroom_id == target_room_id,
+                    Course.status == "confirmed",
+                    Course.id != course.id,
+                )
+            ).all()
+            for existing in confirmed_courses:
+                if target_start < existing.end_time and target_end > existing.start_time:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"教室已被已核定課程「{existing.course_name}」佔用，無法核定",
+                    )
+
+            approved_bookings = session.exec(
+                select(Booking).where(
+                    Booking.booking_date == target_date,
+                    Booking.classroom_id == target_room_id,
+                    Booking.status.in_(["approved", "checked_out"]),
+                )
+            ).all()
+            for booking in approved_bookings:
+                if target_start < booking.end_time and target_end > booking.start_time:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"教室已被已核定空間借用「{booking.purpose or '未命名活動'}」佔用，無法核定",
+                    )
+
+    for key, value in update_data.items():
+        setattr(course, key, value)
+
+    session.add(course)
+    session.commit()
+    session.refresh(course)
+    return {"message": "課程更新成功", "course": course}
+
+
+# ==========================================
+# 5. 管理員滑鼠 Drag & Drop 拖曳更新日期與時間
+# ==========================================
+@router.patch("/{course_id}/move")
+def move_course_schedule(
+    course_id: int,
+    payload: CourseMove,
+    session: Session = Depends(get_session),
+):
+    course = session.get(Course, course_id)
+    if not course:
+        raise HTTPException(status_code=404, detail="找不到該課程")
+
+    validate_course_time(payload.start_time, payload.end_time)
+
+    course.course_date = payload.course_date
+    course.start_time = payload.start_time
+    course.end_time = payload.end_time
+    course.status = "confirmed"  # 拖曳調整後自動標記為已排定
+
+    session.add(course)
+    session.commit()
+    session.refresh(course)
+    return {"message": "日曆拖曳排課時間已更新", "course": course}
+
+
+# ==========================================
+# 6. 刪除課程
+# ==========================================
+@router.delete("/batch")
+def delete_courses_batch(
+    payload: CourseBatchRequest,
+    operator_id: int = Query(..., description="目前操作者的 user_id"),
+    operator_role: str = Query(..., description="目前操作者的角色"),
+    session: Session = Depends(get_session),
+):
+    if not payload.ids or len(set(payload.ids)) != len(payload.ids):
+        raise HTTPException(status_code=400, detail="批次課程 ID 不可為空或重複")
+
+    courses = session.exec(select(Course).where(Course.id.in_(payload.ids))).all()
+    courses_by_id = {course.id: course for course in courses}
+    missing_ids = [course_id for course_id in payload.ids if course_id not in courses_by_id]
+    if missing_ids:
+        raise HTTPException(status_code=404, detail=f"找不到課程紀錄：{missing_ids}")
+    if operator_role == "teacher":
+        if any(course.teacher_id != operator_id for course in courses):
+            raise HTTPException(status_code=403, detail="權限不足：老師只能刪除自己的課程")
+    elif operator_role != "admin":
+        raise HTTPException(status_code=403, detail="權限不足：只有教師或管理員可以刪除課程")
+
+    for course in courses:
+        session.delete(course)
+    session.commit()
+    return {"message": f"共 {len(courses)} 筆課程已刪除", "ids": payload.ids}
+
+
+@router.delete("/{course_id}")
+def delete_course(
+    course_id: int,
+    operator_id: int = Query(..., description="目前操作者的 user_id"),
+    operator_role: str = Query(..., description="目前操作者的角色: teacher 或 admin"),
+    session: Session = Depends(get_session),
+):
+    course = session.get(Course, course_id)
+    if not course:
+        raise HTTPException(status_code=404, detail="找不到該課程")
+
+    if operator_role == "teacher" and course.teacher_id != operator_id:
+        raise HTTPException(status_code=403, detail="權限不足：老師只能刪除自己的課程")
+
+    session.delete(course)
+    session.commit()
+    return {"message": "課程已刪除"}

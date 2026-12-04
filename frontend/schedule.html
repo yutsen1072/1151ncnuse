@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>管院空間與排課系統 — 志願排課模組</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Iansui&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F8F7F4;
+      --surface: #FFFFFF;
+      --nav: #4E6359;
+      --primary: #7F988D;
+      --primary-hover: #6B8378;
+      --priority: #F5E5DF;
+      --priority-accent: #C98A7A;
+      --priority-text: #663B26;
+      --conflict: #D38882;
+      --course-bg: #E4EEF3;
+      --course-accent: #6A8D9D;
+      --course-text: #34475C;
+      --booking-bg: #ECE7F2;
+      --booking-accent: #8E7FA1;
+      --booking-text: #4B3F59;
+      --text: #3F3C3A;
+      --muted: #88827D;
+      --border: #EAE7E1;
+      --table-head: #F8F7F4;
+    }
+    * {
+      box-sizing: border-box;
+      font-family: "Iansui", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    body {
+      margin: 0; min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Iansui", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    input, button, select, textarea {
+      font-family: "Iansui", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    /* 頂部導覽列 */
+    header {
+      background: var(--nav); color: #fff; border-bottom: 1px solid #34312F;
+      padding: 14px 28px; display: flex; justify-content: space-between; align-items: center;
+    }
+    header h1 { margin: 0; font-size: 1.25rem; color: #fff; line-height: 1.4; }
+    .user-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 0.92rem; }
+    .badge {
+      padding: 4px 10px; border-radius: 20px; font-weight: 600; font-size: 0.82rem;
+      background: var(--course-bg); color: var(--nav);
+    }
+    .btn-outline {
+      padding: 7px 12px; border: 1px solid rgba(255, 255, 255, 0.55);
+      background: transparent; border-radius: 6px; cursor: pointer;
+      font-size: 0.85rem; color: #fff;
+    }
+    .btn-outline:hover { background: rgba(255, 255, 255, 0.14); }
+    #timeFormatSegmented {
+      display: inline-flex; border: 1px solid rgba(255, 255, 255, 0.55);
+      border-radius: 6px; overflow: hidden;
+    }
+    #timeFormatSegmented button {
+      padding: 7px 10px; border: 0; background: transparent;
+      color: rgba(255, 255, 255, 0.78); cursor: pointer; font-size: 0.85rem;
+    }
+    #timeFormatSegmented button + button { border-left: 1px solid rgba(255, 255, 255, 0.4); }
+    #timeFormatSegmented button:hover:not(.active) { background: rgba(255, 255, 255, 0.14); }
+    #timeFormatSegmented button.active {
+      background: #F8F7F4; color: #4E6359; font-weight: 700;
+    }
+
+    /* 主版面網格 */
+    .main-layout {
+      width: 96%; max-width: 1520px; margin: 24px auto 0; padding: 0;
+      display: grid; grid-template-columns: 320px minmax(0, 1fr);
+      gap: 24px; align-items: start;
+    }
+    @media (max-width: 960px) { .main-layout { grid-template-columns: minmax(0, 1fr); } }
+    .management-card { width: 96%; max-width: 1520px; margin: 20px auto 24px; }
+    .management-heading {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px 14px; margin-bottom: 16px; padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .management-heading h2 {
+      flex: 1 1 auto; margin: 0; border: 0; padding: 0;
+    }
+    .application-sort-toggle {
+      flex: 0 0 auto; padding: 7px 10px; border: 1px solid #94B4A4;
+      border-radius: 6px; background: #E6F0EB; color: #324A3E;
+      font-size: 0.82rem; font-weight: 600; white-space: nowrap; cursor: pointer;
+    }
+    .application-sort-toggle:hover { background: #DCE8E0; }
+
+    .card {
+      min-width: 0; background: var(--surface); padding: 24px; border-radius: 8px;
+      border: 1px solid var(--border); margin-bottom: 20px;
+    }
+    .calendar-card { padding: 16px 18px; }
+    .card h2 {
+      margin: 0 0 16px; font-size: 1.15rem; line-height: 1.4; color: var(--primary);
+      border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    }
+
+    /* 表單樣式 */
+    .form-group { margin-bottom: 12px; }
+    label { display: block; margin-bottom: 6px; font-size: 0.9rem; font-weight: 600; }
+    input, select {
+      width: 100%; padding: 10px 11px; border: 1px solid var(--border);
+      border-radius: 6px; font-size: 0.95rem; background: var(--surface);
+      color: var(--text);
+    }
+    .semester-toggle {
+      display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
+      cursor: pointer; font-size: 0.88rem;
+    }
+    .semester-toggle input {
+      width: 16px; height: 16px; margin: 0; accent-color: var(--primary);
+    }
+    .semester-toggle span { margin: 0; }
+    .week-picker {
+      display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px;
+    }
+    .week-option { position: relative; margin: 0; cursor: pointer; }
+    .week-option input {
+      position: absolute; width: 1px; height: 1px; padding: 0;
+      opacity: 0; overflow: hidden;
+    }
+    .week-option span {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 34px; padding: 4px 1px; border: 1px solid var(--border);
+      border-radius: 999px; background: var(--surface); color: var(--muted);
+      font-size: 0.72rem; font-weight: 600; white-space: nowrap;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .week-option input:checked + span {
+      border-color: var(--primary); background: var(--primary); color: #fff;
+    }
+    .week-option input:focus-visible + span {
+      outline: 2px solid rgba(127, 152, 141, 0.4); outline-offset: 2px;
+    }
+    .week-help { margin: 7px 0 0; color: var(--muted); font-size: 0.78rem; }
+    input:focus, select:focus {
+      outline: 2px solid rgba(127, 152, 141, 0.2);
+      border-color: var(--primary);
+    }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn-submit {
+      width: 100%; padding: 12px; margin-top: 8px; background: var(--primary);
+      color: #fff; border: none; border-radius: 6px; font-size: 0.95rem;
+      font-weight: 600; cursor: pointer;
+    }
+    .btn-submit:hover { background: var(--primary-hover); }
+
+    /* 衝突警告區塊 */
+    .conflict-box {
+      background: #F9DFDD; border: 1px solid #D38882; border-radius: 8px;
+      padding: 14px 16px; margin-bottom: 18px;
+    }
+    .conflict-box.clean { background: #E6F0EB; border-color: #94B4A4; color: #324A3E; }
+    .conflict-title { font-weight: 700; color: #8F3D37; margin-bottom: 8px; font-size: 0.95rem; }
+    .conflict-box.clean .conflict-title { color: #324A3E; margin-bottom: 0; }
+    .conflict-box.checking { background: #E6F0EB; border-color: #94B4A4; color: #324A3E; }
+    .conflict-box.checking .conflict-title { color: #324A3E; margin-bottom: 0; }
+    .conflict-list { margin: 0; padding-left: 18px; font-size: 0.9rem; color: #8F3D37; }
+    .conflict-list li { margin-bottom: 4px; }
+
+    /* 課程清單表格 */
+    .table-wrap { width: 100%; overflow-x: visible; }
+    table { width: 100%; min-width: 0; border-collapse: collapse; font-size: 0.9rem; margin-top: 10px; }
+    .schedule-management-table {
+      width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse;
+    }
+    th, td {
+      padding: 12px 10px; text-align: left; border-bottom: 1px solid var(--border);
+      line-height: 1.45; overflow-wrap: break-word;
+    }
+    .schedule-management-table th, .schedule-management-table td { padding: 12px 8px; }
+    th { color: var(--primary); font-weight: 700; background: var(--table-head); }
+    .course-date-content { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+    .course-date-range {
+      min-width: 0; overflow-wrap: anywhere;
+    }
+    .application-time {
+      display: block; margin-top: 3px; color: #88827D;
+      font-size: 0.78rem; line-height: 1.3;
+    }
+    .course-week-count {
+      flex: 0 0 auto; padding: 2px 7px; border-radius: 999px;
+      background: #E4ECE6; color: #364D42; font-size: 0.75rem;
+      font-weight: 700; white-space: nowrap;
+    }
+    #courseDatesTooltip {
+      position: fixed; z-index: 9999; display: none;
+      width: min(440px, calc(100vw - 24px)); max-height: min(360px, calc(100vh - 24px));
+      overflow: auto; padding: 13px 15px; border: 1px solid #DCD7D0;
+      border-radius: 9px; background: #FAF8F5; color: #3F3C3A;
+      box-shadow: 0 6px 20px rgba(63, 60, 58, 0.16);
+      font-size: 0.82rem; line-height: 1.45; pointer-events: none;
+    }
+    #courseDatesTooltip.is-visible { display: block; }
+    .course-dates-tooltip-title { margin-bottom: 5px; font-weight: 700; }
+    .course-dates-tooltip-period { color: #6E6964; }
+    .course-dates-tooltip-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 5px 10px; margin-top: 10px;
+    }
+    .course-dates-tooltip-item { white-space: nowrap; }
+    tbody tr { background-color: #FAF8F5; }
+    tbody tr:hover { background-color: #F4F0EA; }
+    tbody tr.row-booking { background-color: #F2ECE4; }
+    tbody tr.row-booking:hover { background-color: #EAE2D8; }
+    .booking-type-tag {
+      display: inline-block; padding: 3px 7px; border-radius: 4px;
+      background: #E6DDD1; color: #6E6256; font-size: 0.78rem; font-weight: 700;
+      white-space: nowrap;
+    }
+    .schedule-management-table .booking-type-tag {
+      white-space: normal; overflow-wrap: break-word;
+    }
+    .status-tag {
+      display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 700;
+    }
+    .status-confirmed { background: var(--course-bg); color: var(--course-text); }
+    .status-approved { background: var(--course-bg); color: var(--course-text); }
+    .status-pending { background: var(--priority); color: var(--priority-text); }
+    .table-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+    .btn-del {
+      padding: 5px 9px; background: #F9DFDD; color: #8F3D37;
+      border: 1px solid #D38882; border-radius: 5px; cursor: pointer; font-size: 0.82rem;
+    }
+    .btn-del:hover { background: var(--conflict); border-color: var(--conflict); color: #fff; }
+    .btn-confirm {
+      padding: 5px 9px; background: #6B8478; color: #fff;
+      border: 1px solid #6B8478; border-radius: 5px; cursor: pointer; font-size: 0.82rem;
+    }
+    .btn-confirm:hover { background: #4E6359; border-color: #4E6359; color: #fff; }
+
+    /* Toast 提示 */
+    #toast {
+      position: fixed; bottom: 24px; right: 24px; padding: 12px 18px;
+      border-radius: 6px; color: #fff; font-size: 0.9rem; font-weight: 600;
+      display: none; z-index: 999;
+    }
+    .hidden { display: none !important; }
+    .calendar-heading {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 12px; margin-bottom: 12px;
+    }
+    .calendar-title { min-width: 0; }
+    .calendar-title h2 { border: 0; margin: 0; padding: 0; }
+    .calendar-title small {
+      display: block; margin-top: 4px; color: var(--muted);
+      font-size: 0.8rem; font-weight: 400;
+    }
+    .legend {
+      display: flex; flex-wrap: nowrap; justify-content: flex-end;
+      gap: 8px 14px; font-size: 0.82rem; white-space: nowrap;
+    }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+
+    .calendar-controls {
+      display: grid; grid-template-columns: 1fr auto 1fr;
+      align-items: center; gap: 10px; margin-bottom: 12px;
+    }
+    .calendar-nav, .calendar-views { display: flex; align-items: center; gap: 4px; }
+    .calendar-views { justify-content: flex-end; }
+    .calendar-range { text-align: center; font-weight: 700; color: var(--text); }
+    .calendar-control-btn, .calendar-view-btn {
+      padding: 7px 11px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); cursor: pointer;
+      font-size: 0.88rem; font-weight: 600;
+    }
+    .calendar-control-btn { border-radius: 6px; }
+    .calendar-view-btn + .calendar-view-btn { border-left: 0; }
+    .calendar-view-btn:first-child { border-radius: 6px 0 0 6px; }
+    .calendar-view-btn:last-child { border-radius: 0 6px 6px 0; }
+    .calendar-view-btn.active {
+      background: var(--primary); border-color: var(--primary); color: #fff;
+    }
+    .period-grid-scroll { width: 100%; overflow-x: auto; }
+    .period-weekday-header, .period-grid {
+      display: grid;
+      grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+    }
+    .period-weekday-header {
+      width: 100%; min-height: 32px; align-items: center;
+      border-left: 1px solid transparent;
+    }
+    .period-weekday-name {
+      padding: 4px 0; color: #88827D; font-size: 0.8rem;
+      letter-spacing: 0.08em; text-align: center;
+    }
+    .is-today {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 3px 8px; border-radius: 999px;
+      background: #D38882; color: #FFFFFF; font-weight: 700;
+    }
+    .period-grid {
+      grid-template-rows: 52px repeat(12, 80px);
+      width: 100%; position: relative;
+      border-top: 1px solid var(--border); border-left: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .period-grid-corner, .period-grid-day, .period-label, .period-grid-cell {
+      min-width: 0; border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .period-grid-corner, .period-grid-day {
+      display: flex; align-items: center; justify-content: center;
+      background: var(--table-head); font-weight: 700;
+    }
+    .period-grid-day { padding: 0 3px; font-size: 0.8rem; white-space: nowrap; }
+    .period-label {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 3px; background: var(--table-head);
+    }
+    .period-label strong { color: var(--text); font-size: 0.95rem; }
+    .period-label .period-time { color: var(--muted); font-size: 0.72rem; white-space: nowrap; }
+    .period-grid-cell {
+      width: 100%; height: 100%; padding: 0; border: 0;
+      border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+      background: var(--surface); cursor: pointer;
+    }
+    .period-grid-cell:hover, .period-grid-cell.drag-over { background: #F4F6F2; }
+    .period-event {
+      box-sizing: border-box; z-index: 2; align-self: stretch; min-width: 0;
+      margin: 4px; padding: 6px 8px; overflow: hidden;
+      border-radius: 8px; border-left: 4px solid;
+      box-shadow: 0 1px 3px rgba(63, 60, 58, 0.12); line-height: 1.2; cursor: grab;
+      word-break: break-word; overflow-wrap: break-word;
+    }
+    .period-event:active { cursor: grabbing; }
+    .period-event-range {
+      margin-bottom: 1px; font-size: 0.7rem; font-weight: 700; white-space: nowrap;
+    }
+    .period-event-name { font-size: 0.8rem; font-weight: 600; overflow-wrap: break-word; }
+    .period-event-meta {
+      margin-top: 1px; font-size: 0.72rem; overflow-wrap: break-word;
+    }
+    .period-event.compact-card {
+      display: flex; align-items: center; justify-content: center;
+      padding: 4px; text-align: center;
+    }
+    .period-event.compact-card .period-event-name {
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+      overflow: hidden; font-size: 0.78rem; line-height: 1.2;
+      overflow-wrap: anywhere;
+    }
+    .period-event.status-confirmed {
+      background: #E4EEF3; border-color: #6A8D9D; color: #34475C;
+    }
+    .period-event.event-semester {
+      background: #E4ECE6; border-color: #6B8478; color: #364D42;
+    }
+    .period-event.status-pending {
+      background: #F5E5DF; border-color: #C98A7A; color: #663B26;
+    }
+    .period-event.schedule-booking {
+      background: #ECE7F2; border: 1.5px dashed #8E7FA1;
+      border-left: 4px dashed #8E7FA1; color: #4B3F59;
+    }
+    .period-event.schedule-conflict {
+      background: #F9DFDD; border: 1px solid #D38882;
+      border-left: 4px solid #D38882; color: #8F3D37;
+    }
+    #courseHoverTooltip {
+      position: fixed; z-index: 9999; display: none; max-width: min(320px, calc(100vw - 24px));
+      padding: 12px 14px; border: 1px solid #DCD7D0; border-radius: 9px;
+      background: #FAF8F5; color: #3F3C3A;
+      box-shadow: 0 6px 20px rgba(63, 60, 58, 0.16);
+      font-size: 0.82rem; line-height: 1.45; pointer-events: none;
+    }
+    #courseHoverTooltip.is-visible { display: block; }
+    .course-hover-title { margin-bottom: 5px; font-weight: 700; }
+    .course-hover-detail + .course-hover-detail { margin-top: 2px; }
+    .course-hover-status {
+      display: inline-block; margin-top: 7px; padding: 2px 8px;
+      border-radius: 999px; font-size: 0.75rem; font-weight: 700;
+    }
+    .course-hover-status.status-conflict { background: #F9DFDD; color: #8F3D37; }
+    .course-hover-status.status-booking { background: #ECE7F2; color: #4B3F59; }
+    .course-hover-status.status-confirmed { background: #E4EEF3; color: #34475C; }
+    .course-hover-status.status-semester { background: #E4ECE6; color: #364D42; }
+    .course-hover-status.status-pending { background: #F5E5DF; color: #663B26; }
+    .month-grid {
+      display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+      border-top: 1px solid var(--border); border-left: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .month-weekday, .month-cell {
+      min-width: 0; border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .month-weekday {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 36px; background: var(--table-head); color: var(--muted);
+      font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em;
+    }
+    .month-cell { min-height: 110px; padding: 5px; }
+    .month-cell.empty { background: #FBFAF8; }
+    .month-date { margin-bottom: 5px; color: var(--muted); font-size: 0.8rem; text-align: right; }
+    .month-events { display: flex; flex-direction: column; gap: 4px; }
+    .month-event {
+      min-width: 0; padding: 5px 6px; border-left: 3px solid;
+      border-radius: 5px; line-height: 1.3; overflow-wrap: anywhere;
+      font-size: 0.76rem;
+    }
+    .month-event-name { font-weight: 600; }
+    .month-event-meta { margin-top: 2px; font-size: 0.72rem; }
+    .month-event.status-confirmed {
+      background: #E4EEF3; border-left: 4px solid #6A8D9D; color: #34475C;
+    }
+    .month-event.event-semester {
+      background: #E4ECE6; border-left: 4px solid #6B8478; color: #364D42;
+    }
+    .month-event.status-pending {
+      background: #F5E5DF; border-left: 4px solid #C98A7A; color: #663B26;
+    }
+    .month-event.schedule-booking {
+      background: #ECE7F2; border: 1.5px dashed #8E7FA1; color: #4B3F59;
+    }
+    .month-event.schedule-conflict {
+      background: #F9DFDD; border: 1px solid #D38882; color: #8F3D37;
+    }
+
+    @media (max-width: 800px) {
+      .period-weekday-header, .period-grid {
+        grid-template-columns: 64px repeat(7, minmax(125px, 1fr));
+        min-width: 939px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      header { align-items: flex-start; flex-direction: column; gap: 12px; padding: 16px; }
+      header h1 { font-size: 1.1rem; }
+      .user-bar { width: 100%; gap: 8px; }
+      .user-bar #user-info { flex: 1 1 100%; }
+      .main-layout { width: 100%; margin: 16px auto 0; padding: 0 12px; gap: 12px; }
+      .management-card {
+        width: calc(100% - 24px); margin: 16px auto 12px; padding: 18px 14px;
+      }
+      .management-heading { align-items: flex-start; }
+      .management-heading h2 { flex-basis: 100%; }
+      .application-sort-toggle { margin-left: auto; }
+      .card { padding: 18px 14px; border-radius: 8px; margin-bottom: 12px; }
+      .calendar-card { padding: 16px 12px; }
+      .schedule-management-table th, .schedule-management-table td {
+        padding: 8px 4px; font-size: 0.72rem;
+      }
+      .schedule-management-table .table-actions {
+        align-items: stretch; flex-direction: column; gap: 3px; white-space: normal;
+      }
+      .schedule-management-table .table-actions button { padding: 3px; font-size: 0.68rem; }
+      .course-week-count { padding: 2px 3px; font-size: 0.6rem; }
+      .calendar-heading { align-items: flex-start; flex-direction: column; }
+      .calendar-title h2 { font-size: 1rem; }
+      .calendar-title small { font-size: 0.72rem; }
+      .course-dates-tooltip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .legend {
+        max-width: 100%; overflow: visible; flex-wrap: wrap; justify-content: flex-start;
+        margin: 0; font-size: 0.72rem;
+      }
+      .calendar-controls { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; }
+      .calendar-control-btn, .calendar-view-btn { padding: 6px 8px; font-size: 0.78rem; }
+      .calendar-range { font-size: 0.8rem; }
+      #toast { right: 12px; bottom: 12px; left: 12px; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>管院空間與排課系統 — 志願排課模組</h1>
+    <div class="user-bar">
+      <span id="user-info">載入中...</span>
+      <span class="badge" id="user-role-badge">role</span>
+      <div id="timeFormatSegmented" role="group" aria-label="時間格式">
+        <button type="button" data-format="12" aria-pressed="false">12 小時制</button>
+        <button type="button" data-format="24" aria-pressed="false">24 小時制</button>
+      </div>
+      <!-- 測試用快速切換角色按鈕，方便 Demo 展示 -->
+      <button class="btn-outline" onclick="switchDemoRole()">切換測試身分 (教師/管理員)</button>
+      <button class="btn-outline" onclick="logout()">登出</button>
+    </div>
+  </header>
+
+  <div class="main-layout">
+    <!-- 左側欄：登記志願 / 新增排課表單 -->
+    <div>
+      <div class="card" id="form-card">
+        <h2 id="form-title">登記排課志願</h2>
+        <form id="course-form">
+          <div class="form-group">
+            <label>課程代碼</label>
+            <input type="text" id="course-code" required placeholder="例如：IM301" />
+          </div>
+          <div class="form-group">
+            <label>課程名稱</label>
+            <input type="text" id="course-name" required placeholder="例如：軟體工程" />
+          </div>
+          <div class="form-group" id="teacher-id-group">
+            <label>授課教師編號 (teacher_id)</label>
+            <input type="number" id="teacher-id" required placeholder="輸入教師的 user_id" />
+          </div>
+          <div class="form-group">
+            <label>希望教室編號 (classroom_id，可留空待定)</label>
+            <input type="number" id="classroom-id" placeholder="例如：1 (對應管院教室ID)" />
+          </div>
+          <div class="form-group">
+            <label>上課日期</label>
+            <input type="date" id="course-date" required />
+          </div>
+          <div class="form-group" id="recurring-schedule-section">
+            <label>租用週次設定</label>
+            <label class="semester-toggle">
+              <input type="checkbox" id="full-semester-checkbox" />
+              <span>申請整學期使用（第 1～18 週）</span>
+            </label>
+            <div class="week-picker" id="week-picker" role="group" aria-label="選擇租用週次">
+              <label class="week-option" title="第 1 週"><input type="checkbox" name="schedule-week" value="1" /><span>1 週</span></label>
+              <label class="week-option" title="第 2 週"><input type="checkbox" name="schedule-week" value="2" /><span>2 週</span></label>
+              <label class="week-option" title="第 3 週"><input type="checkbox" name="schedule-week" value="3" /><span>3 週</span></label>
+              <label class="week-option" title="第 4 週"><input type="checkbox" name="schedule-week" value="4" /><span>4 週</span></label>
+              <label class="week-option" title="第 5 週"><input type="checkbox" name="schedule-week" value="5" /><span>5 週</span></label>
+              <label class="week-option" title="第 6 週"><input type="checkbox" name="schedule-week" value="6" /><span>6 週</span></label>
+              <label class="week-option" title="第 7 週"><input type="checkbox" name="schedule-week" value="7" /><span>7 週</span></label>
+              <label class="week-option" title="第 8 週"><input type="checkbox" name="schedule-week" value="8" /><span>8 週</span></label>
+              <label class="week-option" title="第 9 週"><input type="checkbox" name="schedule-week" value="9" /><span>9 週</span></label>
+              <label class="week-option" title="第 10 週"><input type="checkbox" name="schedule-week" value="10" /><span>10 週</span></label>
+              <label class="week-option" title="第 11 週"><input type="checkbox" name="schedule-week" value="11" /><span>11 週</span></label>
+              <label class="week-option" title="第 12 週"><input type="checkbox" name="schedule-week" value="12" /><span>12 週</span></label>
+              <label class="week-option" title="第 13 週"><input type="checkbox" name="schedule-week" value="13" /><span>13 週</span></label>
+              <label class="week-option" title="第 14 週"><input type="checkbox" name="schedule-week" value="14" /><span>14 週</span></label>
+              <label class="week-option" title="第 15 週"><input type="checkbox" name="schedule-week" value="15" /><span>15 週</span></label>
+              <label class="week-option" title="第 16 週"><input type="checkbox" name="schedule-week" value="16" /><span>16 週</span></label>
+              <label class="week-option" title="第 17 週"><input type="checkbox" name="schedule-week" value="17" /><span>17 週</span></label>
+              <label class="week-option" title="第 18 週"><input type="checkbox" name="schedule-week" value="18" /><span>18 週</span></label>
+            </div>
+            <p class="week-help">未選擇週次時，依上課日期登記單次課程。</p>
+          </div>
+          <div class="row-2">
+            <div class="form-group">
+              <label>開始時間</label>
+              <input type="time" id="start-time" required value="09:00" />
+            </div>
+            <div class="form-group">
+              <label>結束時間</label>
+              <input type="time" id="end-time" required value="12:00" />
+            </div>
+          </div>
+          <button type="submit" class="btn-submit" id="submit-course-btn">送出排課志願</button>
+        </form>
+      </div>
+      <div class="card" id="booking-card">
+        <h2>申請空間租借（所有人適用）</h2>
+        <form id="booking-form">
+          <div class="form-group">
+            <label for="booking-purpose">活動名稱</label>
+            <input type="text" id="booking-purpose" required />
+          </div>
+          <div class="form-group">
+            <label for="booking-applicant-name">租借人</label>
+            <input type="text" id="booking-applicant-name" required />
+          </div>
+          <div class="form-group">
+            <label for="booking-username">學號 / 教師編號</label>
+            <input type="text" id="booking-username" required />
+          </div>
+          <div class="form-group">
+            <label for="booking-classroom-id">租借教室編號 (classroom_id)</label>
+            <input type="number" id="booking-classroom-id" min="1" step="1" required />
+          </div>
+          <div class="form-group">
+            <label for="booking-date">租借日期</label>
+            <input type="date" id="booking-date" required />
+          </div>
+          <div class="row-2">
+            <div class="form-group">
+              <label for="booking-start-time">開始時間</label>
+              <input type="time" id="booking-start-time" required value="09:00" />
+            </div>
+            <div class="form-group">
+              <label for="booking-end-time">結束時間</label>
+              <input type="time" id="booking-end-time" required value="10:00" />
+            </div>
+          </div>
+          <button type="submit" class="btn-submit">送出租借申請</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- 右側欄：衝堂偵測 + 自訂課表 -->
+    <div>
+      <!-- 管理員專用衝堂警告區 -->
+      <div id="conflict-panel" class="conflict-box checking" aria-live="polite">
+        <div class="conflict-title" id="conflict-summary">正在檢查排課與空間借用衝突...</div>
+        <ul class="conflict-list" id="conflict-list"></ul>
+      </div>
+
+      <!-- 節次週檢視與自訂月檢視 -->
+      <div class="card calendar-card">
+        <div class="calendar-heading">
+          <div class="calendar-title">
+            <h2>排課總覽日曆</h2>
+            <small id="drag-hint">（教師僅可檢視，管理員可拖曳調整時段）</small>
+          </div>
+          <div class="legend">
+            <span><i class="dot" style="background:#6B8478;"></i>固定課程</span>
+            <span><i class="dot" style="background:#6A8D9D;"></i>單次課程</span>
+            <span><i class="dot" style="background:#C98A7A;"></i>志願待審</span>
+            <span><i class="dot" style="background:#8E7FA1;"></i>空間借用</span>
+          </div>
+        </div>
+        <div class="calendar-controls">
+          <div class="calendar-nav">
+            <button type="button" class="calendar-control-btn" id="calendar-prev" aria-label="上一週或月份">‹</button>
+            <button type="button" class="calendar-control-btn" id="calendar-next" aria-label="下一週或月份">›</button>
+            <button type="button" class="calendar-control-btn" id="calendar-today">today</button>
+          </div>
+          <div class="calendar-range" id="calendar-range"></div>
+          <div class="calendar-views" role="group" aria-label="切換檢視">
+            <button type="button" class="calendar-view-btn" data-view="month" aria-pressed="false">month</button>
+            <button type="button" class="calendar-view-btn active" data-view="week" aria-pressed="true">week</button>
+          </div>
+        </div>
+        <div class="period-grid-scroll" id="period-grid-wrap">
+          <div class="period-weekday-header" aria-hidden="true">
+            <div></div>
+            <div class="period-weekday-name"><span>SUN</span></div>
+            <div class="period-weekday-name"><span>MON</span></div>
+            <div class="period-weekday-name"><span>TUE</span></div>
+            <div class="period-weekday-name"><span>WED</span></div>
+            <div class="period-weekday-name"><span>THU</span></div>
+            <div class="period-weekday-name"><span>FRI</span></div>
+            <div class="period-weekday-name"><span>SAT</span></div>
+          </div>
+          <div class="period-grid" id="period-grid"></div>
+        </div>
+        <div id="calendar-month" class="hidden">
+          <div class="month-grid" id="month-grid"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 跨左右欄的課程與空間借用管理清單 -->
+  <div class="card management-card">
+    <div class="management-heading">
+      <h2>課程與空間借用清單管理</h2>
+      <button type="button" class="application-sort-toggle" id="application-sort-toggle" aria-pressed="false">
+        申請時間：新 → 舊
+      </button>
+    </div>
+    <div class="table-wrap">
+      <table class="schedule-management-table">
+        <colgroup>
+          <col style="width:8%;">
+          <col style="width:14%;">
+          <col style="width:16%;">
+          <col style="width:8%;">
+          <col style="width:34%;">
+          <col style="width:9%;">
+          <col style="width:11%;">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>代碼</th>
+            <th>課程名稱</th>
+            <th>教師 / 借用人</th>
+            <th>教室</th>
+            <th>日期與時段</th>
+            <th>狀態</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="course-table-body">
+          <tr><td colspan="7" style="text-align:center;">載入資料中...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="courseHoverTooltip" role="tooltip" aria-hidden="true"></div>
+  <div id="courseDatesTooltip" role="tooltip" aria-hidden="true"></div>
+  <div id="toast"></div>
+
+  <script src="schedule.js"></script>
+</body>
+</html>
