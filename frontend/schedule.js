@@ -1153,22 +1153,25 @@ function formatCourseTableDate(item) {
   return `${firstDate} ~ ${lastDate} (每週${getCourseWeekdayName(firstDate)}) ${startTime}~${endTime}`;
 }
 
-function positionCourseDatesTooltip(pointerEvent) {
+function positionCourseDatesTooltip(dateCell) {
   const tooltip = document.getElementById("courseDatesTooltip");
   if (!tooltip.classList.contains("is-visible")) return;
 
-  const gap = 14;
+  const gap = 8;
   const edge = 8;
+  const cellBounds = dateCell.getBoundingClientRect();
   const bounds = tooltip.getBoundingClientRect();
-  let left = pointerEvent.clientX + gap;
-  let top = pointerEvent.clientY + gap;
-  if (left + bounds.width > window.innerWidth - edge) left = pointerEvent.clientX - bounds.width - gap;
-  if (top + bounds.height > window.innerHeight - edge) top = pointerEvent.clientY - bounds.height - gap;
-  tooltip.style.left = `${Math.max(edge, left)}px`;
-  tooltip.style.top = `${Math.max(edge, top)}px`;
+  const maxLeft = window.innerWidth - bounds.width - edge;
+  const belowTop = cellBounds.bottom + gap;
+  const aboveTop = cellBounds.top - bounds.height - gap;
+  const top = belowTop + bounds.height <= window.innerHeight - edge
+    ? belowTop
+    : aboveTop;
+  tooltip.style.left = `${Math.min(Math.max(edge, cellBounds.left), maxLeft)}px`;
+  tooltip.style.top = `${Math.min(Math.max(edge, top), window.innerHeight - bounds.height - edge)}px`;
 }
 
-function showCourseDatesTooltip(item, pointerEvent) {
+function showCourseDatesTooltip(item, dateCell) {
   const tooltip = document.getElementById("courseDatesTooltip");
   const title = document.createElement("div");
   title.className = "course-dates-tooltip-title";
@@ -1193,7 +1196,7 @@ function showCourseDatesTooltip(item, pointerEvent) {
   tooltip.replaceChildren(title, period, dates);
   tooltip.classList.add("is-visible");
   tooltip.setAttribute("aria-hidden", "false");
-  positionCourseDatesTooltip(pointerEvent);
+  positionCourseDatesTooltip(dateCell);
 }
 
 function hideCourseDatesTooltip() {
@@ -1282,9 +1285,8 @@ function renderCourseTable(items) {
       weekCount.textContent = `共 ${item.grouped_dates.length} 週`;
       dateContent.append(dateRange, weekCount);
       dateCell.appendChild(dateContent);
-      dateCell.addEventListener("mouseenter", (event) => showCourseDatesTooltip(item, event));
-      dateCell.addEventListener("mousemove", positionCourseDatesTooltip);
-      dateCell.addEventListener("mouseleave", hideCourseDatesTooltip);
+      row.addEventListener("mouseenter", () => showCourseDatesTooltip(item, dateCell));
+      row.addEventListener("mouseleave", hideCourseDatesTooltip);
     } else {
       dateCell.textContent = formatCourseTableDate(item);
     }
