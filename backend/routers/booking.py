@@ -117,21 +117,23 @@ def check_classroom_conflicts(
     target_date: date,
     start_t: time,
     end_t: time,
+    exclude_booking_id: Optional[int] = None,
 ) -> List[str]:
     conflicts: List[str] = []
 
-    existing_bookings = db.execute(
-        text(
-            """
-            SELECT id, start_time, end_time, status
-            FROM bookings
-            WHERE classroom_id = :cid
-              AND booking_date = :bdate
-              AND status IN ('pending', 'approved', 'checked_out')
-            """
-        ),
-        {"cid": classroom_id, "bdate": target_date},
-    ).mappings().all()
+    sql = """
+        SELECT id, start_time, end_time, status
+        FROM bookings
+        WHERE classroom_id = :cid
+          AND booking_date = :bdate
+          AND status IN ('pending', 'approved', 'checked_out')
+    """
+    params: dict = {"cid": classroom_id, "bdate": target_date}
+    if exclude_booking_id is not None:
+        sql += " AND id != :exclude_id"
+        params["exclude_id"] = exclude_booking_id
+
+    existing_bookings = db.execute(text(sql), params).mappings().all()
 
     for b in existing_bookings:
         if has_time_overlap(start_t, end_t, b["start_time"], b["end_time"]):
@@ -139,25 +141,84 @@ def check_classroom_conflicts(
                 f"與借用單 #{b['id']}（{str(b['start_time'])[:5]} - {str(b['end_time'])[:5]}，狀態：{b['status']}）時段重疊"
             )
 
-    existing_courses = db.execute(
-        text(
-            """
-            SELECT id, course_code, course_name, start_time, end_time
-            FROM courses
-            WHERE classroom_id = :cid
-              AND course_date = :cdate
-            """
-        ),
-        {"cid": classroom_id, "cdate": target_date},
-    ).mappings().all()
+    try:
+        existing_courses = db.execute(
+            text(
+                """
+                SELECT id, course_code, course_name, start_time, end_time
+                FROM courses
+                WHERE classroom_id = :cid
+                  AND course_date = :cdate
+                  AND COALESCE(status, 'confirmed') != 'cancelled'
+                """
+            ),
+            {"cid": classroom_id, "cdate": target_date},
+        ).mappings().all()
 
-    for c in existing_courses:
-        if has_time_overlap(start_t, end_t, c["start_time"], c["end_time"]):
-            conflicts.append(
-                f"與課程「{c['course_code']} {c['course_name']}」（{str(c['start_time'])[:5]} - {str(c['end_time'])[:5]}）排課時段衝突"
-            )
+        for c in existing_courses:
+            if has_time_overlap(start_t, end_t, c["start_time"], c["end_time"]):
+                conflicts.append(
+                    f"與課程「{c['course_code']} {c['course_name']}」（{str(c['start_time'])[:5]} - {str(c['end_time'])[:5]}）排課時段衝突"
+                )
+    except Exception:
+        db.rollback()
 
     return conflicts
+
+
+def check_equipment_availability(
+    db: Session,
+    target_date: date,
+    start_t: time,
+    end_t: time,
+    merged_items: dict[int, int],
+    exclude_booking_id: Optional[int] = None,
+) -> None:
+    if not merged_items:
+        return
+
+    sql = """
+        SELECT b.id, b.start_time, b.end_time, bi.item_id, bi.quantity
+        FROM bookings b
+        JOIN booking_items bi ON bi.booking_id = b.id
+        WHERE b.booking_date = :bdate
+          AND b.status IN ('approved', 'checked_out')
+          AND bi.item_id = ANY(:item_ids)
+    """
+    params: dict = {
+        "bdate": target_date,
+        "item_ids": list(merged_items.keys()),
+    }
+    if exclude_booking_id is not None:
+        sql += " AND b.id != :exclude_id"
+        params["exclude_id"] = exclude_booking_id
+
+    overlapping_rows = db.execute(text(sql), params).mappings().all()
+
+    reserved_qty: dict[int, int] = {}
+    for row in overlapping_rows:
+        if has_time_overlap(start_t, end_t, row["start_time"], row["end_time"]):
+            iid = row["item_id"]
+            reserved_qty[iid] = reserved_qty.get(iid, 0) + row["quantity"]
+
+    for item_id, req_qty in merged_items.items():
+        eq = db.execute(
+            text("SELECT id, name, total_stock FROM equipment_items WHERE id = :iid"),
+            {"iid": item_id},
+        ).mappings().first()
+        if not eq:
+            raise HTTPException(status_code=404, detail=f"物品 ID {item_id} 不存在")
+
+        already_used = reserved_qty.get(item_id, 0)
+        available_stock = eq["total_stock"] - already_used
+        if req_qty > available_stock:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"「{eq['name']}」在所選時段剩餘可借數量為 {max(available_stock, 0)}（總庫存 {eq['total_stock']}，已占用 {already_used}），"
+                    f"本次申請 {req_qty} 超過可用量"
+                ),
+            )
 
 
 def attach_items_to_bookings(db: Session, booking_ids: List[int]) -> dict[int, list[dict]]:
@@ -250,20 +311,24 @@ def get_weekly_schedule(
 
     items_map = attach_items_to_bookings(db, [r["id"] for r in booking_rows])
 
-    course_rows = db.execute(
-        text(
-            """
-            SELECT c.id, c.course_code, c.course_name, c.course_date,
-                   c.start_time, c.end_time, c.status, u.name AS teacher_name
-            FROM courses c
-            LEFT JOIN users u ON u.id = c.teacher_id
-            WHERE c.classroom_id = :cid
-              AND c.course_date BETWEEN :start_d AND :end_d
-            ORDER BY c.course_date ASC, c.start_time ASC
-            """
-        ),
-        {"cid": classroom_id, "start_d": monday, "end_d": sunday},
-    ).mappings().all()
+    course_rows = []
+    try:
+        course_rows = db.execute(
+            text(
+                """
+                SELECT c.id, c.course_code, c.course_name, c.course_date,
+                       c.start_time, c.end_time, c.status, u.name AS teacher_name
+                FROM courses c
+                LEFT JOIN users u ON u.id = c.teacher_id
+                WHERE c.classroom_id = :cid
+                  AND c.course_date BETWEEN :start_d AND :end_d
+                ORDER BY c.course_date ASC, c.start_time ASC
+                """
+            ),
+            {"cid": classroom_id, "start_d": monday, "end_d": sunday},
+        ).mappings().all()
+    except Exception:
+        db.rollback()
 
     days = []
     for i in range(7):
@@ -343,16 +408,24 @@ def create_booking(
         if new_qty > eq["total_stock"]:
             raise HTTPException(
                 status_code=400,
-                detail=f"「{eq['name']}」借用數量（{new_qty}）超過可借庫存（{eq['total_stock']}）",
+                detail=f"「{eq['name']}」借用數量（{new_qty}）超過總庫存（{eq['total_stock']}）",
             )
         merged_items[item.item_id] = new_qty
 
+    check_equipment_availability(
+        db=db,
+        target_date=payload.booking_date,
+        start_t=payload.start_time,
+        end_t=payload.end_time,
+        merged_items=merged_items,
+    )
+
     conflicts = check_classroom_conflicts(
-        db,
-        payload.classroom_id,
-        payload.booking_date,
-        payload.start_time,
-        payload.end_time,
+        db=db,
+        classroom_id=payload.classroom_id,
+        target_date=payload.booking_date,
+        start_t=payload.start_time,
+        end_t=payload.end_time,
     )
     if conflicts:
         raise HTTPException(
@@ -479,18 +552,32 @@ def review_booking(
 
     if new_status == "approved":
         conflicts = check_classroom_conflicts(
-            db,
-            booking["classroom_id"],
-            booking["booking_date"],
-            booking["start_time"],
-            booking["end_time"],
+            db=db,
+            classroom_id=booking["classroom_id"],
+            target_date=booking["booking_date"],
+            start_t=booking["start_time"],
+            end_t=booking["end_time"],
+            exclude_booking_id=booking_id,
         )
-        real_conflicts = [c for c in conflicts if not c.startswith(f"與借用單 #{booking_id}（")]
-        if real_conflicts:
+        if conflicts:
             raise HTTPException(
                 status_code=409,
-                detail={"message": "無法核准，該時段已有其他借用或排課", "conflicts": real_conflicts},
+                detail={"message": "無法核准，該時段已有其他借用或排課", "conflicts": conflicts},
             )
+
+        req_rows = db.execute(
+            text("SELECT item_id, quantity FROM booking_items WHERE booking_id = :bid"),
+            {"bid": booking_id},
+        ).mappings().all()
+        merged_items = {r["item_id"]: r["quantity"] for r in req_rows}
+        check_equipment_availability(
+            db=db,
+            target_date=booking["booking_date"],
+            start_t=booking["start_time"],
+            end_t=booking["end_time"],
+            merged_items=merged_items,
+            exclude_booking_id=booking_id,
+        )
 
     updated = db.execute(
         text(

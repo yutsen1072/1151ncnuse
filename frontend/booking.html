@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <title>模組 B｜空間與物品預約借用測試</title>
+  <title>空間與物品預約借用</title>
   <style>
     body { font-family: sans-serif; max-width: 980px; margin: 24px auto; padding: 0 16px; background: #f4f6f9; color: #1f2937; }
     .card { background: #fff; padding: 16px; border-radius: 8px; margin-bottom: 16px; border: 1px solid #e5e7eb; }
@@ -12,14 +12,14 @@
   </style>
 </head>
 <body>
-  <h1>模組 B｜空間與物品預約借用測試</h1>
+  <h1>空間與物品預約借用</h1>
   <div class="card">
     API：<input id="api" value="http://127.0.0.1:8000/api" style="width:200px" />
     身分：
     <select id="uid">
-      <option value="1">學生 id=1</option>
-      <option value="2">教師 id=2</option>
-      <option value="3">管理員 id=3</option>
+      <option value="1">管理員 id=1（鄭禹岑）</option>
+      <option value="2">學生 id=2（許）</option>
+      <option value="3">學生 id=3（張慶宇）</option>
     </select>
     <button onclick="init()">登入 / 載入</button>
     <div id="msg" style="margin-top:8px; color:#1d4ed8;"></div>
@@ -46,7 +46,7 @@
     async function f(p, o = {}) {
       const r = await fetch(document.getElementById("api").value + p, { ...o, headers: { ...h(), ...(o.headers || {}) } });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : JSON.stringify(d));
+      if (!r.ok) throw new Error(`[${r.status}] ` + (typeof d.detail === "string" ? d.detail : JSON.stringify(d)));
       return d;
     }
     async function init() {
@@ -86,7 +86,7 @@
     }
     async function load() {
       const list = await f("/bookings");
-      const isAdmin = document.getElementById("uid").value === "3";
+      const isAdmin = document.getElementById("uid").value === "1";
       document.getElementById("tb").innerHTML = list.map(b => {
         let act = "-";
         if (isAdmin) {
