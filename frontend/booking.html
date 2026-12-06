@@ -14,12 +14,12 @@
 <body>
   <h1>空間與物品預約借用</h1>
   <div class="card">
-    API：<input id="api" value="http://127.0.0.1:8000/api" style="width:200px" />
+    <span style="display: none;">API：<input id="api" value="http://127.0.0.1:8000/api" style="width:200px" /></span>
     身分：
     <select id="uid">
-      <option value="1">管理員 id=1（鄭禹岑）</option>
-      <option value="2">學生 id=2（許）</option>
-      <option value="3">學生 id=3（張慶宇）</option>
+      <option value="1">鄭禹岑</option>
+      <option value="2">許</option>
+      <option value="3">張慶宇</option>
     </select>
     <button onclick="init()">登入 / 載入</button>
     <div id="msg" style="margin-top:8px; color:#1d4ed8;"></div>
