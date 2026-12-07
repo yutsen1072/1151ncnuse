@@ -3,49 +3,166 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>管院空間與物品預約借用</title>
-  <link rel="stylesheet" href="./css/booking.css" />
+  <title>空間與物品預約借用系統</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      background: #f3f4f6;
+      color: #111827;
+    }
+    .container {
+      max-width: 980px;
+      margin: 24px auto;
+      padding: 0 16px;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+    }
+    h2 {
+      margin: 0 0 14px 0;
+      font-size: 1.1rem;
+    }
+    .auth-box {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    label {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #374151;
+    }
+    input, select {
+      padding: 8px 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      background: #fff;
+    }
+    button {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+    button:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+    }
+    .btn-secondary {
+      background: #6b7280;
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: #4b5563;
+    }
+    .hidden {
+      display: none !important;
+    }
+    .item-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      background: #f9fafb;
+    }
+    .item-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .item-qty {
+      width: 68px;
+    }
+    #msg {
+      margin: 10px 0 0 0;
+      font-size: 0.92rem;
+      font-weight: 600;
+      min-height: 1.2em;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      padding: 10px 8px;
+      border-bottom: 1px solid #e5e7eb;
+      text-align: left;
+    }
+    th {
+      background: #f9fafb;
+      color: #374151;
+    }
+  </style>
 </head>
 <body>
-  <header class="topbar">
-    <h1>管院空間與物品預約借用</h1>
-    <div id="userInfo" class="user-info">尚未登入</div>
-  </header>
-
-  <main class="container">
-    <section class="card" id="loginCard">
-      <h2>帳號登入</h2>
-      <form id="loginForm" class="login-form">
-        <div class="field">
-          <label for="loginUsername">學號 / 教職員編號</label>
-          <input id="loginUsername" type="text" required placeholder="請輸入帳號" />
-        </div>
-        <div class="field">
-          <label for="loginPassword">密碼</label>
-          <input id="loginPassword" type="password" required placeholder="請輸入密碼" />
-        </div>
-        <div class="btn-group">
+  <div class="container">
+    <div class="card topbar">
+      <h1>空間與物品預約借用系統</h1>
+      <div class="auth-box">
+        <span id="userInfo">尚未登入</span>
+        <form id="loginForm" class="auth-box">
+          <input id="loginUsername" type="text" placeholder="帳號 / 學號" required />
+          <input id="loginPassword" type="password" placeholder="密碼" required />
           <button type="submit">登入</button>
-          <button type="button" id="logoutBtn" class="btn-secondary hidden">登出</button>
-        </div>
-      </form>
-      <div id="msg" class="msg"></div>
-    </section>
+        </form>
+        <button id="logoutBtn" type="button" class="btn-secondary hidden">登出</button>
+      </div>
+    </div>
 
-    <section class="card">
-      <h2>空間與物品預約借用</h2>
+    <div class="card">
+      <h2>新增空間 / 物品預約</h2>
       <form id="bookingForm">
-        <div class="form-row">
+        <div class="grid">
           <div class="field">
-            <label for="room">教室</label>
+            <label for="room">借用空間 / 教室</label>
             <select id="room" required></select>
           </div>
           <div class="field">
-            <label for="bdate">日期</label>
+            <label for="bdate">借用日期</label>
             <input id="bdate" type="date" required />
           </div>
-        </div>
-        <div class="form-row">
           <div class="field">
             <label for="stime">開始時間</label>
             <input id="stime" type="time" value="09:00" required />
@@ -55,40 +172,49 @@
             <input id="etime" type="time" value="11:00" required />
           </div>
         </div>
+
         <div class="field">
-          <label>借用物品</label>
-          <div id="items" class="items-box"></div>
+          <label>借用物品（選填）</label>
+          <div id="items" class="item-list"></div>
         </div>
+
         <div class="field">
-          <label for="purpose">借用事由</label>
-          <input id="purpose" type="text" required placeholder="請輸入借用事由" />
+          <label for="purposeSelect">借用事由（選擇課程）</label>
+          <select id="purposeSelect" required>
+            <option value="">請先登入或選擇課程</option>
+          </select>
         </div>
+
+        <div class="field hidden" id="customPurposeWrap">
+          <label for="customPurpose">自訂借用事由</label>
+          <input id="customPurpose" type="text" placeholder="請輸入其他借用事由" />
+        </div>
+
         <button type="submit">送出預約</button>
+        <p id="msg"></p>
       </form>
-    </section>
+    </div>
 
-    <section class="card">
+    <div class="card">
       <h2>借用紀錄</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>單號</th>
-              <th>申請人</th>
-              <th>教室</th>
-              <th>日期/時段</th>
-              <th>物品</th>
-              <th>事由</th>
-              <th>狀態</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="tb"></tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+      <table>
+        <thead>
+          <tr>
+            <th>單號</th>
+            <th>借用人</th>
+            <th>空間</th>
+            <th>時段</th>
+            <th>物品</th>
+            <th>事由</th>
+            <th>狀態</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="tb"></tbody>
+      </table>
+    </div>
+  </div>
 
-  <script src="./js/booking.js"></script>
+  <script src="js/booking.js"></script>
 </body>
 </html>

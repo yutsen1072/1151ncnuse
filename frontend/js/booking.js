@@ -22,15 +22,18 @@ function setMsg(text, isError = false) {
 function renderAuthUI() {
   const infoEl = document.getElementById("userInfo");
   const logoutBtn = document.getElementById("logoutBtn");
+  const submitBtn = document.querySelector('#bookingForm button[type="submit"]');
 
   if (!currentUser) {
     infoEl.textContent = "尚未登入";
     logoutBtn.classList.add("hidden");
+    if (submitBtn) submitBtn.disabled = true;
     return;
   }
 
   infoEl.textContent = `${currentUser.name || currentUser.username}（${currentUser.role || "user"}）`;
   logoutBtn.classList.remove("hidden");
+  if (submitBtn) submitBtn.disabled = false;
 }
 
 function buildHeaders(extra = {}) {
@@ -56,6 +59,24 @@ async function apiFetch(url, options = {}) {
     );
   }
   return data;
+}
+
+function syncCustomPurposeField() {
+  const sel = document.getElementById("purposeSelect");
+  const wrap = document.getElementById("customPurposeWrap");
+  if (!sel || !wrap) return;
+  wrap.classList.toggle("hidden", sel.value !== "__other__");
+}
+
+function getSelectedPurpose() {
+  const sel = document.getElementById("purposeSelect");
+  if (!sel) {
+    return document.getElementById("purpose")?.value.trim() || "";
+  }
+  if (sel.value === "__other__") {
+    return document.getElementById("customPurpose")?.value.trim() || "";
+  }
+  return sel.value.trim();
 }
 
 async function handleLogin(e) {
@@ -95,13 +116,15 @@ function handleLogout() {
 
 async function initBookingData() {
   try {
-    const [cs, eqs] = await Promise.all([
+    const [cs, eqs, crs] = await Promise.all([
       apiFetch(`${BOOKING_API}/classrooms`),
       apiFetch(`${BOOKING_API}/equipment`),
+      apiFetch(`${BOOKING_API}/courses`).catch(() => []),
     ]);
 
     const roomList = Array.isArray(cs) ? cs : cs.data || [];
     const eqList = Array.isArray(eqs) ? eqs : eqs.data || [];
+    const courseList = Array.isArray(crs) ? crs : crs.data || crs.courses || [];
 
     document.getElementById("room").innerHTML = roomList
       .map((c) => `<option value="${c.id}">${c.room_code} ${c.name}</option>`)
@@ -120,6 +143,26 @@ async function initBookingData() {
       )
       .join("");
 
+    const purposeSelect = document.getElementById("purposeSelect");
+    if (purposeSelect) {
+      purposeSelect.innerHTML =
+        `<option value="">-- 請選擇課程 --</option>` +
+        courseList
+          .map((c) => {
+            const label = [
+              c.course_code,
+              c.course_name,
+              c.course_date ? `(${String(c.course_date).slice(0, 10)})` : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+            return `<option value="${label}">${label}</option>`;
+          })
+          .join("") +
+        `<option value="__other__">其他事由（自行輸入）</option>`;
+      syncCustomPurposeField();
+    }
+
     if (!document.getElementById("bdate").value) {
       document.getElementById("bdate").value = new Date().toISOString().slice(0, 10);
     }
@@ -137,6 +180,12 @@ async function handleBookingSubmit(e) {
     return;
   }
 
+  const purpose = getSelectedPurpose();
+  if (purpose.length < 2) {
+    setMsg("請選擇課程或輸入至少 2 個字的借用事由。", true);
+    return;
+  }
+
   const items = [];
   document.querySelectorAll(".item-check:checked").forEach((chk) => {
     const qtyInput = document.querySelector(`.item-qty[data-id="${chk.value}"]`);
@@ -151,17 +200,23 @@ async function handleBookingSubmit(e) {
     booking_date: document.getElementById("bdate").value,
     start_time: `${document.getElementById("stime").value}:00`,
     end_time: `${document.getElementById("etime").value}:00`,
-    purpose: document.getElementById("purpose").value.trim(),
+    purpose,
     items,
   };
 
   try {
-    await apiFetch(BOOKING_API, {
+    const created = await apiFetch(BOOKING_API, {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    document.getElementById("purpose").value = "";
+    const purposeSelect = document.getElementById("purposeSelect");
+    if (purposeSelect) purposeSelect.value = "";
+    const customPurpose = document.getElementById("customPurpose");
+    if (customPurpose) customPurpose.value = "";
+    syncCustomPurposeField();
+
     setMsg("已送出預約！");
+    alert(`預約成功！單號：#${created.id}`);
     await loadBookings();
   } catch (err) {
     setMsg(`預約失敗：${err.message}`, true);
@@ -221,10 +276,12 @@ async function handleAction(id, kind, action) {
 window.addEventListener("DOMContentLoaded", () => {
   currentUser = loadStoredUser();
   renderAuthUI();
+  syncCustomPurposeField();
 
   document.getElementById("loginForm").addEventListener("submit", handleLogin);
   document.getElementById("logoutBtn").addEventListener("click", handleLogout);
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
+  document.getElementById("purposeSelect")?.addEventListener("change", syncCustomPurposeField);
 
   if (currentUser) {
     initBookingData();

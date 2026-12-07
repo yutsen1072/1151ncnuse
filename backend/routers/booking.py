@@ -276,6 +276,28 @@ def list_equipment_items(
     return [dict(r) for r in rows]
 
 
+@router.get("/courses")
+def list_courses_for_booking(
+    _user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        rows = db.execute(
+            text(
+                """
+                SELECT id, course_code, course_name, course_date, start_time, end_time
+                FROM courses
+                WHERE COALESCE(status, 'confirmed') != 'cancelled'
+                ORDER BY course_date DESC, start_time ASC
+                """
+            )
+        ).mappings().all()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"讀取課程清單失敗：{e}")
+
+
 @router.get("/weekly")
 def get_weekly_schedule(
     classroom_id: int = Query(..., description="空間/教室 ID"),
