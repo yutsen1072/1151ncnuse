@@ -1,0 +1,92 @@
+﻿:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --text: #1f2937;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.topbar {
+  background: #ffffff;
+  border-bottom: 1px solid var(--border);
+  padding: 14px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar h1 { margin: 0; font-size: 1.25rem; }
+.user-info { font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+
+.container { max-width: 980px; margin: 24px auto; padding: 0 16px; }
+
+.card {
+  background: var(--surface);
+  padding: 18px 20px;
+  border-radius: 10px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+}
+
+.card h2 { margin: 0 0 14px; font-size: 1.05rem; }
+.login-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.field { margin-bottom: 12px; flex: 1 1 180px; }
+.field label { display: block; margin-bottom: 6px; font-size: 0.88rem; font-weight: 600; }
+
+input, select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 0.92rem;
+  background: #fff;
+}
+
+.items-box { display: flex; flex-direction: column; gap: 8px; }
+.item-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.item-row input[type="checkbox"] { width: auto; margin-right: 6px; }
+.item-row input[type="number"] { width: 72px; }
+
+.btn-group { display: flex; gap: 8px; margin-bottom: 12px; }
+
+button {
+  padding: 8px 14px;
+  border: none;
+  border-radius: 6px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover { background: var(--primary-hover); }
+button.btn-secondary { background: #6b7280; }
+button.btn-secondary:hover { background: #4b5563; }
+
+.msg { margin-top: 6px; font-size: 0.9rem; color: var(--primary); min-height: 20px; }
+.table-wrap { width: 100%; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+th, td { border-bottom: 1px solid var(--border); padding: 9px 8px; text-align: left; }
+th { background: #f9fafb; }
+.hidden { display: none !important; }
