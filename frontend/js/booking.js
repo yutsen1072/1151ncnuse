@@ -16,7 +16,7 @@ function loadStoredUser() {
 function setMsg(text, isError = false) {
   const el = document.getElementById("msg");
   el.textContent = text;
-  el.style.color = isError ? "#b91c1c" : "#1d4ed8";
+  el.style.color = isError ? "#b53d3d" : "#964928";
 }
 
 function renderAuthUI() {
@@ -79,6 +79,19 @@ function getSelectedPurpose() {
   return sel.value.trim();
 }
 
+function formatStatusBadge(status) {
+  const map = {
+    pending: "待審核",
+    approved: "已核准",
+    checked_out: "已領用",
+    returned: "已歸還",
+    rejected: "已退件",
+  };
+  const label = map[status] || status || "-";
+  const cls = map[status] ? `status-${status}` : "status-returned";
+  return `<span class="status-badge ${cls}">${label}</span>`;
+}
+
 async function handleLogin(e) {
   e.preventDefault();
   const username = document.getElementById("loginUsername").value.trim();
@@ -138,26 +151,27 @@ async function initBookingData() {
             <input type="checkbox" class="item-check" value="${eq.id}" />
             ${eq.name}（庫存 ${eq.total_stock ?? ""}）
           </label>
-          <span>數量：<input type="number" class="item-qty" data-id="${eq.id}" value="1" min="1" /></span>
+          <span class="item-qty-wrap">數量：<input type="number" class="item-qty" data-id="${eq.id}" value="1" min="1" /></span>
         </div>`
       )
       .join("");
 
     const purposeSelect = document.getElementById("purposeSelect");
     if (purposeSelect) {
+      const uniqueCourses = [];
+      const seenKeys = new Set();
+
+      for (const c of courseList) {
+        const label = [c.course_code, c.course_name].filter(Boolean).join(" ").trim();
+        if (!label || seenKeys.has(label)) continue;
+        seenKeys.add(label);
+        uniqueCourses.push(label);
+      }
+
       purposeSelect.innerHTML =
         `<option value="">-- 請選擇課程 --</option>` +
-        courseList
-          .map((c) => {
-            const label = [
-              c.course_code,
-              c.course_name,
-              c.course_date ? `(${String(c.course_date).slice(0, 10)})` : "",
-            ]
-              .filter(Boolean)
-              .join(" ");
-            return `<option value="${label}">${label}</option>`;
-          })
+        uniqueCourses
+          .map((label) => `<option value="${label}">${label}</option>`)
           .join("") +
         `<option value="__other__">其他事由（自行輸入）</option>`;
       syncCustomPurposeField();
@@ -233,17 +247,18 @@ async function loadBookings() {
       let actions = "-";
       if (isAdmin) {
         if (b.status === "pending") {
-          actions = `<button type="button" onclick="handleAction(${b.id}, 'review', 'approve')">通過</button><button type="button" class="btn-secondary" onclick="handleAction(${b.id}, 'review', 'reject')">退件</button>`;
+          actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'review', 'approve')">通過</button><button type="button" class="btn-secondary" onclick="handleAction(${b.id}, 'review', 'reject')">退件</button></div>`;
         } else if (b.status === "approved") {
-          actions = `<button type="button" onclick="handleAction(${b.id}, 'handover', 'checkout')">領用</button>`;
+          actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'handover', 'checkout')">領用</button></div>`;
         } else if (b.status === "checked_out") {
-          actions = `<button type="button" onclick="handleAction(${b.id}, 'handover', 'return')">歸還</button>`;
+          actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'handover', 'return')">歸還</button></div>`;
         }
       }
 
-      const itemsText = (b.items || [])
-        .map((i) => `${i.item_name}x${i.quantity}`)
-        .join(", ") || "-";
+      const itemsText =
+        (b.items || [])
+          .map((i) => `${i.item_name}x${i.quantity}`)
+          .join(", ") || "-";
 
       return `
         <tr>
@@ -253,7 +268,7 @@ async function loadBookings() {
           <td>${b.booking_date} ${(b.start_time || "").slice(0, 5)}-${(b.end_time || "").slice(0, 5)}</td>
           <td>${itemsText}</td>
           <td>${b.purpose || ""}</td>
-          <td>${b.status}</td>
+          <td>${formatStatusBadge(b.status)}</td>
           <td>${actions}</td>
         </tr>`;
     })
