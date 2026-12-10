@@ -1,5 +1,7 @@
 /* 共用暖燕麥／鼠尾草色系，覆蓋空間查詢模組的 Tailwind 暗色預設 */
 :root {
+  --font-heading: 'Plus Jakarta Sans', 'Noto Sans TC', sans-serif;
+  --font-body: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --space-bg: #F8F7F4;
   --space-surface: #FFFFFF;
   --space-text: #3F3C3A;
@@ -13,9 +15,41 @@ html {
   color-scheme: light;
 }
 
-body {
+body,
+body.font-sans {
   background: var(--space-bg) !important;
   color: var(--space-text) !important;
+  font-family: var(--font-body) !important;
+  letter-spacing: 0.02em;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-body) !important;
+}
+
+h1,
+h2,
+h3,
+.navbar-brand,
+.card-title {
+  font-family: var(--font-heading) !important;
+  letter-spacing: 0.04em !important;
+  font-weight: 700;
+}
+
+table,
+td,
+th {
+  font-family: var(--font-body) !important;
+}
+
+td {
+  font-variant-numeric: tabular-nums;
 }
 
 header {
