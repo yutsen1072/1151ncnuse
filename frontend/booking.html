@@ -1,0 +1,112 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>空間與物品預約借用系統</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/booking.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <header class="card topbar">
+      <div class="brand-wrap">
+        <span class="brand-tag">NCNU · BOOKING</span>
+        <h1>空間與物品預約借用系統</h1>
+      </div>
+      <div class="auth-box">
+        <span id="userInfo" class="user-badge">尚未登入</span>
+        <form id="loginForm" class="auth-form">
+          <input id="loginUsername" type="text" placeholder="帳號 / 學號" required />
+          <input id="loginPassword" type="password" placeholder="密碼" required />
+          <button type="submit">登入</button>
+        </form>
+        <button id="logoutBtn" type="button" class="btn-secondary hidden">登出</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="card">
+        <div class="section-head">
+          <h2>新增空間 / 物品預約</h2>
+          <p class="section-desc">選擇借用時段、可搭配借用器材，並填寫課程或借用事由。</p>
+        </div>
+
+        <form id="bookingForm">
+          <div class="grid">
+            <div class="field">
+              <label for="room">借用空間 / 教室</label>
+              <select id="room" required></select>
+            </div>
+            <div class="field">
+              <label for="bdate">借用日期</label>
+              <input id="bdate" type="date" required />
+            </div>
+            <div class="field">
+              <label for="stime">開始時間</label>
+              <input id="stime" type="time" value="09:00" required />
+            </div>
+            <div class="field">
+              <label for="etime">結束時間</label>
+              <input id="etime" type="time" value="11:00" required />
+            </div>
+          </div>
+
+          <div class="field">
+            <label>借用物品（選填）</label>
+            <div id="items" class="item-list"></div>
+          </div>
+
+          <div class="grid purpose-grid">
+            <div class="field">
+              <label for="purposeSelect">借用事由（選擇課程）</label>
+              <select id="purposeSelect" required>
+                <option value="">請先登入或選擇課程</option>
+              </select>
+            </div>
+
+            <div class="field hidden" id="customPurposeWrap">
+              <label for="customPurpose">自訂借用事由</label>
+              <input id="customPurpose" type="text" placeholder="請輸入其他借用事由" />
+            </div>
+          </div>
+
+          <div class="form-footer">
+            <button type="submit">送出預約</button>
+            <p id="msg" role="status" aria-live="polite"></p>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>借用紀錄</h2>
+          <p class="section-desc">即時查看預約狀態與借用明細。</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>單號</th>
+                <th>借用人</th>
+                <th>空間</th>
+                <th>時段</th>
+                <th>物品</th>
+                <th>事由</th>
+                <th>狀態</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="tb"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="js/booking.js"></script>
+</body>
+</html>
