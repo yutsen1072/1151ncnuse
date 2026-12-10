@@ -1,4 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException
+import base64
+import binascii
+import hashlib
+import hmac
+import json
+import time
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 from passlib.context import CryptContext
@@ -7,13 +15,69 @@ from backend.models import User
 
 router = APIRouter(prefix="/api/auth", tags=["Auth 帳號驗證"])
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+ACCESS_TOKEN_TTL_SECONDS = 8 * 60 * 60
+
+
+def create_access_token(user: User) -> str:
+    payload = json.dumps(
+        {"sub": user.id, "exp": int(time.time()) + ACCESS_TOKEN_TTL_SECONDS},
+        separators=(",", ":"),
+    ).encode()
+    payload_segment = base64.urlsafe_b64encode(payload).decode().rstrip("=")
+    signature = hmac.new(
+        user.password_hash.encode(),
+        payload_segment.encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{payload_segment}.{signature}"
+
+
+def require_admin_account(
+    authorization: Optional[str] = Header(default=None),
+    session: Session = Depends(get_session),
+) -> User:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="請先以管理員帳號登入")
+
+    token = authorization.removeprefix("Bearer ").strip()
+    try:
+        payload_segment, signature = token.split(".", 1)
+        padding = "=" * (-len(payload_segment) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(payload_segment + padding))
+        user_id = payload.get("sub")
+        expires_at = payload.get("exp")
+    except (ValueError, TypeError, binascii.Error):
+        raise HTTPException(status_code=401, detail="登入憑證無效")
+
+    if (
+        isinstance(user_id, bool)
+        or not isinstance(user_id, int)
+        or not isinstance(expires_at, int)
+        or expires_at <= int(time.time())
+    ):
+        raise HTTPException(status_code=401, detail="登入憑證無效或已過期")
+
+    user = session.get(User, user_id)
+    if user is None or user.status != "active":
+        raise HTTPException(status_code=401, detail="帳號尚未啟用或登入憑證無效")
+
+    expected_signature = hmac.new(
+        user.password_hash.encode(),
+        payload_segment.encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(signature, expected_signature):
+        raise HTTPException(status_code=401, detail="登入憑證無效")
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="僅系統管理員可執行此操作")
+    return user
 
 class RegisterRequest(BaseModel):
     username: str
     password: str = Field(min_length=8)
     name: str
     email: str
-    role: str = "student"
+    role: Literal["student", "teacher"] = "student"
 
 class LoginRequest(BaseModel):
     username: str
@@ -24,6 +88,9 @@ def register(req: RegisterRequest, session: Session = Depends(get_session)):
     existing = session.exec(select(User).where(User.username == req.username)).first()
     if existing:
         raise HTTPException(status_code=400, detail="此帳號已被註冊")
+    existing_email = session.exec(select(User).where(User.email == req.email)).first()
+    if existing_email:
+        raise HTTPException(status_code=400, detail="此電子信箱已被註冊")
     
     new_user = User(
         username=req.username,
@@ -44,9 +111,64 @@ def login(req: LoginRequest, session: Session = Depends(get_session)):
     if not user or not pwd_context.verify(req.password, user.password_hash):
         raise HTTPException(status_code=401, detail="帳號或密碼錯誤")
     if user.status != "active":
-        raise HTTPException(status_code=403, detail=f"帳號目前狀態為 {user.status}，尚未啟用")
+        if user.status == "pending":
+            detail = "帳號待管理員核准，核准後即可登入"
+        elif user.status == "rejected":
+            detail = "帳號申請已退件，請聯絡管理員"
+        else:
+            detail = f"帳號目前狀態為 {user.status}，尚未啟用"
+        raise HTTPException(status_code=403, detail=detail)
     
     return {
         "message": "登入成功",
+        "access_token": create_access_token(user),
+        "token_type": "bearer",
         "user": {"id": user.id, "username": user.username, "name": user.name, "role": user.role}
     }
+
+
+@router.get("/users")
+def list_users(
+    status_filter: Literal["pending", "all"] = Query(default="pending", alias="status"),
+    _admin: User = Depends(require_admin_account),
+    session: Session = Depends(get_session),
+):
+    statement = select(User).order_by(User.created_at, User.id)
+    if status_filter == "pending":
+        statement = statement.where(User.status == "pending")
+
+    return [
+        {
+            "id": user.id,
+            "username": user.username,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role,
+            "status": user.status,
+            "created_at": user.created_at,
+        }
+        for user in session.exec(statement).all()
+    ]
+
+
+@router.patch("/users/{user_id}/approve")
+def approve_user(
+    user_id: int,
+    _admin: User = Depends(require_admin_account),
+    session: Session = Depends(get_session),
+):
+    user = session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="找不到此帳號")
+    if user.status not in {"pending", "active"}:
+        raise HTTPException(
+            status_code=409,
+            detail=f"帳號目前狀態為 {user.status}，無法直接核准",
+        )
+    if user.status == "pending":
+        user.status = "active"
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+
+    return {"message": "帳號已核准", "user_id": user.id, "status": user.status}

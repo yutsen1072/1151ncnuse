@@ -141,7 +141,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **共用** | `POST` | `/api/auth/register` | 提交帳號註冊申請 | 公開 |
 | **共用** | `POST` | `/api/auth/login` | 帳號登入（驗證 `status == 'active'`） | 公開 |
-| **共用** | `PATCH` | `/api/admin/users/{id}/approve` | 管理員審核通過或退回註冊帳號 | Admin |
+| **共用** | `GET` | `/api/auth/users?status=pending\|all` | 查詢待審核或所有帳號 | Admin |
+| **共用** | `PATCH` | `/api/auth/users/{id}/approve` | 核准待審核帳號並啟用登入 | Admin |
 | **模組 A** | `GET` | `/api/classrooms` | 取得所有教室基本資料、平面圖座標與 360 圖路徑 | 公開 |
 | **模組 A** | `POST/PUT/DELETE` | `/api/classrooms/{id}` | 新增、修改、刪除教室資料 | Admin |
 | **模組 B** | `GET` | `/api/bookings/weekly` | 依教室與週次查詢當週借用與排課占用狀況 | 已登入 |

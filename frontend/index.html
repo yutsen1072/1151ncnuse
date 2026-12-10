@@ -252,6 +252,50 @@
     .msg-err { display: block !important; color: #8F3D37; background: #F9DFDD; }
     .hidden { display: none !important; }
 
+    .admin-panel {
+      max-width: 1320px;
+      margin: 20px auto;
+      padding: 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+    .admin-panel[hidden] { display: none; }
+    .admin-panel h2 { margin: 0 0 4px; font-size: 20px; }
+    .admin-panel p { margin: 0; color: var(--muted); font-size: 13px; }
+    .admin-panel .admin-message {
+      margin: 14px 0;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .admin-message:empty { display: none; }
+    .admin-message.success { color: #324A3E; background: #E6F0EB; }
+    .admin-message.error { color: #8F3D37; background: #F9DFDD; }
+    .admin-table-wrap { width: 100%; overflow-x: auto; }
+    .admin-table { width: 100%; min-width: 900px; border-collapse: collapse; }
+    .admin-table th, .admin-table td {
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      white-space: nowrap;
+    }
+    .admin-table th { color: var(--muted); background: var(--bg); font-size: 12px; }
+    .admin-table .empty-row { color: var(--muted); text-align: center; }
+    .admin-table .button-primary { min-height: 34px; padding: 6px 12px; }
+    .admin-status {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .admin-status-pending { color: #7A5C29; background: #F9EED7; }
+    .admin-status-active { color: #324A3E; background: #E6F0EB; }
+    .admin-status-rejected { color: #8F3D37; background: #F9DFDD; }
+
     @media (max-width: 980px) {
       .navbar { grid-template-columns: 1fr auto; gap: 8px 14px; padding: 8px 14px; }
       .brand { grid-column: 1; grid-row: 1; }
@@ -291,6 +335,28 @@
       <button class="button-secondary" id="logout" type="button" hidden>登出</button>
     </div>
   </header>
+
+  <section class="admin-panel" id="admin-users" hidden aria-labelledby="admin-users-title">
+    <h2 id="admin-users-title">待審核帳號</h2>
+    <p>核准後，使用者即可使用已開通的系統功能。</p>
+    <p class="admin-message" id="admin-message" role="status" aria-live="polite"></p>
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>帳號</th>
+            <th>姓名</th>
+            <th>信箱</th>
+            <th>身分別</th>
+            <th>註冊時間</th>
+            <th>目前狀態</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="pending-users"></tbody>
+      </table>
+    </div>
+  </section>
 
   <main id="module-view">
     <iframe id="module-frame" title="管院空間查詢" src="space-query.html?embedded=1"></iframe>

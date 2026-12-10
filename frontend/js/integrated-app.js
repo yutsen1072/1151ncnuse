@@ -109,6 +109,7 @@
     currentPage = "space";
     setAuthUI(null);
     updateView();
+    window.dispatchEvent(new CustomEvent("auth-state-changed", { detail: null }));
   });
   authModal.addEventListener("click", (event) => {
     if (event.target === authModal) closeAuth();

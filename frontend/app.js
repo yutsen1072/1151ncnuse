@@ -117,3 +117,131 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
     showMessage("無法連線至後端伺服器，請確認 FastAPI 是否已啟動", false);
   }
 });
+
+function getStoredUser() {
+  try {
+    const user = JSON.parse(localStorage.getItem("currentUser"));
+    return user && typeof user === "object" ? user : null;
+  } catch (error) {
+    console.error("無法讀取登入使用者資料", error);
+    return null;
+  }
+}
+
+function getAdminHeaders() {
+  const headers = { "Content-Type": "application/json" };
+  const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+function showAdminMessage(text, isSuccess) {
+  const message = document.getElementById("admin-message");
+  message.textContent = text;
+  message.className = `admin-message ${isSuccess ? "success" : "error"}`;
+}
+
+function addAdminCell(row, value) {
+  const cell = document.createElement("td");
+  cell.textContent = value || "-";
+  row.appendChild(cell);
+  return cell;
+}
+
+function showPendingUsers(users) {
+  const tableBody = document.getElementById("pending-users");
+  tableBody.replaceChildren();
+
+  if (!users.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 7;
+    cell.className = "empty-row";
+    cell.textContent = "目前沒有待審核帳號。";
+    row.appendChild(cell);
+    tableBody.appendChild(row);
+    return;
+  }
+
+  const roleLabels = { student: "學生", teacher: "老師", admin: "管理員" };
+  const statusLabels = { pending: "待審核", active: "已啟用", rejected: "已退件" };
+  users.forEach((user) => {
+    const row = document.createElement("tr");
+    addAdminCell(row, user.username);
+    addAdminCell(row, user.name);
+    addAdminCell(row, user.email);
+    addAdminCell(row, roleLabels[user.role] || user.role);
+    const createdAt = user.created_at ? new Date(user.created_at) : null;
+    addAdminCell(row, createdAt && !Number.isNaN(createdAt.valueOf())
+      ? createdAt.toLocaleString("zh-TW")
+      : "-");
+    const statusCell = document.createElement("td");
+    const statusBadge = document.createElement("span");
+    statusBadge.className = `admin-status admin-status-${user.status}`;
+    statusBadge.textContent = statusLabels[user.status] || user.status || "-";
+    statusCell.appendChild(statusBadge);
+    row.appendChild(statusCell);
+
+    const actionCell = document.createElement("td");
+    const approveButton = document.createElement("button");
+    approveButton.type = "button";
+    approveButton.className = "button-primary";
+    approveButton.textContent = "核准";
+    approveButton.addEventListener("click", () => approveUser(user.id, approveButton));
+    actionCell.appendChild(approveButton);
+    row.appendChild(actionCell);
+    tableBody.appendChild(row);
+  });
+}
+
+async function loadPendingUsers() {
+  const response = await fetch(`${API_BASE}/users?status=pending`, {
+    headers: getAdminHeaders(),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.detail || `讀取待審核帳號失敗 (${response.status})`);
+  }
+  showPendingUsers(Array.isArray(data) ? data : []);
+}
+
+async function approveUser(userId, button) {
+  button.disabled = true;
+  try {
+    const response = await fetch(`${API_BASE}/users/${encodeURIComponent(userId)}/approve`, {
+      method: "PATCH",
+      headers: getAdminHeaders(),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.detail || `核准失敗 (${response.status})`);
+    }
+    showAdminMessage(data.message || "帳號已核准。", true);
+    await loadPendingUsers();
+  } catch (error) {
+    showAdminMessage(error.message || "核准帳號失敗，請稍後再試。", false);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function refreshAdminPanel(user) {
+  const panel = document.getElementById("admin-users");
+  const isAdmin = user?.role === "admin";
+  panel.hidden = !isAdmin;
+  if (!isAdmin) return;
+
+  try {
+    await loadPendingUsers();
+  } catch (error) {
+    showAdminMessage(error.message || "無法載入待審核帳號。", false);
+  }
+}
+
+window.addEventListener("auth-state-changed", (event) => {
+  refreshAdminPanel(event.detail || getStoredUser());
+});
+window.addEventListener("storage", (event) => {
+  if (event.key === "currentUser") refreshAdminPanel(getStoredUser());
+});
+refreshAdminPanel(getStoredUser());

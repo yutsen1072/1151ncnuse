@@ -1,6 +1,8 @@
 ﻿fastapi
 uvicorn[standard]
 sqlalchemy
+sqlmodel
 psycopg[binary]
 python-dotenv
 pydantic
+passlib[bcrypt]
