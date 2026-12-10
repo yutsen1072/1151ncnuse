@@ -5,11 +5,12 @@
   const accessTitle = document.getElementById("access-title");
   const accessDescription = document.getElementById("access-description");
   const authModal = document.getElementById("auth-modal");
-  const userLabel = document.getElementById("user-label");
+  const userMenu = document.getElementById("user-menu");
+  const userMenuToggle = document.getElementById("user-menu-toggle");
+  const userDetailsPanel = document.getElementById("user-details-panel");
   const openAuthButton = document.getElementById("open-auth");
   const notificationShell = document.getElementById("review-notifications");
   const notificationCount = document.getElementById("review-notification-count");
-  const notificationHint = document.getElementById("review-notification-hint");
   const notificationToggle = document.getElementById("review-notification-toggle");
   const notificationPanel = document.getElementById("review-notification-panel");
   const notificationSummary = document.getElementById("review-notification-summary");
@@ -35,10 +36,10 @@
   let reviewReadKeys = new Set();
   let reviewReadStorageKey = "";
   let reviewNotificationUserKey = "";
-  let reviewNotificationsLoaded = false;
   let reviewNotificationsExpanded = false;
   let reviewNotificationError = "";
   let reviewNotificationRequest = 0;
+  let userPopoverPinned = false;
 
   function readUser() {
     try {
@@ -137,6 +138,11 @@
     return `${booking.id}:${booking.notificationStatus}`;
   }
 
+  function setUserDetailsOpen(open) {
+    userDetailsPanel.hidden = !open;
+    userMenuToggle.setAttribute("aria-expanded", String(open));
+  }
+
   function formatReviewTime(value) {
     if (!value) return "";
     const time = new Date(value);
@@ -149,13 +155,12 @@
     const unread = reviewNotifications.filter(
       (booking) => !reviewReadKeys.has(getReviewNotificationKey(booking)),
     );
-    notificationCount.textContent = String(unread.length);
-    notificationHint.textContent = reviewNotificationError
-      ? "通知載入失敗"
-      : unread.length
-        ? `有 ${unread.length} 則未讀通知`
-        : "查看借用申請審核結果";
-    notificationToggle.textContent = reviewNotificationsExpanded ? "關閉通知" : "展開通知";
+    notificationCount.textContent = unread.length > 99 ? "99+" : String(unread.length);
+    notificationCount.hidden = unread.length === 0;
+    notificationToggle.setAttribute(
+      "aria-label",
+      unread.length ? `審核通知，有 ${unread.length} 則未讀` : "審核通知",
+    );
     notificationToggle.setAttribute("aria-expanded", String(reviewNotificationsExpanded));
     notificationPanel.hidden = !reviewNotificationsExpanded;
     notificationSummary.textContent = reviewNotificationError
@@ -266,7 +271,6 @@
       reviewReadKeys = new Set();
       reviewReadStorageKey = "";
       reviewNotificationUserKey = "";
-      reviewNotificationsLoaded = false;
       reviewNotificationsExpanded = false;
       reviewNotificationError = "";
       notificationShell.hidden = true;
@@ -279,7 +283,6 @@
       reviewReadStorageKey = getReviewReadStorageKey(user);
       reviewReadKeys = loadReviewReadKeys(user);
       reviewNotifications = [];
-      reviewNotificationsLoaded = false;
       reviewNotificationsExpanded = false;
     }
     notificationShell.hidden = false;
@@ -295,7 +298,6 @@
       if (requestId !== reviewNotificationRequest) return;
 
       const records = Array.isArray(data) ? data : data.data || data.bookings || [];
-      const previousKeys = new Set(reviewNotifications.map(getReviewNotificationKey));
       const nextNotifications = records
         .filter((booking) => String(booking.user_id) === String(user.id))
         .map((booking) => ({ ...booking, notificationStatus: getReviewStatus(booking) }))
@@ -305,15 +307,6 @@
           const rightTime = new Date(right.reviewed_at || right.created_at || 0).valueOf();
           return rightTime - leftTime;
         });
-      const unread = nextNotifications.filter(
-        (booking) => !reviewReadKeys.has(getReviewNotificationKey(booking)),
-      );
-      if (!reviewNotificationsLoaded) {
-        reviewNotificationsExpanded = unread.length > 0;
-      } else if (unread.some((booking) => !previousKeys.has(getReviewNotificationKey(booking)))) {
-        reviewNotificationsExpanded = true;
-      }
-      reviewNotificationsLoaded = true;
       reviewNotifications = nextNotifications;
       renderReviewNotifications();
     } catch (error) {
@@ -327,13 +320,19 @@
     sessionUser = user && typeof user === "object" ? user : null;
     const loggedIn = Boolean(user);
     openAuthButton.hidden = loggedIn;
-    userLabel.hidden = !loggedIn;
+    userMenu.hidden = !loggedIn;
     document.getElementById("logout").hidden = !loggedIn;
     if (loggedIn) {
       const role = roleLabels[user.role] || user.role || "使用者";
-      userLabel.textContent = `${user.name || user.username}（身分：${role}）`;
+      document.getElementById("user-detail-name").textContent = user.name || user.username || "-";
+      document.getElementById("user-detail-account").textContent = user.username || "-";
+      document.getElementById("user-detail-role").textContent = role;
     } else {
-      userLabel.textContent = "";
+      userPopoverPinned = false;
+      setUserDetailsOpen(false);
+      document.getElementById("user-detail-name").textContent = "";
+      document.getElementById("user-detail-account").textContent = "";
+      document.getElementById("user-detail-role").textContent = "";
     }
   }
 
@@ -426,16 +425,46 @@
     refreshReviewNotifications();
   }
 
-  notificationToggle.addEventListener("click", () => {
+  notificationToggle.addEventListener("click", (event) => {
+    event.stopPropagation();
     reviewNotificationsExpanded = !reviewNotificationsExpanded;
     renderReviewNotifications();
   });
-  markAllNotificationsRead.addEventListener("click", () => {
+  markAllNotificationsRead.addEventListener("click", (event) => {
+    event.stopPropagation();
     reviewNotifications.forEach((booking) => {
       reviewReadKeys.add(getReviewNotificationKey(booking));
     });
     saveReviewReadKeys();
     renderReviewNotifications();
+  });
+  notificationPanel.addEventListener("click", (event) => event.stopPropagation());
+  userMenu.addEventListener("mouseenter", () => setUserDetailsOpen(true));
+  userMenu.addEventListener("mouseleave", () => {
+    if (!userPopoverPinned) setUserDetailsOpen(false);
+  });
+  userMenu.addEventListener("focusin", () => setUserDetailsOpen(true));
+  userMenu.addEventListener("focusout", (event) => {
+    if (!userMenu.contains(event.relatedTarget)) {
+      userPopoverPinned = false;
+      setUserDetailsOpen(false);
+    }
+  });
+  userMenuToggle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    userPopoverPinned = !userPopoverPinned;
+    setUserDetailsOpen(userPopoverPinned);
+  });
+  userDetailsPanel.addEventListener("click", (event) => event.stopPropagation());
+  document.addEventListener("click", (event) => {
+    if (!notificationShell.contains(event.target) && reviewNotificationsExpanded) {
+      reviewNotificationsExpanded = false;
+      renderReviewNotifications();
+    }
+    if (!userMenu.contains(event.target)) {
+      userPopoverPinned = false;
+      setUserDetailsOpen(false);
+    }
   });
 
   document.querySelectorAll(".main-tab").forEach((tab) => {
@@ -463,7 +492,12 @@
     if (event.target === authModal) closeAuth();
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !authModal.hidden) closeAuth();
+    if (event.key !== "Escape") return;
+    if (!authModal.hidden) closeAuth();
+    reviewNotificationsExpanded = false;
+    renderReviewNotifications();
+    userPopoverPinned = false;
+    setUserDetailsOpen(false);
   });
 
   frame.addEventListener("load", () => {
