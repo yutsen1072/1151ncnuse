@@ -472,7 +472,8 @@ def create_booking(
             )
             RETURNING id, user_id, classroom_id, booking_date, start_time, end_time,
                       purpose, status, admin_comment, review_status, reviewed_at,
-                      checked_out_at, returned_at, created_at
+                      review_note, reject_reason, cancel_reason, checked_out_at,
+                      returned_at, created_at
             """
         ),
         {
@@ -537,8 +538,9 @@ def list_bookings(
             SELECT b.id, b.user_id, u.name AS borrower_name, u.username AS borrower_no,
                    b.classroom_id, c.room_code, c.name AS room_name,
                    b.booking_date, b.start_time, b.end_time, b.purpose,
-                   b.status, b.admin_comment, b.review_status, b.reviewed_at, b.checked_out_at,
-                   b.returned_at, b.created_at
+                   b.status, b.admin_comment, b.review_status, b.reviewed_at,
+                   b.review_note, b.reject_reason, b.cancel_reason,
+                   b.checked_out_at, b.returned_at, b.created_at
             FROM bookings b
             JOIN users u ON u.id = b.user_id
             JOIN classrooms c ON c.id = b.classroom_id
@@ -629,7 +631,10 @@ def review_booking(
             SET status = :new_status,
                 admin_comment = :comment,
                 review_status = :new_status,
-                reviewed_at = :reviewed_at
+                reviewed_at = :reviewed_at,
+                review_note = :comment,
+                reject_reason = :reject_reason,
+                cancel_reason = :cancel_reason
             WHERE id = :bid
             RETURNING *
             """
@@ -638,6 +643,8 @@ def review_booking(
             "new_status": new_status,
             "comment": payload.admin_comment.strip() if payload.admin_comment else None,
             "reviewed_at": datetime.now(timezone.utc),
+            "reject_reason": payload.admin_comment.strip() if payload.action == "reject" else None,
+            "cancel_reason": payload.admin_comment.strip() if payload.action == "cancel" else None,
             "bid": booking_id,
         },
     ).mappings().first()

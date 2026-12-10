@@ -217,8 +217,13 @@
       if (["rejected", "cancelled"].includes(status)) {
         const reason = document.createElement("p");
         reason.className = "review-notice-reason";
-        reason.textContent = `原因：${booking.admin_comment || "管理員未提供原因"}`;
+        reason.textContent = `原因：${booking.reject_reason || booking.cancel_reason || booking.review_note || booking.admin_comment || "管理員未提供原因"}`;
         content.appendChild(reason);
+      } else if (status === "approved" && booking.review_note) {
+        const note = document.createElement("p");
+        note.className = "review-notice-detail";
+        note.textContent = `審核備註：${booking.review_note}`;
+        content.appendChild(note);
       }
 
       const reviewedAt = formatReviewTime(booking.reviewed_at);

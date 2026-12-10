@@ -38,8 +38,23 @@ def ensure_booking_review_columns(database_engine=None):
         return
     existing_columns = {column["name"] for column in inspector.get_columns("bookings")}
 
+    columns = {
+        "review_status": "VARCHAR(20) NULL",
+        "reviewed_at": "TIMESTAMP NULL",
+        "review_note": "TEXT NULL",
+        "reject_reason": "TEXT NULL",
+        "cancel_reason": "TEXT NULL",
+    }
     with target_engine.begin() as connection:
-        if "review_status" not in existing_columns:
-            connection.execute(text("ALTER TABLE bookings ADD COLUMN review_status VARCHAR(20) NULL"))
-        if "reviewed_at" not in existing_columns:
-            connection.execute(text("ALTER TABLE bookings ADD COLUMN reviewed_at TIMESTAMP NULL"))
+        if target_engine.dialect.name == "postgresql":
+            for name, column_type in columns.items():
+                connection.execute(
+                    text(f"ALTER TABLE bookings ADD COLUMN IF NOT EXISTS {name} {column_type}")
+                )
+            return
+
+        for name, column_type in columns.items():
+            if name not in existing_columns:
+                connection.execute(
+                    text(f"ALTER TABLE bookings ADD COLUMN {name} {column_type}")
+                )
