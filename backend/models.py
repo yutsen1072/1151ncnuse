@@ -44,6 +44,8 @@ class Booking(SQLModel, table=True):
     purpose: Optional[str] = None
     status: str = Field(default="pending", max_length=20)
     admin_comment: Optional[str] = None
+    review_status: Optional[str] = Field(default=None, max_length=20)
+    reviewed_at: Optional[datetime] = None
     checked_out_at: Optional[datetime] = None
     returned_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=utc_now)

@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from sqlalchemy import inspect, text
 from sqlmodel import Session, create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
@@ -28,3 +29,17 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def ensure_booking_review_columns(database_engine=None):
+    target_engine = database_engine or engine
+    inspector = inspect(target_engine)
+    if not inspector.has_table("bookings"):
+        return
+    existing_columns = {column["name"] for column in inspector.get_columns("bookings")}
+
+    with target_engine.begin() as connection:
+        if "review_status" not in existing_columns:
+            connection.execute(text("ALTER TABLE bookings ADD COLUMN review_status VARCHAR(20) NULL"))
+        if "reviewed_at" not in existing_columns:
+            connection.execute(text("ALTER TABLE bookings ADD COLUMN reviewed_at TIMESTAMP NULL"))

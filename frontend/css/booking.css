@@ -518,6 +518,11 @@ tbody tr:last-child td {
   color: var(--danger);
 }
 
+.status-cancelled {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 .action-group {
   display: inline-flex;
   flex-direction: row;

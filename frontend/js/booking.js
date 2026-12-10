@@ -147,6 +147,7 @@ function formatStatusBadge(status) {
     checked_out: "已領用",
     returned: "已歸還",
     rejected: "已退件",
+    cancelled: "已取消",
   };
   const label = map[status] || status || "-";
   const cls = map[status] ? `status-${status}` : "status-returned";
@@ -482,7 +483,7 @@ async function loadBookings() {
         if (b.status === "pending") {
           actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'review', 'approve')">通過</button><button type="button" class="btn-secondary" onclick="handleAction(${b.id}, 'review', 'reject')">退件</button></div>`;
         } else if (b.status === "approved") {
-          actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'handover', 'checkout')">領用</button></div>`;
+          actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'handover', 'checkout')">領用</button><button type="button" class="btn-secondary" onclick="handleAction(${b.id}, 'review', 'cancel')">取消</button></div>`;
         } else if (b.status === "checked_out") {
           actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'handover', 'return')">歸還</button></div>`;
         }
@@ -509,10 +510,22 @@ async function loadBookings() {
 }
 
 async function handleAction(id, kind, action) {
+  const payload = { action };
+  if (kind === "review" && ["reject", "cancel"].includes(action)) {
+    const label = action === "reject" ? "退件原因" : "取消原因";
+    const reason = window.prompt(`請輸入${label}（必填）`);
+    if (reason === null) return;
+    if (!reason.trim()) {
+      setMsg(`${label}不可空白。`, true);
+      return;
+    }
+    payload.admin_comment = reason.trim();
+  }
+
   try {
     await apiFetch(`${BOOKING_API}/${id}/${kind}`, {
       method: "PATCH",
-      body: JSON.stringify({ action }),
+      body: JSON.stringify(payload),
     });
     setMsg("操作成功！");
     await loadBookings();

@@ -1,4 +1,4 @@
-﻿from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
@@ -99,8 +99,14 @@ class BookingCreateRequest(BaseModel):
 
 
 class ReviewRequest(BaseModel):
-    action: str = Field(..., pattern="^(approve|reject)$")
+    action: str = Field(..., pattern="^(approve|reject|cancel)$")
     admin_comment: Optional[str] = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def require_reason_for_rejection_or_cancellation(self) -> "ReviewRequest":
+        if self.action in {"reject", "cancel"} and not (self.admin_comment or "").strip():
+            raise ValueError("退件或取消時必須填寫原因")
+        return self
 
 
 class HandoverRequest(BaseModel):
@@ -321,7 +327,7 @@ def get_weekly_schedule(
             JOIN users u ON u.id = b.user_id
             WHERE b.classroom_id = :cid
               AND b.booking_date BETWEEN :start_d AND :end_d
-              AND b.status != 'rejected'
+              AND b.status NOT IN ('rejected', 'cancelled')
             ORDER BY b.booking_date ASC, b.start_time ASC
             """
         ),
@@ -465,7 +471,8 @@ def create_booking(
                 :uid, :cid, :bdate, :stime, :etime, :purpose, 'pending'
             )
             RETURNING id, user_id, classroom_id, booking_date, start_time, end_time,
-                      purpose, status, admin_comment, checked_out_at, returned_at, created_at
+                      purpose, status, admin_comment, review_status, reviewed_at,
+                      checked_out_at, returned_at, created_at
             """
         ),
         {
@@ -530,7 +537,8 @@ def list_bookings(
             SELECT b.id, b.user_id, u.name AS borrower_name, u.username AS borrower_no,
                    b.classroom_id, c.room_code, c.name AS room_name,
                    b.booking_date, b.start_time, b.end_time, b.purpose,
-                   b.status, b.admin_comment, b.checked_out_at, b.returned_at, b.created_at
+                   b.status, b.admin_comment, b.review_status, b.reviewed_at, b.checked_out_at,
+                   b.returned_at, b.created_at
             FROM bookings b
             JOIN users u ON u.id = b.user_id
             JOIN classrooms c ON c.id = b.classroom_id
@@ -564,13 +572,23 @@ def review_booking(
     if not booking:
         raise HTTPException(status_code=404, detail="找不到該筆借用紀錄")
 
-    if booking["status"] != "pending":
+    if payload.action in {"approve", "reject"} and booking["status"] != "pending":
         raise HTTPException(
             status_code=400,
             detail=f"目前狀態為「{booking['status']}」，僅待審核（pending）狀態可進行審核",
         )
 
-    new_status = "approved" if payload.action == "approve" else "rejected"
+    if payload.action == "cancel" and booking["status"] not in {"pending", "approved"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"目前狀態為「{booking['status']}」，僅待審核或已核准的借用單可取消",
+        )
+
+    new_status = {
+        "approve": "approved",
+        "reject": "rejected",
+        "cancel": "cancelled",
+    }[payload.action]
 
     if new_status == "approved":
         conflicts = check_classroom_conflicts(
@@ -609,7 +627,9 @@ def review_booking(
             """
             UPDATE bookings
             SET status = :new_status,
-                admin_comment = :comment
+                admin_comment = :comment,
+                review_status = :new_status,
+                reviewed_at = :reviewed_at
             WHERE id = :bid
             RETURNING *
             """
@@ -617,6 +637,7 @@ def review_booking(
         {
             "new_status": new_status,
             "comment": payload.admin_comment.strip() if payload.admin_comment else None,
+            "reviewed_at": datetime.now(timezone.utc),
             "bid": booking_id,
         },
     ).mappings().first()

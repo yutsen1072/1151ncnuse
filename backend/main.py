@@ -8,6 +8,7 @@ project_root = str(Path(__file__).resolve().parent.parent)
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
+from backend.database import ensure_booking_review_columns
 from backend.routers import auth, booking
 
 app = FastAPI(title="管院空間與排課整合系統 API")
@@ -22,6 +23,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(booking.router, prefix="/api")
+app.add_event_handler("startup", ensure_booking_review_columns)
 
 
 @app.get("/")
