@@ -154,7 +154,10 @@ function addAdminCell(row, value) {
 
 function showPendingUsers(users) {
   const tableBody = document.getElementById("pending-users");
+  const pendingCount = document.getElementById("pending-user-count");
   tableBody.replaceChildren();
+  pendingCount.textContent = users.length > 99 ? "99+" : String(users.length);
+  pendingCount.hidden = users.length === 0;
 
   if (!users.length) {
     const row = document.createElement("tr");

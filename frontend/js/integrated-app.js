@@ -1,5 +1,7 @@
 (() => {
   const frame = document.getElementById("module-frame");
+  const adminPanel = document.getElementById("admin-users");
+  const accountReviewTab = document.getElementById("account-review-tab");
   const bookingApi = "http://127.0.0.1:8000/api/bookings";
   const accessCard = document.getElementById("access-card");
   const accessTitle = document.getElementById("access-title");
@@ -26,6 +28,7 @@
     space: { src: "space-query.html?embedded=1", title: "管院空間查詢", requiresLogin: false },
     booking: { src: "booking.html?embedded=1", title: "空間與物品預約", requiresLogin: true },
     schedule: { src: "schedule.html?embedded=1", title: "志願排課系統", requiresLogin: true },
+    "account-review": { title: "帳號審核", requiresLogin: true, requiresAdmin: true },
   };
 
   let currentPage = "space";
@@ -337,6 +340,12 @@
   }
 
   function updateView() {
+    const user = readUser();
+    accountReviewTab.hidden = user?.role !== "admin";
+    if (currentPage === "account-review" && user?.role !== "admin") {
+      currentPage = "space";
+    }
+
     const module = modules[currentPage];
     document.querySelectorAll(".main-tab").forEach((tab) => {
       const active = tab.dataset.page === currentPage;
@@ -344,7 +353,21 @@
       tab.setAttribute("aria-current", active ? "page" : "false");
     });
 
-    if (module.requiresLogin && !readUser()) {
+    if (module.requiresAdmin && user?.role !== "admin") {
+      currentPage = "space";
+      updateView();
+      return;
+    }
+
+    if (currentPage === "account-review") {
+      frame.hidden = true;
+      accessCard.hidden = true;
+      adminPanel.hidden = false;
+      return;
+    }
+
+    adminPanel.hidden = true;
+    if (module.requiresLogin && !user) {
       frame.hidden = true;
       accessCard.hidden = false;
       accessTitle.textContent = currentPage === "booking" ? "登入後即可預約空間與物品" : "登入後即可使用志願排課系統";
@@ -420,6 +443,11 @@
 
   function selectPage(page) {
     if (!modules[page]) return;
+    if (modules[page].requiresAdmin && readUser()?.role !== "admin") {
+      currentPage = "space";
+      updateView();
+      return;
+    }
     currentPage = page;
     updateView();
     refreshReviewNotifications();
@@ -513,7 +541,7 @@
     setAuthUI(user);
     if (pendingRoomSelection) pendingRoomSelection.userInfo = getUserInfo(user);
     closeAuth();
-    if (modules[currentPage].requiresLogin) updateView();
+    updateView();
     refreshReviewNotifications();
   });
   window.addEventListener("storage", (event) => {
