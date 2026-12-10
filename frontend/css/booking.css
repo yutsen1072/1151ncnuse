@@ -140,7 +140,7 @@ h2 {
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 14px;
+  gap: 18px;
   margin-bottom: 14px;
 }
 
@@ -319,8 +319,8 @@ table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.88rem;
-  min-width: 980px;
-  table-layout: fixed;
+  min-width: 100%;
+  table-layout: auto;
 }
 
 table,
@@ -336,26 +336,30 @@ th {
 .column-status { width: 90px; }
 .column-actions { width: 100px; }
 
-:is(th, td):nth-child(1),
-:is(th, td):nth-child(2),
-:is(th, td):nth-child(3),
-:is(th, td):nth-child(4),
-:is(th, td):nth-child(7),
-:is(th, td):nth-child(8) {
-  white-space: nowrap;
-}
-
-td:nth-child(5),
-td:nth-child(6) {
-  overflow-wrap: anywhere;
-}
-
 th,
 td {
-  padding: 11px 12px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: middle;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.items-cell,
+.purpose-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.items-cell {
+  overflow-wrap: normal;
+}
+
+.item-unit {
+  display: inline-block;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 td {
@@ -389,6 +393,7 @@ tbody tr:last-child td {
   font-size: 0.78rem;
   font-weight: 700;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .status-pending {
@@ -418,15 +423,25 @@ tbody tr:last-child td {
 
 .action-group {
   display: inline-flex;
+  flex-direction: row;
+  align-items: center;
   flex-wrap: nowrap;
   gap: 6px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .action-group button {
   padding: 5px 10px;
   font-size: 0.8rem;
   border-radius: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+td button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .hidden {

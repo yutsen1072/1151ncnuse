@@ -52,6 +52,32 @@ td {
   font-variant-numeric: tabular-nums;
 }
 
+th,
+td {
+  padding: 12px 14px;
+  white-space: nowrap !important;
+  flex-shrink: 0;
+}
+
+table button {
+  flex-shrink: 0;
+  white-space: nowrap !important;
+}
+
+td button {
+  flex-shrink: 0;
+  white-space: nowrap !important;
+}
+
+#classroom-list-container {
+  max-height: 880px;
+  gap: 10px;
+}
+
+.classroom-card {
+  padding: 12px 14px !important;
+}
+
 header {
   background: var(--space-surface) !important;
   border-color: var(--space-border) !important;
@@ -250,6 +276,7 @@ input, select, textarea {
 .glass-panel {
   background: #FFFFFF;
   border: 1px solid #EAE7E1;
+  padding: 20px !important;
   box-shadow: 0 4px 16px rgba(63, 60, 58, 0.06);
 }
 

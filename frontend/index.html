@@ -43,6 +43,12 @@
       font-weight: 700;
     }
     table, td, th { font-family: var(--font-body); }
+    th, td {
+      padding: 12px 14px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    table button { flex-shrink: 0; white-space: nowrap; }
     td, .captcha-code, #login-captcha { font-variant-numeric: tabular-nums; }
     .navbar {
       position: sticky;

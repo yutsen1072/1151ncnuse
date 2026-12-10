@@ -292,9 +292,9 @@ async function loadBookings() {
         }
       }
 
-      const itemsText =
+      const itemsMarkup =
         (b.items || [])
-          .map((i) => `${i.item_name}x${i.quantity}`)
+          .map((i) => `<span class="item-unit">${i.item_name}x${i.quantity}</span>`)
           .join(", ") || "-";
 
       return `
@@ -303,8 +303,8 @@ async function loadBookings() {
           <td>${b.borrower_name || ""}</td>
           <td>${b.room_code || ""}</td>
           <td>${b.booking_date} ${(b.start_time || "").slice(0, 5)}-${(b.end_time || "").slice(0, 5)}</td>
-          <td>${itemsText}</td>
-          <td>${b.purpose || ""}</td>
+          <td class="items-cell">${itemsMarkup}</td>
+          <td class="purpose-cell">${b.purpose || ""}</td>
           <td>${formatStatusBadge(b.status)}</td>
           <td>${actions}</td>
         </tr>`;
