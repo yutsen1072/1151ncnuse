@@ -1,25 +1,25 @@
 ﻿:root {
-  --bg: #f7f4ef;
+  --bg: #F8F7F4;
   --surface: #ffffff;
-  --surface-soft: #fbf9f5;
-  --surface-hover: #f7efe8;
-  --text: #26211d;
-  --muted: #6e645c;
-  --border: #e6dfd5;
-  --border-strong: #d4c9bc;
-  --primary: #b45d38;
-  --primary-hover: #964928;
-  --primary-soft: #faece5;
-  --secondary: #857b72;
-  --secondary-hover: #6c635b;
-  --danger: #b53d3d;
-  --danger-soft: #fdeded;
-  --warning-text: #8c5a12;
-  --warning-soft: #fdf3e1;
-  --info-text: #8a5324;
-  --info-soft: #f8ece0;
+  --surface-soft: #F8F7F4;
+  --surface-hover: #F2F0EB;
+  --text: #3F3C3A;
+  --muted: #88827D;
+  --border: #EAE7E1;
+  --border-strong: #D8D4CD;
+  --primary: #7F988D;
+  --primary-hover: #6B8378;
+  --primary-soft: #E6F0EB;
+  --secondary: #88827D;
+  --secondary-hover: #6E6964;
+  --danger: #8F3D37;
+  --danger-soft: #F9DFDD;
+  --warning-text: #7A5C29;
+  --warning-soft: #F9EED7;
+  --info-text: #4B3F59;
+  --info-soft: #ECE7F2;
   --shadow-sm: 0 2px 10px rgba(38, 33, 29, 0.04);
-  --shadow-focus: 0 0 0 3px rgba(180, 93, 56, 0.16);
+  --shadow-focus: 0 0 0 3px rgba(127, 152, 141, 0.2);
 }
 
 * {
@@ -29,7 +29,7 @@
 body {
   margin: 0;
   font-family: "Noto Sans TC", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: radial-gradient(circle at top right, #fcfaf6 0%, var(--bg) 62%);
+  background: var(--bg);
   color: var(--text);
   line-height: 1.5;
   min-height: 100vh;
@@ -323,7 +323,7 @@ tbody tr {
 }
 
 tbody tr:hover {
-  background: #fbf8f4;
+  background: #F8F7F4;
 }
 
 tbody tr:last-child td {
@@ -345,17 +345,17 @@ tbody tr:last-child td {
 
 .status-approved {
   background: var(--primary-soft);
-  color: var(--primary-hover);
+  color: #324A3E;
 }
 
 .status-checked_out {
-  background: var(--info-soft);
-  color: var(--info-text);
+  background: #E6F0EB;
+  color: #324A3E;
 }
 
 .status-returned {
-  background: #f0ece6;
-  color: #595048;
+  background: #E6F0EB;
+  color: #324A3E;
 }
 
 .status-rejected {
@@ -379,6 +379,16 @@ tbody tr:last-child td {
   display: none !important;
 }
 
+html.embedded .page-shell {
+  max-width: 1180px;
+  margin: 0 auto 28px;
+  padding-top: 18px;
+}
+
+html.embedded .topbar {
+  display: none;
+}
+
 @media (max-width: 640px) {
   .page-shell {
     margin: 16px auto 32px;
@@ -393,5 +403,10 @@ tbody tr:last-child td {
 
   .auth-form input {
     width: 100%;
+  }
+
+  html.embedded .page-shell {
+    margin: 0 auto 20px;
+    padding-top: 12px;
   }
 }

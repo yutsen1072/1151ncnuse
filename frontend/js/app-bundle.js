@@ -664,35 +664,35 @@
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="100%" height="100%" class="select-none">
         <defs>
           <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#0f172a" />
-            <stop offset="100%" stop-color="#1e293b" />
+            <stop offset="0%" stop-color="#FFFFFF" />
+            <stop offset="100%" stop-color="#F2F0EB" />
           </linearGradient>
         </defs>
         <!-- 外牆與建築本體 -->
-        <rect x="20" y="20" width="960" height="520" rx="16" fill="url(#bgGrad)" stroke="#334155" stroke-width="2" />
+        <rect x="20" y="20" width="960" height="520" rx="16" fill="url(#bgGrad)" stroke="#D8D4CD" stroke-width="2" />
         
         <!-- 中央通透中庭 -->
-        <rect x="360" y="190" width="280" height="180" rx="10" fill="#0369a1" fill-opacity="0.15" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="6,4" />
-        <text x="500" y="285" fill="#38bdf8" font-size="16" font-weight="bold" text-anchor="middle">
+        <rect x="360" y="190" width="280" height="180" rx="10" fill="#7F988D" fill-opacity="0.12" stroke="#7F988D" stroke-width="1.5" stroke-dasharray="6,4" />
+        <text x="500" y="285" fill="#637E72" font-size="16" font-weight="bold" text-anchor="middle">
           🌿 暨大管院大樓中央中庭
         </text>
 
         <!-- 走廊與通道 -->
-        <rect x="120" y="150" width="760" height="30" fill="#334155" fill-opacity="0.4" />
-        <rect x="120" y="380" width="760" height="30" fill="#334155" fill-opacity="0.4" />
-        <rect x="120" y="150" width="30" height="260" fill="#334155" fill-opacity="0.4" />
-        <rect x="850" y="150" width="30" height="260" fill="#334155" fill-opacity="0.4" />
+        <rect x="120" y="150" width="760" height="30" fill="#EAE7E1" />
+        <rect x="120" y="380" width="760" height="30" fill="#EAE7E1" />
+        <rect x="120" y="150" width="30" height="260" fill="#EAE7E1" />
+        <rect x="850" y="150" width="30" height="260" fill="#EAE7E1" />
 
         <!-- 樓層示意標記 -->
-        <rect x="50" y="42" width="150" height="36" rx="8" fill="#1e293b" stroke="#475569" />
-        <text x="125" y="65" fill="#f8fafc" font-size="13" font-weight="bold" text-anchor="middle">
+        <rect x="50" y="42" width="150" height="36" rx="8" fill="#FFFFFF" stroke="#D8D4CD" />
+        <text x="125" y="65" fill="#3F3C3A" font-size="13" font-weight="bold" text-anchor="middle">
           📍 ${floorCode === 'ALL' ? '管院全樓層總覽' : '管院 ' + floorCode + ' 平面圖'}
         </text>
 
         <!-- 出入口與安全梯 -->
-        <text x="135" y="445" fill="#ef4444" font-size="12" font-weight="bold">🛗 西側梯/電梯</text>
-        <text x="760" y="445" fill="#ef4444" font-size="12" font-weight="bold">🛗 東側梯/電梯</text>
-        <text x="500" y="475" fill="#22c55e" font-size="13" font-weight="bold" text-anchor="middle">🚪 管院空間通道主出入口</text>
+        <text x="135" y="445" fill="#88827D" font-size="12" font-weight="bold">🛗 西側梯/電梯</text>
+        <text x="760" y="445" fill="#88827D" font-size="12" font-weight="bold">🛗 東側梯/電梯</text>
+        <text x="500" y="475" fill="#6B8378" font-size="13" font-weight="bold" text-anchor="middle">🚪 管院空間通道主出入口</text>
       </svg>
     `;
   }
@@ -705,7 +705,7 @@
       this.filterType = '';
       this.filterKeyword = '';
       this.filterCapacity = 0;
-      this.isAdmin = !!localStorage.getItem('ncnu_admin_logged_in');
+      this.isAdmin = this.getStoredUser()?.role === 'admin';
       this.editingId = null;
       this.isPickingCoord = false;
       this.pannellumViewer = null;
@@ -713,8 +713,24 @@
       this.init();
     }
 
+    getStoredUser() {
+      try {
+        const user = JSON.parse(localStorage.getItem('currentUser'));
+        return user && typeof user === 'object' ? user : null;
+      } catch (error) {
+        console.error('無法讀取登入使用者資料', error);
+        return null;
+      }
+    }
+
     init() {
       this.bindDOMEvents();
+      window.addEventListener('storage', (event) => {
+        if (event.key !== 'currentUser') return;
+        this.isAdmin = this.getStoredUser()?.role === 'admin';
+        this.updateAdminState();
+        this.renderClassroomList();
+      });
       this.renderFloorTabs();
       this.renderClassroomList();
       this.renderFloorMap();
@@ -795,50 +811,6 @@
             this.pannellumViewer.toggleFullscreen();
           }
         });
-      }
-
-      // 管理員登入按鈕
-      const btnAdminAuth = document.getElementById('btn-admin-auth');
-      const loginModal = document.getElementById('admin-login-modal');
-      const btnCloseLogin = document.getElementById('btn-close-login');
-      const loginForm = document.getElementById('admin-login-form');
-
-      if (btnAdminAuth) {
-        btnAdminAuth.onclick = () => {
-          if (this.isAdmin) {
-            if (confirm('確定要登出管理員身份嗎？')) {
-              this.isAdmin = false;
-              localStorage.removeItem('ncnu_admin_logged_in');
-              this.updateAdminState();
-              this.renderClassroomList();
-            }
-          } else {
-            if (loginModal) loginModal.classList.remove('hidden');
-          }
-        };
-      }
-
-      if (btnCloseLogin && loginModal) {
-        btnCloseLogin.onclick = () => loginModal.classList.add('hidden');
-      }
-
-      if (loginForm) {
-        loginForm.onsubmit = (e) => {
-          e.preventDefault();
-          const u = document.getElementById('login-username').value.trim();
-          const p = document.getElementById('login-password').value.trim();
-
-          if (u === 'admin' && (p === 'admin123' || p === 'admin')) {
-            this.isAdmin = true;
-            localStorage.setItem('ncnu_admin_logged_in', 'true');
-            if (loginModal) loginModal.classList.add('hidden');
-            this.updateAdminState();
-            this.renderClassroomList();
-            alert('管理員登入成功！您現在可以新增、修改、刪除教室資料。');
-          } else {
-            alert('帳號或密碼錯誤 (預設帳號: admin, 密碼: admin123)');
-          }
-        };
       }
 
       // 新增教室按鈕
@@ -1262,8 +1234,21 @@
               ${c.borrow_info || '依管理學院相關借用辦法辦理。'}
             </div>
           </div>
+          <div class="pt-4">
+            <button type="button" data-action="book-classroom" data-room-code="${c.room_code}"
+              class="w-full px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg transition">
+              預約此教室
+            </button>
+          </div>
         </div>
       `;
+      pane.querySelector('[data-action="book-classroom"]').addEventListener('click', () => {
+        if (window.parent === window) return;
+        window.parent.postMessage(
+          { type: 'ncnu:book-room', roomCode: c.room_code },
+          location.origin === 'null' ? '*' : location.origin
+        );
+      });
     }
 
     openEditModal(classroom = null) {

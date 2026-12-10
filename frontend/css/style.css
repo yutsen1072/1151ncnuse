@@ -1,12 +1,169 @@
+/* 共用暖燕麥／鼠尾草色系，覆蓋空間查詢模組的 Tailwind 暗色預設 */
+:root {
+  --space-bg: #F8F7F4;
+  --space-surface: #FFFFFF;
+  --space-text: #3F3C3A;
+  --space-muted: #88827D;
+  --space-border: #EAE7E1;
+  --space-primary: #7F988D;
+  --space-primary-hover: #6B8378;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: var(--space-bg) !important;
+  color: var(--space-text) !important;
+}
+
+header {
+  background: var(--space-surface) !important;
+  border-color: var(--space-border) !important;
+}
+
+.glass-panel,
+[class*="bg-slate-"] {
+  background-color: var(--space-surface) !important;
+  border-color: var(--space-border) !important;
+  box-shadow: 0 4px 16px rgba(63, 60, 58, 0.06);
+}
+
+[class*="bg-slate-950"] {
+  background-color: var(--space-bg) !important;
+}
+
+[class*="bg-slate-800"],
+[class*="bg-slate-700"] {
+  background-color: #F2F0EB !important;
+}
+
+[class*="bg-blue-950"],
+[class*="bg-indigo-950"],
+[class*="bg-emerald-950"] {
+  background-color: #E6F0EB !important;
+}
+
+[class*="bg-amber-950"],
+[class*="bg-amber-900"] {
+  background-color: #F9EED7 !important;
+}
+
+[class*="bg-blue-600"],
+[class*="bg-indigo-600"],
+[class*="bg-emerald-600"] {
+  background-color: var(--space-primary) !important;
+  border-color: var(--space-primary) !important;
+}
+
+[class*="bg-blue-600"]:hover,
+[class*="bg-indigo-600"]:hover,
+[class*="bg-emerald-600"]:hover,
+[class*="hover:bg-blue-"]:hover,
+[class*="hover:bg-indigo-"]:hover,
+[class*="hover:bg-emerald-"]:hover {
+  background-color: var(--space-primary-hover) !important;
+}
+
+[class*="text-white"],
+[class*="text-slate-100"],
+[class*="text-slate-200"] {
+  color: var(--space-text) !important;
+}
+
+[class*="text-slate-300"],
+[class*="text-slate-400"],
+[class*="text-slate-500"],
+[class*="text-slate-600"] {
+  color: var(--space-muted) !important;
+}
+
+[class*="text-blue-"],
+[class*="text-sky-"],
+[class*="text-indigo-"],
+[class*="text-emerald-"] {
+  color: #637E72 !important;
+}
+
+[class*="text-amber-"] {
+  color: #7A5C29 !important;
+}
+
+[class*="border-slate-"],
+[class*="border-blue-"],
+[class*="border-indigo-"],
+[class*="border-emerald-"],
+[class*="border-amber-"] {
+  border-color: var(--space-border) !important;
+}
+
+[class*="hover:bg-slate-"]:hover {
+  background-color: #F2F0EB !important;
+}
+
+html.embedded body {
+  min-height: 100vh;
+}
+
+html.embedded header > .max-w-7xl > .flex.items-center.gap-3 {
+  display: none;
+}
+
+html.embedded header > .max-w-7xl {
+  justify-content: flex-end;
+}
+
+html.embedded #btn-admin-auth,
+html.embedded #admin-login-modal,
+#admin-login-modal {
+  display: none !important;
+}
+
+html.embedded .floor-tab-btn {
+  color: #6D6964 !important;
+}
+
+html.embedded .floor-tab-btn.bg-blue-600 {
+  color: #FFFFFF !important;
+}
+
+html.embedded #admin-actions-bar {
+  background: #E6F0EB !important;
+  color: #324A3E !important;
+  border-color: #D5E4DB !important;
+}
+
+input, select, textarea {
+  color: #3F3C3A;
+  background-color: #FFFFFF;
+  border-color: #EAE7E1;
+}
+
+#panorama-viewer-container,
+.pnlm-container {
+  background-color: #EAE7E1 !important;
+}
+
+::-webkit-scrollbar-track {
+  background: #F8F7F4;
+}
+::-webkit-scrollbar-thumb {
+  background: #D8D4CD;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #B8B2AA;
+}
+
 /* 自訂樣式與動效 */
 @keyframes pulse-ring {
   0% {
     transform: scale(0.95);
-    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7);
+    box-shadow: 0 0 0 0 rgba(127, 152, 141, 0.45);
   }
   70% {
     transform: scale(1);
-    box-shadow: 0 0 0 10px rgba(59, 130, 246, 0);
+    box-shadow: 0 0 0 10px rgba(127, 152, 141, 0);
   }
   100% {
     transform: scale(0.95);
@@ -44,21 +201,30 @@
 }
 
 .pnlm-load-box {
-  background-color: rgba(15, 23, 42, 0.9) !important;
+  background-color: rgba(63, 60, 58, 0.9) !important;
   border-radius: 8px !important;
   border: 1px solid #334155 !important;
 }
 
 .pnlm-load-button {
-  background: #2563eb !important;
+  background: #7F988D !important;
   color: white !important;
   border-radius: 6px !important;
 }
 
 /* 玻璃擬態面板 */
 .glass-panel {
-  background: rgba(30, 41, 59, 0.7);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #FFFFFF;
+  border: 1px solid #EAE7E1;
+  box-shadow: 0 4px 16px rgba(63, 60, 58, 0.06);
+}
+
+@media (max-width: 700px) {
+  html.embedded header > .max-w-7xl {
+    justify-content: flex-start;
+  }
+  html.embedded #floor-tabs {
+    width: 100%;
+    overflow-x: auto;
+  }
 }

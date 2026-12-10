@@ -1,9 +1,14 @@
 <!DOCTYPE html>
-<html lang="zh-TW" class="dark">
+<html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>國立暨南國際大學 管理學院空間查詢系統 | 360° 全景導覽</title>
+  <script>
+    if (new URLSearchParams(location.search).has("embedded")) {
+      document.documentElement.classList.add("embedded");
+    }
+  </script>
   
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>

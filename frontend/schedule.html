@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>管院空間與排課系統 — 志願排課模組</title>
+  <script>
+    if (new URLSearchParams(location.search).has("embedded")) {
+      document.documentElement.classList.add("embedded");
+    }
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Iansui&display=swap" rel="stylesheet" />
@@ -11,16 +16,16 @@
     :root {
       --bg: #F8F7F4;
       --surface: #FFFFFF;
-      --nav: #4E6359;
+      --nav: #FFFFFF;
       --primary: #7F988D;
       --primary-hover: #6B8378;
-      --priority: #F5E5DF;
-      --priority-accent: #C98A7A;
-      --priority-text: #663B26;
-      --conflict: #D38882;
-      --course-bg: #E4EEF3;
-      --course-accent: #6A8D9D;
-      --course-text: #34475C;
+      --priority: #F9EED7;
+      --priority-accent: #D9B96E;
+      --priority-text: #7A5C29;
+      --conflict: #8F3D37;
+      --course-bg: #E6F0EB;
+      --course-accent: #7F988D;
+      --course-text: #324A3E;
       --booking-bg: #ECE7F2;
       --booking-accent: #8E7FA1;
       --booking-text: #4B3F59;
@@ -45,33 +50,33 @@
 
     /* 頂部導覽列 */
     header {
-      background: var(--nav); color: #fff; border-bottom: 1px solid #34312F;
+      background: var(--nav); color: var(--text); border-bottom: 1px solid var(--border);
       padding: 14px 28px; display: flex; justify-content: space-between; align-items: center;
     }
-    header h1 { margin: 0; font-size: 1.25rem; color: #fff; line-height: 1.4; }
+    header h1 { margin: 0; font-size: 1.25rem; color: var(--text); line-height: 1.4; }
     .user-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 0.92rem; }
     .badge {
       padding: 4px 10px; border-radius: 20px; font-weight: 600; font-size: 0.82rem;
-      background: var(--course-bg); color: var(--nav);
+      background: #E6F0EB; color: #324A3E;
     }
     .btn-outline {
-      padding: 7px 12px; border: 1px solid rgba(255, 255, 255, 0.55);
-      background: transparent; border-radius: 6px; cursor: pointer;
-      font-size: 0.85rem; color: #fff;
+      padding: 7px 12px; border: 1px solid var(--border);
+      background: #FFFFFF; border-radius: 6px; cursor: pointer;
+      font-size: 0.85rem; color: var(--text);
     }
-    .btn-outline:hover { background: rgba(255, 255, 255, 0.14); }
+    .btn-outline:hover { background: #F8F7F4; }
     #timeFormatSegmented {
-      display: inline-flex; border: 1px solid rgba(255, 255, 255, 0.55);
+      display: inline-flex; border: 1px solid var(--border);
       border-radius: 6px; overflow: hidden;
     }
     #timeFormatSegmented button {
       padding: 7px 10px; border: 0; background: transparent;
-      color: rgba(255, 255, 255, 0.78); cursor: pointer; font-size: 0.85rem;
+      color: var(--muted); cursor: pointer; font-size: 0.85rem;
     }
-    #timeFormatSegmented button + button { border-left: 1px solid rgba(255, 255, 255, 0.4); }
-    #timeFormatSegmented button:hover:not(.active) { background: rgba(255, 255, 255, 0.14); }
+    #timeFormatSegmented button + button { border-left: 1px solid var(--border); }
+    #timeFormatSegmented button:hover:not(.active) { background: #F8F7F4; }
     #timeFormatSegmented button.active {
-      background: #F8F7F4; color: #4E6359; font-weight: 700;
+      background: #7F988D; color: #FFFFFF; font-weight: 700;
     }
 
     /* 主版面網格 */
@@ -177,7 +182,7 @@
 
     /* 衝突警告區塊 */
     .conflict-box {
-      background: #F9DFDD; border: 1px solid #D38882; border-radius: 8px;
+      background: #F9DFDD; border: 1px solid #E9C0BC; border-radius: 8px;
       padding: 14px 16px; margin-bottom: 18px;
     }
     .conflict-box.clean { background: #E6F0EB; border-color: #94B4A4; color: #324A3E; }
@@ -210,7 +215,7 @@
     }
     .course-week-count {
       flex: 0 0 auto; padding: 2px 7px; border-radius: 999px;
-      background: #E4ECE6; color: #364D42; font-size: 0.75rem;
+      background: #E6F0EB; color: #324A3E; font-size: 0.75rem;
       font-weight: 700; white-space: nowrap;
     }
     #courseDatesTooltip {
@@ -250,7 +255,7 @@
     .table-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
     .btn-del {
       padding: 5px 9px; background: #F9DFDD; color: #8F3D37;
-      border: 1px solid #D38882; border-radius: 5px; cursor: pointer; font-size: 0.82rem;
+      border: 1px solid #E9C0BC; border-radius: 5px; cursor: pointer; font-size: 0.82rem;
     }
     .btn-del:hover { background: var(--conflict); border-color: var(--conflict); color: #fff; }
     .btn-confirm {
@@ -317,7 +322,7 @@
     .is-today {
       display: inline-flex; align-items: center; justify-content: center;
       padding: 3px 8px; border-radius: 999px;
-      background: #D38882; color: #FFFFFF; font-weight: 700;
+      background: #8F3D37; color: #FFFFFF; font-weight: 700;
     }
     .period-grid {
       grid-template-rows: 52px repeat(12, 80px);
@@ -374,18 +379,18 @@
       background: #E4EEF3; border-color: #6A8D9D; color: #34475C;
     }
     .period-event.event-semester {
-      background: #E4ECE6; border-color: #6B8478; color: #364D42;
+      background: #E6F0EB; border-color: #7F988D; color: #324A3E;
     }
     .period-event.status-pending {
-      background: #F5E5DF; border-color: #C98A7A; color: #663B26;
+      background: #F9EED7; border-color: #D9B96E; color: #7A5C29;
     }
     .period-event.schedule-booking {
       background: #ECE7F2; border: 1.5px dashed #8E7FA1;
       border-left: 4px dashed #8E7FA1; color: #4B3F59;
     }
     .period-event.schedule-conflict {
-      background: #F9DFDD; border: 1px solid #D38882;
-      border-left: 4px solid #D38882; color: #8F3D37;
+      background: #F9DFDD; border: 1px solid #E9C0BC;
+      border-left: 4px solid #8F3D37; color: #8F3D37;
     }
     #courseHoverTooltip {
       position: fixed; z-index: 9999; display: none; max-width: min(320px, calc(100vw - 24px));
@@ -403,9 +408,9 @@
     }
     .course-hover-status.status-conflict { background: #F9DFDD; color: #8F3D37; }
     .course-hover-status.status-booking { background: #ECE7F2; color: #4B3F59; }
-    .course-hover-status.status-confirmed { background: #E4EEF3; color: #34475C; }
-    .course-hover-status.status-semester { background: #E4ECE6; color: #364D42; }
-    .course-hover-status.status-pending { background: #F5E5DF; color: #663B26; }
+    .course-hover-status.status-confirmed { background: #E6F0EB; color: #324A3E; }
+    .course-hover-status.status-semester { background: #E6F0EB; color: #324A3E; }
+    .course-hover-status.status-pending { background: #F9EED7; color: #7A5C29; }
     .month-grid {
       display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
       border-top: 1px solid var(--border); border-left: 1px solid var(--border);
@@ -432,19 +437,19 @@
     .month-event-name { font-weight: 600; }
     .month-event-meta { margin-top: 2px; font-size: 0.72rem; }
     .month-event.status-confirmed {
-      background: #E4EEF3; border-left: 4px solid #6A8D9D; color: #34475C;
+      background: #E6F0EB; border-left: 4px solid #7F988D; color: #324A3E;
     }
     .month-event.event-semester {
-      background: #E4ECE6; border-left: 4px solid #6B8478; color: #364D42;
+      background: #E6F0EB; border-left: 4px solid #7F988D; color: #324A3E;
     }
     .month-event.status-pending {
-      background: #F5E5DF; border-left: 4px solid #C98A7A; color: #663B26;
+      background: #F9EED7; border-left: 4px solid #D9B96E; color: #7A5C29;
     }
     .month-event.schedule-booking {
       background: #ECE7F2; border: 1.5px dashed #8E7FA1; color: #4B3F59;
     }
     .month-event.schedule-conflict {
-      background: #F9DFDD; border: 1px solid #D38882; color: #8F3D37;
+      background: #F9DFDD; border: 1px solid #E9C0BC; color: #8F3D37;
     }
 
     @media (max-width: 800px) {
@@ -489,6 +494,26 @@
       .calendar-range { font-size: 0.8rem; }
       #toast { right: 12px; bottom: 12px; left: 12px; text-align: center; }
     }
+    .embedded header {
+      min-height: 48px;
+      padding: 6px 18px;
+      justify-content: flex-end;
+    }
+    .embedded header h1,
+    .embedded .user-bar #user-info,
+    .embedded .user-bar #user-role-badge,
+    .embedded .user-bar .btn-outline {
+      display: none;
+    }
+    .embedded .user-bar { width: auto; }
+    .embedded #timeFormatSegmented { display: inline-flex; }
+    @media (max-width: 640px) {
+      .embedded header {
+        align-items: center;
+        flex-direction: row;
+        padding: 6px 12px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -502,9 +527,6 @@
         <button type="button" data-format="12" aria-pressed="false">12 小時制</button>
         <button type="button" data-format="24" aria-pressed="false">24 小時制</button>
       </div>
-      <!-- 測試用快速切換角色按鈕，方便 Demo 展示 -->
-      <button class="btn-outline" onclick="switchDemoRole()">切換測試身分 (教師/管理員)</button>
-      <button class="btn-outline" onclick="logout()">登出</button>
     </div>
   </header>
 
@@ -657,8 +679,8 @@
           </div>
           <div class="legend">
             <span><i class="dot" style="background:#6B8478;"></i>固定課程</span>
-            <span><i class="dot" style="background:#6A8D9D;"></i>單次課程</span>
-            <span><i class="dot" style="background:#C98A7A;"></i>志願待審</span>
+            <span><i class="dot" style="background:#7F988D;"></i>單次課程</span>
+            <span><i class="dot" style="background:#D9B96E;"></i>志願待審</span>
             <span><i class="dot" style="background:#8E7FA1;"></i>空間借用</span>
           </div>
         </div>

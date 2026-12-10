@@ -101,12 +101,18 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
       showMessage(data.detail || "登入失敗", false);
       return;
     }
-    // 將登入資訊暫存於瀏覽器，供後續排課或預約頁面讀取角色權限
+    // Share the authenticated user and API token across the embedded modules.
     localStorage.setItem("currentUser", JSON.stringify(data.user));
-    showMessage(`歡迎回來，${data.user.name}（身分：${data.user.role}）！即將進入排課系統...`, true);
-    setTimeout(() => {
-      window.location.href = "schedule.html";
-    }, 800);
+    const token = data.access_token || data.token;
+    if (token) {
+      localStorage.setItem("authToken", token);
+      localStorage.setItem("token", token);
+    } else {
+      localStorage.removeItem("authToken");
+      localStorage.removeItem("token");
+    }
+    showMessage(`歡迎回來，${data.user.name}（身分：${data.user.role}）！`, true);
+    window.dispatchEvent(new CustomEvent("auth-state-changed", { detail: data.user }));
   } catch (err) {
     showMessage("無法連線至後端伺服器，請確認 FastAPI 是否已啟動", false);
   }

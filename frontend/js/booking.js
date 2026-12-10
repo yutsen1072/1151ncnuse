@@ -3,6 +3,7 @@ const AUTH_API = `${API_ROOT}/auth`;
 const BOOKING_API = `${API_ROOT}/bookings`;
 
 let currentUser = null;
+let pendingRoomCode = "";
 
 function loadStoredUser() {
   try {
@@ -16,7 +17,7 @@ function loadStoredUser() {
 function setMsg(text, isError = false) {
   const el = document.getElementById("msg");
   el.textContent = text;
-  el.style.color = isError ? "#b53d3d" : "#964928";
+  el.style.color = isError ? "#8F3D37" : "#637E72";
 }
 
 function renderAuthUI() {
@@ -41,6 +42,8 @@ function buildHeaders(extra = {}) {
     "Content-Type": "application/json",
     ...extra,
   };
+  const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+  if (token) headers.Authorization = `Bearer ${token}`;
   if (currentUser?.id != null) {
     headers["X-Dev-User-Id"] = String(currentUser.id);
   }
@@ -110,6 +113,14 @@ async function handleLogin(e) {
 
     currentUser = data.user || data;
     localStorage.setItem("currentUser", JSON.stringify(currentUser));
+    const token = data.access_token || data.token;
+    if (token) {
+      localStorage.setItem("authToken", token);
+      localStorage.setItem("token", token);
+    } else {
+      localStorage.removeItem("authToken");
+      localStorage.removeItem("token");
+    }
     document.getElementById("loginPassword").value = "";
     renderAuthUI();
     setMsg(`歡迎回來，${currentUser.name || currentUser.username}！`);
@@ -120,11 +131,30 @@ async function handleLogin(e) {
 }
 
 function handleLogout() {
+  if (window.parent !== window) {
+    window.parent.postMessage({ type: "ncnu:logout" }, location.origin === "null" ? "*" : location.origin);
+    return;
+  }
   currentUser = null;
   localStorage.removeItem("currentUser");
+  localStorage.removeItem("authToken");
+  localStorage.removeItem("token");
   document.getElementById("tb").innerHTML = "";
   renderAuthUI();
   setMsg("已登出。");
+}
+
+function selectRoomByCode(roomCode) {
+  const roomSelect = document.getElementById("room");
+  const option = Array.from(roomSelect.options).find((item) => item.dataset.roomCode === roomCode);
+  if (!option) {
+    pendingRoomCode = roomCode;
+    setMsg(`教室「${roomCode}」目前不在可預約清單中，請確認教室資料已同步。`, true);
+    return;
+  }
+  roomSelect.value = option.value;
+  pendingRoomCode = "";
+  setMsg(`已為您選擇 ${roomCode}。`);
 }
 
 async function initBookingData() {
@@ -139,9 +169,16 @@ async function initBookingData() {
     const eqList = Array.isArray(eqs) ? eqs : eqs.data || [];
     const courseList = Array.isArray(crs) ? crs : crs.data || crs.courses || [];
 
-    document.getElementById("room").innerHTML = roomList
-      .map((c) => `<option value="${c.id}">${c.room_code} ${c.name}</option>`)
-      .join("");
+    const roomSelect = document.getElementById("room");
+    roomSelect.replaceChildren();
+    roomList.forEach((classroom) => {
+      const option = document.createElement("option");
+      option.value = String(classroom.id);
+      option.dataset.roomCode = String(classroom.room_code || "");
+      option.textContent = `${classroom.room_code || ""} ${classroom.name || ""}`.trim();
+      roomSelect.appendChild(option);
+    });
+    if (pendingRoomCode) selectRoomByCode(pendingRoomCode);
 
     document.getElementById("items").innerHTML = eqList
       .map(
@@ -300,5 +337,25 @@ window.addEventListener("DOMContentLoaded", () => {
 
   if (currentUser) {
     initBookingData();
+  }
+});
+
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent || (location.protocol !== "file:" && event.origin !== location.origin)) return;
+  if (event.data?.type === "ncnu:select-booking-room" && typeof event.data.roomCode === "string") {
+    pendingRoomCode = event.data.roomCode.trim();
+    if (document.getElementById("room").options.length) selectRoomByCode(pendingRoomCode);
+  }
+});
+
+window.addEventListener("storage", (event) => {
+  if (event.key !== "currentUser") return;
+  currentUser = loadStoredUser();
+  renderAuthUI();
+  if (currentUser) {
+    initBookingData();
+  } else {
+    document.getElementById("tb").replaceChildren();
+    setMsg("登入後即可查看借用紀錄。", true);
   }
 });

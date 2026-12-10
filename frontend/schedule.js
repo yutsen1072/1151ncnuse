@@ -19,12 +19,17 @@ const LESSON_PERIODS = [
   { code: "K", start: "19:30", end: "20:20" },
   { code: "L", start: "20:30", end: "21:20" },
 ];
-// 讀取登入使用者資訊；若直接開啟頁面未登入，預設提供一組教師測試帳號方便檢視
-let currentUser = JSON.parse(localStorage.getItem("currentUser")) || {
-  id: 1,
-  name: "測試教師",
-  role: "teacher",
-};
+function loadStoredUser() {
+  try {
+    const user = JSON.parse(localStorage.getItem("currentUser"));
+    return user && typeof user === "object" ? user : null;
+  } catch (error) {
+    console.error("無法讀取登入使用者資料", error);
+    return null;
+  }
+}
+
+let currentUser = loadStoredUser();
 
 let is24Hour = localStorage.getItem("scheduleTimeFormat") !== "12";
 let scheduleEvents = [];
@@ -38,6 +43,14 @@ let classroomLoadState = "loading";
 
 // 初始化頁面
 document.addEventListener("DOMContentLoaded", () => {
+  if (!currentUser) {
+    if (window.parent !== window) {
+      window.parent.postMessage({ type: "ncnu:auth-required" }, location.origin === "null" ? "*" : location.origin);
+    } else {
+      window.location.replace("index.html");
+    }
+    return;
+  }
   applyRoleUI();
   prefillBookingApplicant();
   initClassroomAutocomplete();
@@ -228,8 +241,9 @@ async function loadClassrooms() {
 
 // 依據登入身分調整畫面權限與欄位
 function applyRoleUI() {
-  document.getElementById("user-info").textContent = `${currentUser.name} (ID: ${currentUser.id})`;
-  document.getElementById("user-role-badge").textContent = currentUser.role.toUpperCase();
+  const roleLabels = { student: "學生", teacher: "老師", admin: "管理員", user: "使用者" };
+  document.getElementById("user-info").textContent = `${currentUser.name || currentUser.username}`;
+  document.getElementById("user-role-badge").textContent = roleLabels[currentUser.role] || currentUser.role;
   document.getElementById("booking-card").classList.remove("hidden");
 
   const isAdmin = currentUser.role === "admin";
@@ -253,25 +267,15 @@ function applyRoleUI() {
   }
 }
 
-// 測試用：一鍵在教師與管理員之間切換，方便驗收不同權限功能
-function switchDemoRole() {
-  if (currentUser.role === "teacher") {
-    currentUser = { ...currentUser, role: "admin", name: currentUser.name.replace(" (管理員)", "") + " (管理員)" };
-  } else {
-    currentUser = { ...currentUser, role: "teacher", name: currentUser.name.replace(" (管理員)", "") };
-  }
-  localStorage.setItem("currentUser", JSON.stringify(currentUser));
-  applyRoleUI();
-  prefillBookingApplicant();
-  renderWeekGrid();
-  renderMonthGrid();
-  loadAllScheduleData();
-  showToast(`已切換為 ${currentUser.role} 身分檢視`);
-}
-
 function logout() {
+  if (window.parent !== window) {
+    window.parent.postMessage({ type: "ncnu:logout" }, location.origin === "null" ? "*" : location.origin);
+    return;
+  }
   localStorage.removeItem("currentUser");
-  window.location.href = "index.html";
+  localStorage.removeItem("authToken");
+  localStorage.removeItem("token");
+  window.location.replace("index.html");
 }
 
 function localDateString(date) {
@@ -486,7 +490,13 @@ function getCourseStatus(event, isBooking) {
   if (conflictingEventIds.has(String(event.id))) {
     return { label: "衝堂警示", className: "status-conflict" };
   }
-  if (isBooking) return { label: "空間借用", className: "status-booking" };
+  if (isBooking) {
+    const status = props.status ?? event.status;
+    const label = status === "approved" ? "已核准借用"
+      : status === "checked_out" ? "已領用借用"
+        : status === "returned" ? "已歸還借用" : "待審核借用";
+    return { label, className: "status-booking" };
+  }
   if ((props.status ?? event.status) === "confirmed") {
     if (isSemesterCourse(event)) return { label: "固定課程", className: "status-semester" };
     return { label: "已核定", className: "status-confirmed" };
@@ -1564,3 +1574,17 @@ async function deleteBooking(bookingId) {
     showToast("連線後端失敗，空間借用紀錄未刪除", true);
   }
 }
+
+window.addEventListener("storage", (event) => {
+  if (event.key !== "currentUser") return;
+  const updatedUser = loadStoredUser();
+  if (!updatedUser) {
+    currentUser = null;
+    if (window.parent === window) window.location.replace("index.html");
+    return;
+  }
+  currentUser = updatedUser;
+  applyRoleUI();
+  prefillBookingApplicant();
+  loadAllScheduleData();
+});
