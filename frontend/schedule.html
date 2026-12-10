@@ -28,9 +28,9 @@
       --course-bg: #E6F0EB;
       --course-accent: #7F988D;
       --course-text: #324A3E;
-      --booking-bg: #ECE7F2;
-      --booking-accent: #8E7FA1;
-      --booking-text: #4B3F59;
+      --booking-bg: #E4EEF3;
+      --booking-accent: #7897A5;
+      --booking-text: #34475C;
       --text: #3F3C3A;
       --muted: #88827D;
       --border: #EAE7E1;
@@ -396,9 +396,11 @@
       background: #F9EED7; border-color: #D9B96E; color: #7A5C29;
     }
     .period-event.schedule-booking {
-      background: #ECE7F2; border: 1.5px dashed #8E7FA1;
-      border-left: 4px dashed #8E7FA1; color: #4B3F59;
+      background: var(--booking-bg); border: 1.5px dashed var(--booking-accent);
+      border-left: 4px dashed var(--booking-accent); color: var(--booking-text);
+      cursor: default;
     }
+    .period-event.schedule-booking:active { cursor: default; }
     .period-event.schedule-conflict {
       background: #F9DFDD; border: 1px solid #E9C0BC;
       border-left: 4px solid #8F3D37; color: #8F3D37;
@@ -418,7 +420,7 @@
       border-radius: 999px; font-size: 0.75rem; font-weight: 700;
     }
     .course-hover-status.status-conflict { background: #F9DFDD; color: #8F3D37; }
-    .course-hover-status.status-booking { background: #ECE7F2; color: #4B3F59; }
+    .course-hover-status.status-booking { background: var(--booking-bg); color: var(--booking-text); }
     .course-hover-status.status-confirmed { background: #E6F0EB; color: #324A3E; }
     .course-hover-status.status-semester { background: #E6F0EB; color: #324A3E; }
     .course-hover-status.status-pending { background: #F9EED7; color: #7A5C29; }
@@ -457,7 +459,7 @@
       background: #F9EED7; border-left: 4px solid #D9B96E; color: #7A5C29;
     }
     .month-event.schedule-booking {
-      background: #ECE7F2; border: 1.5px dashed #8E7FA1; color: #4B3F59;
+      background: var(--booking-bg); border: 1.5px dashed var(--booking-accent); color: var(--booking-text);
     }
     .month-event.schedule-conflict {
       background: #F9DFDD; border: 1px solid #E9C0BC; color: #8F3D37;

@@ -22,6 +22,30 @@ def validate_course_time(start_time: time, end_time: time) -> None:
         raise HTTPException(status_code=400, detail=LUNCH_BREAK_ERROR)
 
 
+def find_active_booking_conflict(
+    session: Session,
+    classroom_id: int,
+    target_date: date,
+    start_time: time,
+    end_time: time,
+) -> Optional[Booking]:
+    bookings = session.exec(
+        select(Booking).where(
+            Booking.classroom_id == classroom_id,
+            Booking.booking_date == target_date,
+            Booking.status.in_(["approved", "checked_out"]),
+        )
+    ).all()
+    return next(
+        (
+            booking
+            for booking in bookings
+            if start_time < booking.end_time and end_time > booking.start_time
+        ),
+        None,
+    )
+
+
 # ==========================================
 # Pydantic 請求 / 回應格式定義 (Schemas)
 # ==========================================
@@ -105,9 +129,9 @@ def get_courses(
             "textColor": "#34475C" if c.status == "confirmed" else "#663B26",
         })
 
-    # Include pending and active bookings so the calendar shows requests immediately.
+    # Only approved bookings are shown; booking records remain read-only in this module.
     calendar_bookings = session.exec(
-        select(Booking).where(Booking.status.in_(["pending", "approved", "checked_out"]))
+        select(Booking).where(Booking.status == "approved")
     ).all()
 
     for b in calendar_bookings:
@@ -115,7 +139,7 @@ def get_courses(
         result.append({
             "id": f"booking-{b.id}",
             "booking_id": b.id,
-            "title": f"[{room_code}] 活動：{b.purpose}",
+            "title": f"[{room_code}] [空間借用] {b.purpose}",
             "room_code": room_code,
             "purpose": b.purpose,
             "applicant_name": users_map.get(b.user_id, "未提供"),
@@ -127,9 +151,9 @@ def get_courses(
             "created_at": b.created_at.isoformat() if b.created_at is not None else None,
             "start": f"{b.booking_date}T{b.start_time}",
             "end": f"{b.booking_date}T{b.end_time}",
-            "backgroundColor": "#F7ECD7",
-            "borderColor": "#DFB273",
-            "textColor": "#614722",
+            "backgroundColor": "#E4EEF3",
+            "borderColor": "#7897A5",
+            "textColor": "#34475C",
             "classNames": ["schedule-booking"],
             "editable": False,       # 空間借用不可在排課日曆直接拖曳
             "is_booking": True,      # 標記為空間借用，避免混入下方課程管理表格
@@ -145,7 +169,7 @@ def get_courses(
 def get_schedule_conflicts(session: Session = Depends(get_session)):
     courses = session.exec(select(Course)).all()
     bookings = session.exec(
-        select(Booking).where(Booking.status.in_(["pending", "approved", "checked_out"]))
+        select(Booking).where(Booking.status == "approved")
     ).all()
 
     users_map = {u.id: u.name for u in session.exec(select(User)).all()}
@@ -183,9 +207,9 @@ def get_schedule_conflicts(session: Session = Depends(get_session)):
                     "course_ids": [c1.id, c2.id],
                 })
 
-    # B. 跨模組整合：檢查排課是否與待審或已核准的空間借用衝突
+    # B. Cross-module conflicts between confirmed courses and approved bookings.
     for c in courses:
-        if not c.classroom_id:
+        if c.status != "confirmed" or not c.classroom_id:
             continue
         for b in bookings:
             if c.course_date == b.booking_date and c.classroom_id == b.classroom_id:
@@ -209,6 +233,7 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
     validate_course_time(payload.start_time, payload.end_time)
 
     recurring_dates = payload.dates or []
+    requested_dates = recurring_dates or [payload.course_date]
     if len(set(recurring_dates)) != len(recurring_dates):
         raise HTTPException(status_code=400, detail="申請日期重複，請檢查租用週次")
 
@@ -221,27 +246,34 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
         if any(not SEMESTER_START_DATE <= requested_date <= semester_end_date for requested_date in recurring_dates):
             raise HTTPException(status_code=400, detail="申請日期必須位於 115 學年度第 1 學期（第 1～18 週）")
 
-        courses_by_date: dict[date, list[Course]] = {}
+    courses_by_date: dict[date, list[Course]] = {}
+    if recurring_dates:
         existing_courses = session.exec(
-            select(Course).where(Course.course_date.in_(recurring_dates))
+            select(Course).where(Course.course_date.in_(requested_dates))
         ).all()
         for existing_course in existing_courses:
             courses_by_date.setdefault(existing_course.course_date, []).append(existing_course)
 
-        bookings_by_date: dict[date, list[Booking]] = {}
-        if payload.classroom_id is not None:
-            existing_bookings = session.exec(
-                select(Booking).where(
-                    Booking.booking_date.in_(recurring_dates),
-                    Booking.classroom_id == payload.classroom_id,
-                    Booking.status.in_(["pending", "approved", "checked_out"]),
-                )
-            ).all()
-            for booking in existing_bookings:
-                bookings_by_date.setdefault(booking.booking_date, []).append(booking)
+    bookings_by_date: dict[date, list[Booking]] = {}
+    if payload.classroom_id is not None:
+        existing_bookings = session.exec(
+            select(Booking).where(
+                Booking.booking_date.in_(requested_dates),
+                Booking.classroom_id == payload.classroom_id,
+                Booking.status.in_(["approved", "checked_out"]),
+            )
+        ).all()
+        for booking in existing_bookings:
+            bookings_by_date.setdefault(booking.booking_date, []).append(booking)
 
-        for requested_date in recurring_dates:
-            week_number = (requested_date - SEMESTER_START_DATE).days // 7 + 1
+    for requested_date in requested_dates:
+        week_number = (requested_date - SEMESTER_START_DATE).days // 7 + 1
+        date_label = (
+            f"第 {week_number} 週（{requested_date}）"
+            if recurring_dates
+            else str(requested_date)
+        )
+        if recurring_dates:
             for existing_course in courses_by_date.get(requested_date, []):
                 if payload.start_time < existing_course.end_time and payload.end_time > existing_course.start_time:
                     conflict_reasons = []
@@ -253,17 +285,16 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
                         reason = "、".join(conflict_reasons)
                         raise HTTPException(
                             status_code=400,
-                            detail=f"第 {week_number} 週（{requested_date}）與現有課程衝突：{existing_course.course_name}（{reason}）",
+                            detail=f"{date_label}與現有課程衝突：{existing_course.course_name}（{reason}）",
                         )
 
-            for booking in bookings_by_date.get(requested_date, []):
-                if payload.start_time < booking.end_time and payload.end_time > booking.start_time:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"第 {week_number} 週（{requested_date}）與現有空間借用衝突：{booking.purpose or '未命名活動'}",
-                    )
+        for booking in bookings_by_date.get(requested_date, []):
+            if payload.start_time < booking.end_time and payload.end_time > booking.start_time:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{date_label}與現有已核准空間借用衝突：{booking.purpose or '未命名活動'}",
+                )
 
-    requested_dates = recurring_dates or [payload.course_date]
     course_data = payload.model_dump(exclude={"dates"})
     new_courses = [
         Course(
@@ -383,7 +414,12 @@ def update_course(
         update_data.get("end_time", course.end_time),
     )
 
-    if update_data.get("status") == "confirmed":
+    target_status = update_data.get("status", course.status)
+    schedule_changed = any(
+        field in update_data
+        for field in ("course_date", "start_time", "end_time", "classroom_id")
+    )
+    if target_status == "confirmed" and (course.status != "confirmed" or schedule_changed):
         target_date = update_data.get("course_date", course.course_date)
         target_room_id = update_data.get("classroom_id", course.classroom_id)
         target_start = update_data.get("start_time", course.start_time)
@@ -404,19 +440,14 @@ def update_course(
                         detail=f"教室已被已核定課程「{existing.course_name}」佔用，無法核定",
                     )
 
-            approved_bookings = session.exec(
-                select(Booking).where(
-                    Booking.booking_date == target_date,
-                    Booking.classroom_id == target_room_id,
-                    Booking.status.in_(["approved", "checked_out"]),
+            booking = find_active_booking_conflict(
+                session, target_room_id, target_date, target_start, target_end
+            )
+            if booking:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"教室已被已核准空間借用「{booking.purpose or '未命名活動'}」佔用，無法排課",
                 )
-            ).all()
-            for booking in approved_bookings:
-                if target_start < booking.end_time and target_end > booking.start_time:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"教室已被已核定空間借用「{booking.purpose or '未命名活動'}」佔用，無法核定",
-                    )
 
     for key, value in update_data.items():
         setattr(course, key, value)
@@ -441,6 +472,20 @@ def move_course_schedule(
         raise HTTPException(status_code=404, detail="找不到該課程")
 
     validate_course_time(payload.start_time, payload.end_time)
+
+    if course.classroom_id is not None:
+        booking = find_active_booking_conflict(
+            session,
+            course.classroom_id,
+            payload.course_date,
+            payload.start_time,
+            payload.end_time,
+        )
+        if booking:
+            raise HTTPException(
+                status_code=400,
+                detail=f"無法移動課程：該教室於此時段已有已核准空間借用「{booking.purpose or '未命名活動'}」",
+            )
 
     course.course_date = payload.course_date
     course.start_time = payload.start_time

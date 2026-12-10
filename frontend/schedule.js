@@ -407,9 +407,12 @@ function formatPeriodTime(value) {
 function getEventText(event) {
   const props = event.extendedProps || {};
   const isBooking = isBookingEvent(event);
+  const purpose = props.purpose || event.purpose || "未命名活動";
   return {
     isBooking,
-    name: isBooking ? props.purpose || event.purpose || "未命名活動" : props.course_name || event.course_name || event.title || "未命名課程",
+    name: isBooking
+      ? `[空間借用] ${purpose}`
+      : props.course_name || event.course_name || event.title || "未命名課程",
     room: props.room_code || event.room_code || "未定教室",
     teacher: props.teacher_name || event.teacher_name || "",
   };
@@ -420,7 +423,7 @@ function getBookingCardDetails(event) {
   const purpose = props.purpose || event.purpose || "未命名活動";
   const match = purpose.match(/^(.*)（借用人：(.+?)\s*\/\s*(.+)）$/);
   return {
-    name: match ? match[1] : purpose,
+    name: `[空間借用] ${match ? match[1] : purpose}`,
     applicantName: match ? match[2] : props.applicant_name || event.applicant_name || "",
     username: match ? match[3] : props.username || event.username || "",
   };
@@ -645,7 +648,7 @@ function createPeriodGridCell(date, period, dayIndex) {
     cell.classList.remove("drag-over");
     const courseId = event.dataTransfer.getData("text/plain");
     const course = scheduleEvents.find((item) => String(item.id) === courseId);
-    if (course) await moveCourseToPeriod(course, date, periodIndex);
+    if (course && !isBookingEvent(course)) await moveCourseToPeriod(course, date, periodIndex);
   });
   return cell;
 }
@@ -972,7 +975,7 @@ async function loadAllScheduleData() {
     const data = await res.json();
     scheduleEvents = data.filter((event) => {
       if (!isBookingEvent(event)) return true;
-      return ["approved", "checked_out"].includes(event.status);
+      return event.status === "approved";
     });
     conflictingEventIds = new Set();
 

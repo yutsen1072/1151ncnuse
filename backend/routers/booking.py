@@ -126,7 +126,7 @@ def check_classroom_conflicts(
         FROM bookings
         WHERE classroom_id = :cid
           AND booking_date = :bdate
-          AND status IN ('pending', 'approved', 'checked_out')
+          AND status IN ('approved', 'checked_out')
     """
     params: dict = {"cid": classroom_id, "bdate": target_date}
     if exclude_booking_id is not None:
@@ -141,27 +141,24 @@ def check_classroom_conflicts(
                 f"與借用單 #{b['id']}（{str(b['start_time'])[:5]} - {str(b['end_time'])[:5]}，狀態：{b['status']}）時段重疊"
             )
 
-    try:
-        existing_courses = db.execute(
-            text(
-                """
-                SELECT id, course_code, course_name, start_time, end_time
-                FROM courses
-                WHERE classroom_id = :cid
-                  AND course_date = :cdate
-                  AND COALESCE(status, 'confirmed') != 'cancelled'
-                """
-            ),
-            {"cid": classroom_id, "cdate": target_date},
-        ).mappings().all()
+    existing_courses = db.execute(
+        text(
+            """
+            SELECT id, course_code, course_name, start_time, end_time
+            FROM courses
+            WHERE classroom_id = :cid
+              AND course_date = :cdate
+              AND COALESCE(status, 'confirmed') = 'confirmed'
+            """
+        ),
+        {"cid": classroom_id, "cdate": target_date},
+    ).mappings().all()
 
-        for c in existing_courses:
-            if has_time_overlap(start_t, end_t, c["start_time"], c["end_time"]):
-                conflicts.append(
-                    f"與課程「{c['course_code']} {c['course_name']}」（{str(c['start_time'])[:5]} - {str(c['end_time'])[:5]}）排課時段衝突"
-                )
-    except Exception:
-        db.rollback()
+    for course in existing_courses:
+        if has_time_overlap(start_t, end_t, course["start_time"], course["end_time"]):
+            conflicts.append(
+                f"與已核定課程「{course['course_code']} {course['course_name']}」（{str(course['start_time'])[:5]} - {str(course['end_time'])[:5]}）排課時段衝突"
+            )
 
     return conflicts
 
@@ -452,7 +449,10 @@ def create_booking(
     if conflicts:
         raise HTTPException(
             status_code=409,
-            detail={"message": "所選時段已有借用或排課衝突", "conflicts": conflicts},
+            detail={
+                "message": "該教室於此時段已有課程或已核准的借用紀錄，請更換時段或教室",
+                "conflicts": conflicts,
+            },
         )
 
     created = db.execute(
@@ -584,7 +584,10 @@ def review_booking(
         if conflicts:
             raise HTTPException(
                 status_code=409,
-                detail={"message": "無法核准，該時段已有其他借用或排課", "conflicts": conflicts},
+                detail={
+                    "message": "無法核准：該教室於此時段已有課程或已核准的借用紀錄，請更換時段或教室",
+                    "conflicts": conflicts,
+                },
             )
 
         req_rows = db.execute(
