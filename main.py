@@ -4,7 +4,7 @@ from sqlmodel import Session, select
 
 from backend.database import get_session
 from backend.models import Classroom, User
-from backend.routers import auth, bookings, schedule
+from backend.routers import auth, booking, bookings, schedule
 
 app = FastAPI(title="管院空間與排課整合系統 API")
 
@@ -16,8 +16,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 掛載帳號驗證、空間租借與志願排課模組
+# 掛載帳號驗證、空間預約借用與志願排課模組
 app.include_router(auth.router)
+app.include_router(booking.router, prefix="/api")
 app.include_router(bookings.router)
 app.include_router(schedule.router)
 

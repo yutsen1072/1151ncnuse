@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from database import get_db
+from backend.database import get_db
 
 router = APIRouter(prefix="/bookings", tags=["空間與物品借用"])
 
