@@ -40,6 +40,13 @@
         </div>
 
         <form id="bookingForm">
+          <div class="borrower-info" id="borrower-info" hidden aria-label="本次申請人">
+            <span class="borrower-info-title">本次申請人</span>
+            <span>姓名</span><strong id="borrower-name"></strong>
+            <span>帳號 / 編號</span><strong id="borrower-account"></strong>
+            <span>身分</span><strong id="borrower-role"></strong>
+          </div>
+
           <div class="grid">
             <div class="field">
               <label for="room">借用空間 / 教室</label>
@@ -58,6 +65,16 @@
               <input id="etime" type="time" value="11:00" required />
             </div>
           </div>
+
+          <section class="weekly-status-card" aria-labelledby="weekly-status-title">
+            <div class="weekly-status-heading">
+              <h3 id="weekly-status-title">本週空間使用狀況</h3>
+              <span id="weekly-status-range"></span>
+            </div>
+            <div id="weekly-status" class="weekly-status-content" role="status" aria-live="polite">
+              登入並選擇教室後載入。
+            </div>
+          </section>
 
           <div class="field">
             <label>借用物品（選填）</label>

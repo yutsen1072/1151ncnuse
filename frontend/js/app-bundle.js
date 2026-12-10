@@ -10,6 +10,47 @@
 (function () {
   'use strict';
 
+  document.addEventListener('click', (event) => {
+    const clicked = event.target instanceof Element ? event.target : event.target?.parentElement;
+    const button = clicked?.closest(
+      '[data-action="book-classroom"], .btn-book-room, #btn-book-room, button'
+    );
+    if (!button) return;
+
+    const hasBookingHook = button.matches(
+      '[data-action="book-classroom"], .btn-book-room, #btn-book-room'
+    );
+    if (!hasBookingHook && !button.textContent.includes('預約此教室')) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    const detailPane = button.closest('#classroom-detail-pane') ||
+      document.getElementById('classroom-detail-pane');
+    const headingParts = Array.from(detailPane?.querySelectorAll('h2 span') || [])
+      .map((part) => part.textContent.trim());
+    const selection = {
+      roomCode: button.dataset.roomCode || headingParts[0] || '',
+      roomName: button.dataset.roomName || headingParts[1] || '',
+      roomId: button.dataset.roomId || '',
+      timestamp: Date.now(),
+    };
+    if (!selection.roomCode && !selection.roomName) return;
+
+    try {
+      localStorage.setItem('pending_booking_room', JSON.stringify(selection));
+    } catch (error) {
+      console.warn('無法暫存預約教室，改用視窗訊息傳遞', error);
+    }
+
+    if (window.parent !== window) {
+      window.parent.postMessage(
+        { type: 'BOOK_THIS_ROOM', targetPage: 'booking', ...selection },
+        '*'
+      );
+    }
+  });
+
   // 1. 依據國立暨南國際大學國際企業學系官網之管理學院完整空間資料 (不含教育學院)
   const OFFICIAL_CLASSROOMS = [
     // ================= B1 =================
@@ -1236,19 +1277,13 @@
           </div>
           <div class="pt-4">
             <button type="button" data-action="book-classroom" data-room-code="${c.room_code}"
+              data-room-name="${c.name}" data-room-id="${c.id}"
               class="w-full px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg transition">
               預約此教室
             </button>
           </div>
         </div>
       `;
-      pane.querySelector('[data-action="book-classroom"]').addEventListener('click', () => {
-        if (window.parent === window) return;
-        window.parent.postMessage(
-          { type: 'ncnu:book-room', roomCode: c.room_code },
-          location.origin === 'null' ? '*' : location.origin
-        );
-      });
     }
 
     openEditModal(classroom = null) {

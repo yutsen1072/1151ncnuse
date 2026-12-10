@@ -1,9 +1,12 @@
 ﻿const API_ROOT = "http://127.0.0.1:8000/api";
 const AUTH_API = `${API_ROOT}/auth`;
 const BOOKING_API = `${API_ROOT}/bookings`;
+const PENDING_BOOKING_KEY = "pending_booking_room";
 
 let currentUser = null;
-let pendingRoomCode = "";
+let currentToken = null;
+let pendingRoomSelection = null;
+let weeklyRequestSequence = 0;
 
 function loadStoredUser() {
   try {
@@ -11,6 +14,42 @@ function loadStoredUser() {
     return raw ? JSON.parse(raw) : null;
   } catch (_) {
     return null;
+  }
+}
+
+function loadStoredToken() {
+  try {
+    return localStorage.getItem("authToken") || localStorage.getItem("token");
+  } catch (error) {
+    console.warn("無法讀取登入憑證", error);
+    return null;
+  }
+}
+
+function loadPendingBookingRoom() {
+  try {
+    const raw = localStorage.getItem(PENDING_BOOKING_KEY);
+    const selection = raw ? JSON.parse(raw) : null;
+    return selection && typeof selection === "object" ? selection : null;
+  } catch (error) {
+    console.warn("無法讀取待預約教室暫存", error);
+    return null;
+  }
+}
+
+function savePendingBookingRoom(selection) {
+  try {
+    localStorage.setItem(PENDING_BOOKING_KEY, JSON.stringify(selection));
+  } catch (error) {
+    console.warn("無法暫存待預約教室，改用視窗訊息傳遞", error);
+  }
+}
+
+function clearPendingBookingRoom() {
+  try {
+    localStorage.removeItem(PENDING_BOOKING_KEY);
+  } catch (error) {
+    console.warn("無法清除待預約教室暫存", error);
   }
 }
 
@@ -29,12 +68,31 @@ function renderAuthUI() {
     infoEl.textContent = "尚未登入";
     logoutBtn.classList.add("hidden");
     if (submitBtn) submitBtn.disabled = true;
+    renderBorrowerInfo(null);
     return;
   }
 
   infoEl.textContent = `${currentUser.name || currentUser.username}（${currentUser.role || "user"}）`;
   logoutBtn.classList.remove("hidden");
   if (submitBtn) submitBtn.disabled = false;
+  renderBorrowerInfo(currentUser);
+}
+
+function renderBorrowerInfo(user) {
+  const info = document.getElementById("borrower-info");
+  if (!info) return;
+  info.hidden = !user;
+  if (!user) return;
+
+  const roleLabels = {
+    student: "學生",
+    teacher: "老師",
+    admin: "管理員",
+    user: "使用者",
+  };
+  document.getElementById("borrower-name").textContent = user.name || user.username || "";
+  document.getElementById("borrower-account").textContent = user.username || String(user.id || "");
+  document.getElementById("borrower-role").textContent = roleLabels[user.role] || user.role || "";
 }
 
 function buildHeaders(extra = {}) {
@@ -42,7 +100,7 @@ function buildHeaders(extra = {}) {
     "Content-Type": "application/json",
     ...extra,
   };
-  const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+  const token = currentToken || loadStoredToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (currentUser?.id != null) {
     headers["X-Dev-User-Id"] = String(currentUser.id);
@@ -144,17 +202,154 @@ function handleLogout() {
   setMsg("已登出。");
 }
 
-function selectRoomByCode(roomCode) {
+function normalizeRoomIdentifier(value) {
+  return String(value || "").trim().replace(/\s+/g, "").toLocaleLowerCase();
+}
+
+function selectRoomByCode(selection) {
+  const roomSelection = typeof selection === "string" ? { roomCode: selection } : selection;
+  const roomCode = String(roomSelection.roomCode || "").trim();
+  const roomId = String(roomSelection.roomId || "").trim();
+  const roomName = String(roomSelection.roomName || "").trim();
   const roomSelect = document.getElementById("room");
-  const option = Array.from(roomSelect.options).find((item) => item.dataset.roomCode === roomCode);
+  const options = Array.from(roomSelect.options);
+  const normalizedCode = normalizeRoomIdentifier(roomCode);
+  const normalizedName = normalizeRoomIdentifier(roomName);
+  const option = normalizedCode
+    ? options.find((item) => normalizeRoomIdentifier(item.dataset.roomCode) === normalizedCode) ||
+      options.find((item) => normalizeRoomIdentifier(item.value) === normalizedCode) ||
+      options.find((item) => normalizeRoomIdentifier(item.textContent).includes(normalizedCode))
+    : options.find((item) => roomId && item.value === roomId) ||
+      options.find((item) => normalizedName && normalizeRoomIdentifier(item.textContent).includes(normalizedName));
   if (!option) {
-    pendingRoomCode = roomCode;
-    setMsg(`教室「${roomCode}」目前不在可預約清單中，請確認教室資料已同步。`, true);
+    const label = roomCode || roomName || roomId;
+    roomSelect.value = "";
+    roomSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    setMsg(`教室「${label}」不在可預約清單中，未選擇其他教室；請確認教室資料已同步。`, true);
+    return false;
+  }
+
+  roomSelect.value = option.value;
+  pendingRoomSelection = null;
+  clearPendingBookingRoom();
+  renderBorrowerInfo(roomSelection.userInfo || currentUser);
+  roomSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  setMsg(`已為您選擇 ${roomCode || roomName || option.textContent}。`);
+  if (roomSelection.requestId && window.parent !== window) {
+    window.parent.postMessage(
+      { type: "ncnu:booking-room-selected", requestId: roomSelection.requestId },
+      location.origin === "null" ? "*" : location.origin,
+    );
+  }
+  return true;
+}
+
+function applyPendingBookingAndUser() {
+  const storedUser = loadStoredUser();
+  if (storedUser) currentUser = storedUser;
+
+  const storedSelection = loadPendingBookingRoom();
+  if (storedSelection && !pendingRoomSelection) {
+    pendingRoomSelection = storedSelection;
+  }
+
+  renderBorrowerInfo(pendingRoomSelection?.userInfo || currentUser);
+  if (!pendingRoomSelection) return false;
+
+  const roomSelect = document.getElementById("room");
+  if (!roomSelect || !roomSelect.options.length) return false;
+  return selectRoomByCode(pendingRoomSelection);
+}
+
+function renderWeeklySchedule(schedule) {
+  const status = document.getElementById("weekly-status");
+  const range = document.getElementById("weekly-status-range");
+  range.textContent = `${schedule.week_start} – ${schedule.week_end}`;
+  status.replaceChildren();
+
+  const bookingLabels = {
+    pending: "借用待審",
+    approved: "借用已核准",
+    checked_out: "借用中",
+    returned: "已歸還",
+  };
+  const courseLabels = { confirmed: "已排定課程", pending: "課程志願" };
+  let eventCount = 0;
+
+  (schedule.days || []).forEach((day) => {
+    const entries = [
+      ...(day.bookings || []).map((booking) => ({
+        type: "booking",
+        start: booking.start_time,
+        end: booking.end_time,
+        label: `${bookingLabels[booking.status] || "借用"}${booking.purpose ? `：${booking.purpose}` : ""}`,
+      })),
+      ...(day.courses || []).map((course) => ({
+        type: "course",
+        start: course.start_time,
+        end: course.end_time,
+        label: `${courseLabels[course.status] || "課程"}：${course.course_name || course.course_code || ""}`,
+      })),
+    ];
+    if (!entries.length) return;
+    eventCount += entries.length;
+
+    const dayRow = document.createElement("div");
+    dayRow.className = "weekly-status-day";
+    const dayLabel = document.createElement("strong");
+    const date = new Date(`${day.date}T00:00:00`);
+    dayLabel.textContent = Number.isNaN(date.valueOf())
+      ? day.date
+      : date.toLocaleDateString("zh-TW", { month: "numeric", day: "numeric", weekday: "short" });
+    const list = document.createElement("ul");
+
+    entries.forEach((entry) => {
+      const item = document.createElement("li");
+      item.className = `weekly-status-${entry.type}`;
+      item.textContent = `${entry.start}-${entry.end} ${entry.label}`;
+      list.appendChild(item);
+    });
+
+    dayRow.append(dayLabel, list);
+    status.appendChild(dayRow);
+  });
+
+  if (!eventCount) {
+    const empty = document.createElement("span");
+    empty.className = "weekly-status-empty";
+    empty.textContent = "本週尚無借用或排課紀錄。";
+    status.appendChild(empty);
+  }
+}
+
+async function loadWeeklySchedule() {
+  const requestSequence = ++weeklyRequestSequence;
+  const roomSelect = document.getElementById("room");
+  const dateInput = document.getElementById("bdate");
+  const status = document.getElementById("weekly-status");
+  const range = document.getElementById("weekly-status-range");
+
+  if (!currentUser || !roomSelect.value) {
+    range.textContent = "";
+    status.textContent = "登入並選擇教室後載入。";
     return;
   }
-  roomSelect.value = option.value;
-  pendingRoomCode = "";
-  setMsg(`已為您選擇 ${roomCode}。`);
+
+  const weekStart = dateInput.value || new Date().toISOString().slice(0, 10);
+  status.textContent = "正在載入本週空間狀況…";
+  try {
+    const params = new URLSearchParams({
+      classroom_id: roomSelect.value,
+      week_start: weekStart,
+    });
+    const schedule = await apiFetch(`${BOOKING_API}/weekly?${params}`);
+    if (requestSequence !== weeklyRequestSequence) return;
+    renderWeeklySchedule(schedule);
+  } catch (error) {
+    if (requestSequence !== weeklyRequestSequence) return;
+    range.textContent = "";
+    status.textContent = `無法載入本週空間狀況：${error.message}`;
+  }
 }
 
 async function initBookingData() {
@@ -178,7 +373,10 @@ async function initBookingData() {
       option.textContent = `${classroom.room_code || ""} ${classroom.name || ""}`.trim();
       roomSelect.appendChild(option);
     });
-    if (pendingRoomCode) selectRoomByCode(pendingRoomCode);
+    if (!document.getElementById("bdate").value) {
+      document.getElementById("bdate").value = new Date().toISOString().slice(0, 10);
+    }
+    applyPendingBookingAndUser();
 
     document.getElementById("items").innerHTML = eqList
       .map(
@@ -214,10 +412,7 @@ async function initBookingData() {
       syncCustomPurposeField();
     }
 
-    if (!document.getElementById("bdate").value) {
-      document.getElementById("bdate").value = new Date().toISOString().slice(0, 10);
-    }
-
+    loadWeeklySchedule();
     await loadBookings();
   } catch (err) {
     setMsg(`載入失敗：${err.message}`, true);
@@ -269,6 +464,7 @@ async function handleBookingSubmit(e) {
     setMsg("已送出預約！");
     alert(`預約成功！單號：#${created.id}`);
     await loadBookings();
+    await loadWeeklySchedule();
   } catch (err) {
     setMsg(`預約失敗：${err.message}`, true);
   }
@@ -320,6 +516,7 @@ async function handleAction(id, kind, action) {
     });
     setMsg("操作成功！");
     await loadBookings();
+    await loadWeeklySchedule();
   } catch (err) {
     setMsg(`操作失敗：${err.message}`, true);
   }
@@ -328,12 +525,15 @@ async function handleAction(id, kind, action) {
 window.addEventListener("DOMContentLoaded", () => {
   currentUser = loadStoredUser();
   renderAuthUI();
+  applyPendingBookingAndUser();
   syncCustomPurposeField();
 
   document.getElementById("loginForm").addEventListener("submit", handleLogin);
   document.getElementById("logoutBtn").addEventListener("click", handleLogout);
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
   document.getElementById("purposeSelect")?.addEventListener("change", syncCustomPurposeField);
+  document.getElementById("room").addEventListener("change", loadWeeklySchedule);
+  document.getElementById("bdate").addEventListener("change", loadWeeklySchedule);
 
   if (currentUser) {
     initBookingData();
@@ -342,20 +542,58 @@ window.addEventListener("DOMContentLoaded", () => {
 
 window.addEventListener("message", (event) => {
   if (event.source !== window.parent || (location.protocol !== "file:" && event.origin !== location.origin)) return;
-  if (event.data?.type === "ncnu:select-booking-room" && typeof event.data.roomCode === "string") {
-    pendingRoomCode = event.data.roomCode.trim();
-    if (document.getElementById("room").options.length) selectRoomByCode(pendingRoomCode);
+  if (event.data?.type === "FILL_BOOKING_FORM" || event.data?.type === "ncnu:select-booking-room") {
+    const roomCode = typeof event.data.roomCode === "string" ? event.data.roomCode.trim() : "";
+    const roomId = event.data.roomId == null ? "" : String(event.data.roomId).trim();
+    const roomName = typeof event.data.roomName === "string" ? event.data.roomName.trim() : "";
+    if (!roomCode && !roomId && !roomName) return;
+    const receivedUser = event.data.userInfo && typeof event.data.userInfo === "object"
+      ? event.data.userInfo
+      : currentUser;
+    if (typeof event.data.authToken === "string") currentToken = event.data.authToken;
+    const userChanged = receivedUser &&
+      (currentUser?.id !== receivedUser.id || currentUser?.username !== receivedUser.username);
+    if (receivedUser) {
+      currentUser = receivedUser;
+      renderAuthUI();
+      if (userChanged) initBookingData();
+    }
+    pendingRoomSelection = {
+      roomCode,
+      roomId,
+      roomName,
+      userInfo: receivedUser,
+      requestId: event.data.requestId,
+      timestamp: Number(event.data.timestamp) || Date.now(),
+    };
+    savePendingBookingRoom(pendingRoomSelection);
+    applyPendingBookingAndUser();
   }
 });
 
 window.addEventListener("storage", (event) => {
-  if (event.key !== "currentUser") return;
-  currentUser = loadStoredUser();
-  renderAuthUI();
-  if (currentUser) {
-    initBookingData();
-  } else {
-    document.getElementById("tb").replaceChildren();
-    setMsg("登入後即可查看借用紀錄。", true);
+  if (event.key === PENDING_BOOKING_KEY) {
+    pendingRoomSelection = event.newValue ? loadPendingBookingRoom() : null;
+    applyPendingBookingAndUser();
+    return;
   }
+
+  if (event.key === "currentUser") {
+    currentUser = loadStoredUser();
+    renderAuthUI();
+    if (currentUser) {
+      initBookingData();
+    } else {
+      document.getElementById("tb").replaceChildren();
+      setMsg("登入後即可查看借用紀錄。", true);
+      document.getElementById("weekly-status").textContent = "登入並選擇教室後載入。";
+      document.getElementById("weekly-status-range").textContent = "";
+    }
+  }
+  applyPendingBookingAndUser();
 });
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) applyPendingBookingAndUser();
+});
+window.addEventListener("focus", applyPendingBookingAndUser);

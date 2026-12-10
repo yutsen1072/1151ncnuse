@@ -159,6 +159,103 @@ h2 {
   margin-bottom: 0;
 }
 
+.borrower-info {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  color: #324A3E;
+  background: #E6F0EB;
+  border: 1px solid #D5E4DB;
+  border-radius: 9px;
+  font-size: 0.84rem;
+}
+
+.borrower-info[hidden] {
+  display: none;
+}
+
+.borrower-info-title {
+  grid-column: 1 / -1;
+  font-weight: 700;
+}
+
+.borrower-info strong {
+  overflow-wrap: anywhere;
+}
+
+.weekly-status-card {
+  margin: 4px 0 18px;
+  padding: 16px 18px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.weekly-status-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+
+.weekly-status-heading h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.96rem;
+}
+
+#weekly-status-range,
+.weekly-status-empty {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.weekly-status-content {
+  display: grid;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.86rem;
+}
+
+.weekly-status-day {
+  display: grid;
+  grid-template-columns: minmax(88px, auto) 1fr;
+  gap: 8px 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.weekly-status-day:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.weekly-status-day strong {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.weekly-status-day ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.weekly-status-booking {
+  color: #7A5C29;
+}
+
+.weekly-status-course {
+  color: #324A3E;
+}
+
 label {
   font-size: 0.88rem;
   font-weight: 600;
@@ -462,6 +559,10 @@ html.embedded .topbar {
   .page-shell {
     margin: 16px auto 32px;
     padding: 0 12px;
+  }
+
+  .borrower-info {
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
   .card,

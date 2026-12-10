@@ -19,19 +19,74 @@
   };
 
   let currentPage = "space";
-  let pendingRoomCode = "";
+  let pendingRoomSelection = null;
+  let sessionUser = null;
+  let sessionToken = null;
 
   function readUser() {
     try {
       const user = JSON.parse(localStorage.getItem("currentUser"));
-      return user && typeof user === "object" ? user : null;
+      return user && typeof user === "object" ? user : sessionUser;
     } catch (error) {
-      console.error("無法讀取登入使用者資料", error);
+      console.warn("無法讀取登入使用者資料，使用目前頁面狀態", error);
+      return sessionUser;
+    }
+  }
+
+  function readToken() {
+    try {
+      return localStorage.getItem("authToken") || localStorage.getItem("token");
+    } catch (error) {
+      console.warn("無法讀取登入憑證，使用目前頁面的登入狀態", error);
+      return sessionToken;
+    }
+  }
+
+  function readPendingBookingRoom() {
+    try {
+      const value = JSON.parse(localStorage.getItem("pending_booking_room"));
+      if (!value || typeof value !== "object") return null;
+      if (!value.roomCode && !value.roomName && value.roomId == null) return null;
+      return {
+        ...value,
+        roomId: value.roomId == null ? "" : String(value.roomId),
+        requestId: value.requestId || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+    } catch (error) {
+      console.warn("無法讀取待預約教室暫存", error);
       return null;
     }
   }
 
+  function persistPendingBookingRoom(selection) {
+    try {
+      const { authToken, ...pendingRoom } = selection;
+      localStorage.setItem("pending_booking_room", JSON.stringify(pendingRoom));
+    } catch (error) {
+      console.warn("無法暫存待預約教室，改用頁面訊息傳遞", error);
+    }
+  }
+
+  function clearPendingBookingRoom() {
+    try {
+      localStorage.removeItem("pending_booking_room");
+    } catch (error) {
+      console.warn("無法清除待預約教室暫存", error);
+    }
+  }
+
+  function getUserInfo(user) {
+    if (!user || typeof user !== "object") return null;
+    return {
+      id: user.id ?? null,
+      username: typeof user.username === "string" ? user.username : "",
+      name: typeof user.name === "string" ? user.name : "",
+      role: typeof user.role === "string" ? user.role : "",
+    };
+  }
+
   function setAuthUI(user) {
+    sessionUser = user && typeof user === "object" ? user : null;
     const loggedIn = Boolean(user);
     openAuthButton.hidden = loggedIn;
     userLabel.hidden = !loggedIn;
@@ -66,18 +121,55 @@
     if (frame.dataset.page !== currentPage) {
       frame.dataset.page = currentPage;
       frame.src = module.src;
-    } else if (currentPage === "booking" && pendingRoomCode) {
+    } else if (currentPage === "booking" && pendingRoomSelection) {
       sendRoomSelection();
     }
   }
 
   function sendRoomSelection() {
-    if (!pendingRoomCode || currentPage !== "booking" || !frame.contentWindow) return;
+    if (!pendingRoomSelection || currentPage !== "booking" || !frame.contentWindow) return;
     frame.contentWindow.postMessage(
-      { type: "ncnu:select-booking-room", roomCode: pendingRoomCode },
-      location.origin === "null" ? "*" : location.origin,
+      {
+        type: "FILL_BOOKING_FORM",
+        ...pendingRoomSelection,
+        userInfo: pendingRoomSelection.userInfo || getUserInfo(readUser()),
+        authToken: sessionToken || readToken(),
+      },
+      location.protocol === "file:" ? "*" : location.origin,
     );
-    pendingRoomCode = "";
+  }
+
+  function handleBookingRequest(data) {
+    const roomCode = typeof data.roomCode === "string" ? data.roomCode.trim() : "";
+    const roomName = typeof data.roomName === "string" ? data.roomName.trim() : "";
+    const roomId = data.roomId == null ? "" : String(data.roomId);
+    if (!roomCode && !roomId && !roomName) return;
+
+    const sameRoom =
+      pendingRoomSelection &&
+      currentPage === "booking" &&
+      pendingRoomSelection.roomCode === roomCode &&
+      pendingRoomSelection.roomName === roomName;
+    if (!sameRoom) {
+      pendingRoomSelection = {
+        roomCode,
+        roomId,
+        roomName,
+        userInfo: getUserInfo(readUser()) || getUserInfo(data.userInfo),
+        timestamp: Number(data.timestamp) || Date.now(),
+        requestId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+      persistPendingBookingRoom(pendingRoomSelection);
+    } else if (data.userInfo) {
+      pendingRoomSelection.userInfo = getUserInfo(readUser()) || getUserInfo(data.userInfo);
+      return;
+    } else {
+      return;
+    }
+
+    currentPage = "booking";
+    if (!readUser()) openAuth();
+    updateView();
   }
 
   function openAuth() {
@@ -102,10 +194,15 @@
   document.getElementById("access-login").addEventListener("click", openAuth);
   document.getElementById("close-auth").addEventListener("click", closeAuth);
   document.getElementById("logout").addEventListener("click", () => {
-    localStorage.removeItem("currentUser");
-    localStorage.removeItem("authToken");
-    localStorage.removeItem("token");
-    pendingRoomCode = "";
+    try {
+      localStorage.removeItem("currentUser");
+      localStorage.removeItem("authToken");
+      localStorage.removeItem("token");
+    } catch (error) {
+      console.warn("無法清除本機登入資料", error);
+    }
+    pendingRoomSelection = null;
+    sessionToken = null;
     currentPage = "space";
     setAuthUI(null);
     updateView();
@@ -120,11 +217,29 @@
 
   frame.addEventListener("load", sendRoomSelection);
   window.addEventListener("auth-state-changed", (event) => {
-    setAuthUI(event.detail || readUser());
+    const authState = event.detail;
+    const user =
+      authState?.user ||
+      (authState && (authState.id != null || authState.username) ? authState : readUser());
+    if (typeof authState?.token === "string") sessionToken = authState.token;
+    setAuthUI(user);
+    if (pendingRoomSelection) pendingRoomSelection.userInfo = getUserInfo(user);
     closeAuth();
     if (modules[currentPage].requiresLogin) updateView();
   });
   window.addEventListener("storage", (event) => {
+    if (event.key === "pending_booking_room") {
+      if (!event.newValue) {
+        pendingRoomSelection = null;
+        return;
+      }
+      try {
+        handleBookingRequest(JSON.parse(event.newValue));
+      } catch (error) {
+        console.warn("忽略格式錯誤的待預約教室暫存", error);
+      }
+      return;
+    }
     if (event.key !== "currentUser") return;
     const user = readUser();
     setAuthUI(user);
@@ -134,11 +249,15 @@
   window.addEventListener("message", (event) => {
     if (event.source !== frame.contentWindow) return;
     if (location.protocol !== "file:" && event.origin !== location.origin) return;
-    if (event.data?.type === "ncnu:book-room" && typeof event.data.roomCode === "string") {
-      pendingRoomCode = event.data.roomCode.trim();
-      currentPage = "booking";
-      if (!readUser()) openAuth();
-      updateView();
+    if (event.data?.type === "BOOK_THIS_ROOM" || event.data?.type === "ncnu:book-room") {
+      if (event.data.targetPage && event.data.targetPage !== "booking") return;
+      handleBookingRequest(event.data);
+    } else if (
+      event.data?.type === "ncnu:booking-room-selected" &&
+      event.data.requestId === pendingRoomSelection?.requestId
+    ) {
+      pendingRoomSelection = null;
+      clearPendingBookingRoom();
     } else if (event.data?.type === "ncnu:auth-required") {
       currentPage = "schedule";
       updateView();
@@ -148,7 +267,11 @@
     }
   });
 
+  pendingRoomSelection = readPendingBookingRoom();
+  sessionToken = readToken();
+  if (pendingRoomSelection) currentPage = "booking";
   setAuthUI(readUser());
   frame.dataset.page = "space";
   updateView();
+  if (pendingRoomSelection && !readUser()) openAuth();
 })();

@@ -101,18 +101,22 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
       showMessage(data.detail || "登入失敗", false);
       return;
     }
-    // Share the authenticated user and API token across the embedded modules.
-    localStorage.setItem("currentUser", JSON.stringify(data.user));
+    // Share auth state when storage is available; postMessage still carries the active user.
     const token = data.access_token || data.token;
-    if (token) {
-      localStorage.setItem("authToken", token);
-      localStorage.setItem("token", token);
-    } else {
-      localStorage.removeItem("authToken");
-      localStorage.removeItem("token");
+    try {
+      localStorage.setItem("currentUser", JSON.stringify(data.user));
+      if (token) {
+        localStorage.setItem("authToken", token);
+        localStorage.setItem("token", token);
+      } else {
+        localStorage.removeItem("authToken");
+        localStorage.removeItem("token");
+      }
+    } catch (storageError) {
+      console.warn("本機儲存不可用，使用目前頁面的登入狀態", storageError);
     }
     showMessage(`歡迎回來，${data.user.name}（身分：${data.user.role}）！`, true);
-    window.dispatchEvent(new CustomEvent("auth-state-changed", { detail: data.user }));
+    window.dispatchEvent(new CustomEvent("auth-state-changed", { detail: { user: data.user, token } }));
   } catch (err) {
     showMessage("無法連線至後端伺服器，請確認 FastAPI 是否已啟動", false);
   }
@@ -239,7 +243,7 @@ async function refreshAdminPanel(user) {
 }
 
 window.addEventListener("auth-state-changed", (event) => {
-  refreshAdminPanel(event.detail || getStoredUser());
+  refreshAdminPanel(event.detail?.user || event.detail || getStoredUser());
 });
 window.addEventListener("storage", (event) => {
   if (event.key === "currentUser") refreshAdminPanel(getStoredUser());
