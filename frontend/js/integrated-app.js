@@ -2,7 +2,8 @@
   const frame = document.getElementById("module-frame");
   const adminPanel = document.getElementById("admin-users");
   const accountReviewTab = document.getElementById("account-review-tab");
-  const bookingApi = "http://127.0.0.1:8000/api/bookings";
+  const apiRoot = window.location.protocol === "file:" ? "http://127.0.0.1:8000/api" : "/api";
+  const bookingApi = `${apiRoot}/bookings`;
   const accessCard = document.getElementById("access-card");
   const accessTitle = document.getElementById("access-title");
   const accessDescription = document.getElementById("access-description");

@@ -1,4 +1,4 @@
-﻿const API_ROOT = "http://127.0.0.1:8000/api";
+﻿const API_ROOT = window.location.protocol === "file:" ? "http://127.0.0.1:8000/api" : "/api";
 const AUTH_API = `${API_ROOT}/auth`;
 const BOOKING_API = `${API_ROOT}/bookings`;
 const PENDING_BOOKING_KEY = "pending_booking_room";

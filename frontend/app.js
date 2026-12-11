@@ -1,4 +1,4 @@
-const API_BASE = "http://127.0.0.1:8000/api/auth";
+const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8000/api/auth" : "/api/auth";
 
 function switchTab(mode) {
   const loginForm = document.getElementById("login-form");

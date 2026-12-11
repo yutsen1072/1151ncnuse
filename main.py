@@ -9,6 +9,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
 from backend.database import ensure_booking_review_columns, get_session
@@ -57,3 +59,18 @@ def get_form_options(session: Session = Depends(get_session)):
             for c in classrooms
         ],
     }
+
+
+FRONTEND_DIR = ROOT_DIR / "frontend"
+ASSETS_DIR = ROOT_DIR / "assets"
+
+if ASSETS_DIR.is_dir():
+    app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
+
+if FRONTEND_DIR.is_dir():
+    @app.get("/", include_in_schema=False)
+    def serve_frontend_index():
+        return FileResponse(str(FRONTEND_DIR / "index.html"))
+
+    app.mount("/frontend", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend-root")

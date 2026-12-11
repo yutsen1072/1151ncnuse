@@ -1,5 +1,6 @@
-const COURSE_API = "http://127.0.0.1:8000/api/courses";
-const CLASSROOM_OPTIONS_API = "http://127.0.0.1:8000/api/options";
+const API_ROOT = window.location.protocol === "file:" ? "http://127.0.0.1:8000/api" : "/api";
+const COURSE_API = `${API_ROOT}/courses`;
+const CLASSROOM_OPTIONS_API = `${API_ROOT}/options`;
 const SEMESTER_START_DATE = "2026-09-07";
 const SEMESTER_END_DATE = "2027-01-10";
 const LUNCH_BREAK_MESSAGE = "下午課程最早需從 13:30 開始（12:00 - 13:30 為午休時間）";

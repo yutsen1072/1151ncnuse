@@ -5,14 +5,42 @@
       "src": "main.py",
       "use": "@vercel/python",
       "config": {
-        "includeFiles": ["backend/**"]
+        "includeFiles": ["backend/**", "frontend/**", "assets/**"]
       }
+    },
+    {
+      "src": "frontend/**",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "assets/**",
+      "use": "@vercel/static"
     }
   ],
   "routes": [
     {
-      "src": "/(.*)",
+      "src": "/api/(.*)",
       "dest": "main.py"
+    },
+    {
+      "src": "/(docs|redoc|openapi\\.json)",
+      "dest": "main.py"
+    },
+    {
+      "src": "/assets/(.*)",
+      "dest": "/assets/$1"
+    },
+    {
+      "src": "/frontend/(.*)",
+      "dest": "/frontend/$1"
+    },
+    {
+      "src": "/",
+      "dest": "/frontend/index.html"
+    },
+    {
+      "src": "/(.+)",
+      "dest": "/frontend/$1"
     }
   ]
 }
