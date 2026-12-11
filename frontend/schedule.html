@@ -35,6 +35,7 @@
       --muted: #88827D;
       --border: #EAE7E1;
       --table-head: #F8F7F4;
+      --period-label-width: 80px;
     }
     * {
       box-sizing: border-box;
@@ -321,7 +322,7 @@
     .period-grid-scroll { width: 100%; overflow-x: auto; }
     .period-weekday-header, .period-grid {
       display: grid;
-      grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+      grid-template-columns: var(--period-label-width) repeat(7, minmax(0, 1fr));
     }
     .period-weekday-header {
       width: 100%; min-height: 32px; align-items: center;
@@ -350,6 +351,7 @@
       display: flex; align-items: center; justify-content: center;
       background: var(--table-head); font-weight: 700;
     }
+    .period-grid-corner { white-space: nowrap; word-break: keep-all; }
     .period-grid-day { padding: 0 3px; font-size: 0.8rem; white-space: nowrap; }
     .period-label {
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -468,8 +470,8 @@
 
     @media (max-width: 800px) {
       .period-weekday-header, .period-grid {
-        grid-template-columns: 64px repeat(7, minmax(125px, 1fr));
-        min-width: 939px;
+        grid-template-columns: var(--period-label-width) repeat(7, minmax(125px, 1fr));
+        min-width: calc(var(--period-label-width) + 875px);
       }
     }
 
@@ -553,12 +555,12 @@
       height: auto;
       min-width: 0;
       min-height: unset;
-      grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+      grid-template-columns: var(--period-label-width) repeat(7, minmax(0, 1fr));
       grid-template-rows: 52px repeat(12, minmax(80px, auto));
     }
     .student-view .period-weekday-header {
       min-width: 0;
-      grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+      grid-template-columns: var(--period-label-width) repeat(7, minmax(0, 1fr));
     }
     @media (max-width: 640px) {
       .embedded header {
