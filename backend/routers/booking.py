@@ -1,4 +1,4 @@
-﻿from datetime import date, datetime, time, timedelta
+﻿﻿from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
@@ -605,8 +605,13 @@ def review_booking(
         text(
             """
             UPDATE bookings
-            SET status = :new_status,
-                admin_comment = :comment
+            SET status = CAST(:new_status AS VARCHAR),
+                admin_comment = :comment,
+                review_status = CAST(:new_status AS VARCHAR),
+                reviewed_at = :reviewed_at,
+                review_note = :comment,
+                reject_reason = :reject_reason,
+                cancel_reason = :cancel_reason
             WHERE id = :bid
             RETURNING *
             """
