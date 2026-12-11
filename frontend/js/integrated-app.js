@@ -1,0 +1,580 @@
+(() => {
+  const frame = document.getElementById("module-frame");
+  const bookingApi = "http://127.0.0.1:8000/api/bookings";
+  const accessCard = document.getElementById("access-card");
+  const accessTitle = document.getElementById("access-title");
+  const accessDescription = document.getElementById("access-description");
+  const authModal = document.getElementById("auth-modal");
+  const userMenu = document.getElementById("user-menu");
+  const userMenuToggle = document.getElementById("user-menu-toggle");
+  const userDetailsPanel = document.getElementById("user-details-panel");
+  const openAuthButton = document.getElementById("open-auth");
+  const notificationShell = document.getElementById("review-notifications");
+  const notificationCount = document.getElementById("review-notification-count");
+  const notificationToggle = document.getElementById("review-notification-toggle");
+  const notificationPanel = document.getElementById("review-notification-panel");
+  const notificationSummary = document.getElementById("review-notification-summary");
+  const notificationList = document.getElementById("review-notification-list");
+  const markAllNotificationsRead = document.getElementById("review-notification-mark-all");
+  const roleLabels = {
+    student: "學生",
+    teacher: "老師",
+    admin: "管理員",
+    user: "使用者",
+  };
+  const modules = {
+    space: { src: "space-query.html?embedded=1", title: "管院空間查詢", requiresLogin: false },
+    booking: { src: "booking.html?embedded=1", title: "空間與物品預約", requiresLogin: true },
+    schedule: { src: "schedule.html?embedded=1", title: "志願排課系統", requiresLogin: true },
+  };
+
+  let currentPage = "space";
+  let pendingRoomSelection = null;
+  let sessionUser = null;
+  let sessionToken = null;
+  let reviewNotifications = [];
+  let reviewReadKeys = new Set();
+  let reviewReadStorageKey = "";
+  let reviewNotificationUserKey = "";
+  let reviewNotificationsExpanded = false;
+  let reviewNotificationError = "";
+  let reviewNotificationRequest = 0;
+  let userPopoverPinned = false;
+
+  function readUser() {
+    try {
+      const user = JSON.parse(localStorage.getItem("currentUser"));
+      return user && typeof user === "object" ? user : sessionUser;
+    } catch (error) {
+      console.warn("無法讀取登入使用者資料，使用目前頁面狀態", error);
+      return sessionUser;
+    }
+  }
+
+  function readToken() {
+    try {
+      return localStorage.getItem("authToken") || localStorage.getItem("token");
+    } catch (error) {
+      console.warn("無法讀取登入憑證，使用目前頁面的登入狀態", error);
+      return sessionToken;
+    }
+  }
+
+  function readPendingBookingRoom() {
+    try {
+      const value = JSON.parse(localStorage.getItem("pending_booking_room"));
+      if (!value || typeof value !== "object") return null;
+      if (!value.roomCode && !value.roomName && value.roomId == null) return null;
+      return {
+        ...value,
+        roomId: value.roomId == null ? "" : String(value.roomId),
+        requestId: value.requestId || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+    } catch (error) {
+      console.warn("無法讀取待預約教室暫存", error);
+      return null;
+    }
+  }
+
+  function persistPendingBookingRoom(selection) {
+    try {
+      const { authToken, ...pendingRoom } = selection;
+      localStorage.setItem("pending_booking_room", JSON.stringify(pendingRoom));
+    } catch (error) {
+      console.warn("無法暫存待預約教室，改用頁面訊息傳遞", error);
+    }
+  }
+
+  function clearPendingBookingRoom() {
+    try {
+      localStorage.removeItem("pending_booking_room");
+    } catch (error) {
+      console.warn("無法清除待預約教室暫存", error);
+    }
+  }
+
+  function getUserInfo(user) {
+    if (!user || typeof user !== "object") return null;
+    return {
+      id: user.id ?? null,
+      username: typeof user.username === "string" ? user.username : "",
+      name: typeof user.name === "string" ? user.name : "",
+      role: typeof user.role === "string" ? user.role : "",
+    };
+  }
+
+  function getReviewNotificationUserKey(user) {
+    return String(user?.id ?? user?.username ?? "");
+  }
+
+  function getReviewReadStorageKey(user) {
+    return `ncnu-review-notifications-read:${getReviewNotificationUserKey(user)}`;
+  }
+
+  function loadReviewReadKeys(user) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(getReviewReadStorageKey(user)) || "[]");
+      return new Set(Array.isArray(saved) ? saved.filter((key) => typeof key === "string") : []);
+    } catch (error) {
+      console.warn("無法讀取審核通知已讀狀態", error);
+      return new Set();
+    }
+  }
+
+  function saveReviewReadKeys() {
+    try {
+      localStorage.setItem(reviewReadStorageKey, JSON.stringify([...reviewReadKeys]));
+    } catch (error) {
+      console.warn("無法儲存審核通知已讀狀態", error);
+    }
+  }
+
+  function getReviewStatus(booking) {
+    if (booking.review_status) return booking.review_status;
+    return ["checked_out", "returned"].includes(booking.status) ? "approved" : booking.status;
+  }
+
+  function getReviewNotificationKey(booking) {
+    return `${booking.id}:${booking.notificationStatus}`;
+  }
+
+  function setUserDetailsOpen(open) {
+    userDetailsPanel.hidden = !open;
+    userMenuToggle.setAttribute("aria-expanded", String(open));
+  }
+
+  function formatReviewTime(value) {
+    if (!value) return "";
+    const time = new Date(value);
+    return Number.isNaN(time.valueOf()) ? "" : time.toLocaleString("zh-TW");
+  }
+
+  function renderReviewNotifications() {
+    if (!notificationShell || notificationShell.hidden) return;
+
+    const unread = reviewNotifications.filter(
+      (booking) => !reviewReadKeys.has(getReviewNotificationKey(booking)),
+    );
+    notificationCount.textContent = unread.length > 99 ? "99+" : String(unread.length);
+    notificationCount.hidden = unread.length === 0;
+    notificationToggle.setAttribute(
+      "aria-label",
+      unread.length ? `審核通知，有 ${unread.length} 則未讀` : "審核通知",
+    );
+    notificationToggle.setAttribute("aria-expanded", String(reviewNotificationsExpanded));
+    notificationPanel.hidden = !reviewNotificationsExpanded;
+    notificationSummary.textContent = reviewNotificationError
+      ? `無法載入審核通知：${reviewNotificationError}`
+      : unread.length
+        ? `您有 ${unread.length} 則未讀審核通知。`
+        : `共 ${reviewNotifications.length} 則審核紀錄。`;
+    markAllNotificationsRead.disabled = unread.length === 0;
+    notificationList.replaceChildren();
+
+    if (!reviewNotifications.length) {
+      const empty = document.createElement("p");
+      empty.className = "review-notice-empty";
+      empty.textContent = reviewNotificationError || "目前沒有審核通知。";
+      notificationList.appendChild(empty);
+      return;
+    }
+
+    const statusLabels = {
+      approved: "已通過",
+      rejected: "已退件",
+      cancelled: "已取消",
+    };
+    reviewNotifications.forEach((booking) => {
+      const key = getReviewNotificationKey(booking);
+      const isRead = reviewReadKeys.has(key);
+      const status = booking.notificationStatus;
+      const room = [booking.room_code, booking.room_name].filter(Boolean).join(" ");
+      const items = (booking.items || [])
+        .map((item) => `${item.item_name || item.name || "物品"} ×${item.quantity}`)
+        .join("、");
+      const period = `${booking.booking_date || ""} ${(booking.start_time || "").slice(0, 5)}–${(booking.end_time || "").slice(0, 5)}`.trim();
+
+      const card = document.createElement("article");
+      card.className = `review-notice-card ${status}`;
+      card.setAttribute("role", "listitem");
+      const content = document.createElement("div");
+      content.className = "review-notice-content";
+      const title = document.createElement("div");
+      title.className = "review-notice-title";
+      const titleText = document.createElement("strong");
+      titleText.textContent = room || `借用單 #${booking.id}`;
+      const statusBadge = document.createElement("span");
+      statusBadge.className = `review-notice-status ${status}`;
+      statusBadge.textContent = statusLabels[status] || status;
+      title.append(titleText, statusBadge);
+      content.appendChild(title);
+
+      const details = document.createElement("p");
+      details.className = "review-notice-detail";
+      details.textContent = [
+        `單號 #${booking.id}`,
+        period,
+        booking.purpose,
+        items ? `借用物品：${items}` : "",
+      ].filter(Boolean).join(" · ");
+      content.appendChild(details);
+
+      if (["rejected", "cancelled"].includes(status)) {
+        const reason = document.createElement("p");
+        reason.className = "review-notice-reason";
+        reason.textContent = `原因：${booking.reject_reason || booking.cancel_reason || booking.review_note || booking.admin_comment || "管理員未提供原因"}`;
+        content.appendChild(reason);
+      } else if (status === "approved" && booking.review_note) {
+        const note = document.createElement("p");
+        note.className = "review-notice-detail";
+        note.textContent = `審核備註：${booking.review_note}`;
+        content.appendChild(note);
+      }
+
+      const reviewedAt = formatReviewTime(booking.reviewed_at);
+      if (reviewedAt) {
+        const reviewedTime = document.createElement("p");
+        reviewedTime.className = "review-notice-detail";
+        reviewedTime.textContent = `審核時間：${reviewedAt}`;
+        content.appendChild(reviewedTime);
+      }
+
+      const readButton = document.createElement("button");
+      readButton.type = "button";
+      readButton.className = "button-secondary review-notice-read";
+      readButton.textContent = isRead ? "已讀" : "標示已讀";
+      readButton.disabled = isRead;
+      readButton.addEventListener("click", () => {
+        reviewReadKeys.add(key);
+        saveReviewReadKeys();
+        renderReviewNotifications();
+      });
+
+      card.append(content, readButton);
+      notificationList.appendChild(card);
+    });
+  }
+
+  function getBookingHeaders(user) {
+    const headers = { "Content-Type": "application/json" };
+    const token = sessionToken || readToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (user?.id != null) headers["X-Dev-User-Id"] = String(user.id);
+    return headers;
+  }
+
+  async function refreshReviewNotifications() {
+    const user = readUser();
+    const requestId = ++reviewNotificationRequest;
+    if (!user) {
+      reviewNotifications = [];
+      reviewReadKeys = new Set();
+      reviewReadStorageKey = "";
+      reviewNotificationUserKey = "";
+      reviewNotificationsExpanded = false;
+      reviewNotificationError = "";
+      notificationShell.hidden = true;
+      return;
+    }
+
+    const userKey = getReviewNotificationUserKey(user);
+    if (userKey !== reviewNotificationUserKey) {
+      reviewNotificationUserKey = userKey;
+      reviewReadStorageKey = getReviewReadStorageKey(user);
+      reviewReadKeys = loadReviewReadKeys(user);
+      reviewNotifications = [];
+      reviewNotificationsExpanded = false;
+    }
+    notificationShell.hidden = false;
+    reviewNotificationError = "";
+    renderReviewNotifications();
+
+    try {
+      const response = await fetch(bookingApi, { headers: getBookingHeaders(user) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || `讀取審核通知失敗 (${response.status})`);
+      }
+      if (requestId !== reviewNotificationRequest) return;
+
+      const records = Array.isArray(data) ? data : data.data || data.bookings || [];
+      const nextNotifications = records
+        .filter((booking) => String(booking.user_id) === String(user.id))
+        .map((booking) => ({ ...booking, notificationStatus: getReviewStatus(booking) }))
+        .filter((booking) => ["approved", "rejected", "cancelled"].includes(booking.notificationStatus))
+        .sort((left, right) => {
+          const leftTime = new Date(left.reviewed_at || left.created_at || 0).valueOf();
+          const rightTime = new Date(right.reviewed_at || right.created_at || 0).valueOf();
+          return rightTime - leftTime;
+        });
+      reviewNotifications = nextNotifications;
+      renderReviewNotifications();
+    } catch (error) {
+      if (requestId !== reviewNotificationRequest) return;
+      reviewNotificationError = error.message || "讀取審核通知失敗。";
+      renderReviewNotifications();
+    }
+  }
+
+  function setAuthUI(user) {
+    sessionUser = user && typeof user === "object" ? user : null;
+    const loggedIn = Boolean(user);
+    openAuthButton.hidden = loggedIn;
+    userMenu.hidden = !loggedIn;
+    document.getElementById("logout").hidden = !loggedIn;
+    if (loggedIn) {
+      const role = roleLabels[user.role] || user.role || "使用者";
+      document.getElementById("user-detail-name").textContent = user.name || user.username || "-";
+      document.getElementById("user-detail-account").textContent = user.username || "-";
+      document.getElementById("user-detail-role").textContent = role;
+    } else {
+      userPopoverPinned = false;
+      setUserDetailsOpen(false);
+      document.getElementById("user-detail-name").textContent = "";
+      document.getElementById("user-detail-account").textContent = "";
+      document.getElementById("user-detail-role").textContent = "";
+    }
+  }
+
+  function updateView() {
+    const module = modules[currentPage];
+    document.querySelectorAll(".main-tab").forEach((tab) => {
+      const active = tab.dataset.page === currentPage;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-current", active ? "page" : "false");
+    });
+
+    if (module.requiresLogin && !readUser()) {
+      frame.hidden = true;
+      accessCard.hidden = false;
+      accessTitle.textContent = currentPage === "booking" ? "登入後即可預約空間與物品" : "登入後即可使用志願排課系統";
+      accessDescription.textContent = "此功能需要使用校務帳號登入。管院空間查詢仍可免登入瀏覽教室、平面圖與 360° 全景。";
+      return;
+    }
+
+    accessCard.hidden = true;
+    frame.hidden = false;
+    frame.title = module.title;
+    if (frame.dataset.page !== currentPage) {
+      frame.dataset.page = currentPage;
+      frame.src = module.src;
+    } else if (currentPage === "booking" && pendingRoomSelection) {
+      sendRoomSelection();
+    }
+  }
+
+  function sendRoomSelection() {
+    if (!pendingRoomSelection || currentPage !== "booking" || !frame.contentWindow) return;
+    frame.contentWindow.postMessage(
+      {
+        type: "FILL_BOOKING_FORM",
+        ...pendingRoomSelection,
+        userInfo: pendingRoomSelection.userInfo || getUserInfo(readUser()),
+        authToken: sessionToken || readToken(),
+      },
+      location.protocol === "file:" ? "*" : location.origin,
+    );
+  }
+
+  function handleBookingRequest(data) {
+    const roomCode = typeof data.roomCode === "string" ? data.roomCode.trim() : "";
+    const roomName = typeof data.roomName === "string" ? data.roomName.trim() : "";
+    const roomId = data.roomId == null ? "" : String(data.roomId);
+    if (!roomCode && !roomId && !roomName) return;
+
+    const sameRoom =
+      pendingRoomSelection &&
+      currentPage === "booking" &&
+      pendingRoomSelection.roomCode === roomCode &&
+      pendingRoomSelection.roomName === roomName;
+    if (!sameRoom) {
+      pendingRoomSelection = {
+        roomCode,
+        roomId,
+        roomName,
+        userInfo: getUserInfo(readUser()) || getUserInfo(data.userInfo),
+        timestamp: Number(data.timestamp) || Date.now(),
+        requestId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+      persistPendingBookingRoom(pendingRoomSelection);
+    } else if (data.userInfo) {
+      pendingRoomSelection.userInfo = getUserInfo(readUser()) || getUserInfo(data.userInfo);
+      return;
+    } else {
+      return;
+    }
+
+    currentPage = "booking";
+    if (!readUser()) openAuth();
+    updateView();
+  }
+
+  function openAuth() {
+    authModal.hidden = false;
+    document.getElementById("login-username").focus();
+  }
+
+  function closeAuth() {
+    authModal.hidden = true;
+  }
+
+  function selectPage(page) {
+    if (!modules[page]) return;
+    currentPage = page;
+    updateView();
+    refreshReviewNotifications();
+  }
+
+  notificationToggle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    reviewNotificationsExpanded = !reviewNotificationsExpanded;
+    renderReviewNotifications();
+  });
+  markAllNotificationsRead.addEventListener("click", (event) => {
+    event.stopPropagation();
+    reviewNotifications.forEach((booking) => {
+      reviewReadKeys.add(getReviewNotificationKey(booking));
+    });
+    saveReviewReadKeys();
+    renderReviewNotifications();
+  });
+  notificationPanel.addEventListener("click", (event) => event.stopPropagation());
+  userMenu.addEventListener("mouseenter", () => setUserDetailsOpen(true));
+  userMenu.addEventListener("mouseleave", () => {
+    if (!userPopoverPinned) setUserDetailsOpen(false);
+  });
+  userMenu.addEventListener("focusin", () => setUserDetailsOpen(true));
+  userMenu.addEventListener("focusout", (event) => {
+    if (!userMenu.contains(event.relatedTarget)) {
+      userPopoverPinned = false;
+      setUserDetailsOpen(false);
+    }
+  });
+  userMenuToggle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    userPopoverPinned = !userPopoverPinned;
+    setUserDetailsOpen(userPopoverPinned);
+  });
+  userDetailsPanel.addEventListener("click", (event) => event.stopPropagation());
+  document.addEventListener("click", (event) => {
+    if (!notificationShell.contains(event.target) && reviewNotificationsExpanded) {
+      reviewNotificationsExpanded = false;
+      renderReviewNotifications();
+    }
+    if (!userMenu.contains(event.target)) {
+      userPopoverPinned = false;
+      setUserDetailsOpen(false);
+    }
+  });
+
+  document.querySelectorAll(".main-tab").forEach((tab) => {
+    tab.addEventListener("click", () => selectPage(tab.dataset.page));
+  });
+  openAuthButton.addEventListener("click", openAuth);
+  document.getElementById("access-login").addEventListener("click", openAuth);
+  document.getElementById("close-auth").addEventListener("click", closeAuth);
+  document.getElementById("logout").addEventListener("click", () => {
+    try {
+      localStorage.removeItem("currentUser");
+      localStorage.removeItem("authToken");
+      localStorage.removeItem("token");
+    } catch (error) {
+      console.warn("無法清除本機登入資料", error);
+    }
+    pendingRoomSelection = null;
+    sessionToken = null;
+    currentPage = "space";
+    setAuthUI(null);
+    updateView();
+    window.dispatchEvent(new CustomEvent("auth-state-changed", { detail: null }));
+  });
+  authModal.addEventListener("click", (event) => {
+    if (event.target === authModal) closeAuth();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!authModal.hidden) closeAuth();
+    reviewNotificationsExpanded = false;
+    renderReviewNotifications();
+    userPopoverPinned = false;
+    setUserDetailsOpen(false);
+  });
+
+  frame.addEventListener("load", () => {
+    sendRoomSelection();
+    refreshReviewNotifications();
+  });
+  window.addEventListener("auth-state-changed", (event) => {
+    const authState = event.detail;
+    const user =
+      authState?.user ||
+      (authState && (authState.id != null || authState.username) ? authState : readUser());
+    if (typeof authState?.token === "string") sessionToken = authState.token;
+    setAuthUI(user);
+    if (pendingRoomSelection) pendingRoomSelection.userInfo = getUserInfo(user);
+    closeAuth();
+    if (modules[currentPage].requiresLogin) updateView();
+    refreshReviewNotifications();
+  });
+  window.addEventListener("storage", (event) => {
+    if (event.key?.startsWith("ncnu-review-notifications-read:")) {
+      const user = readUser();
+      if (user && event.key === getReviewReadStorageKey(user)) {
+        reviewReadKeys = loadReviewReadKeys(user);
+        renderReviewNotifications();
+      }
+      return;
+    }
+    if (event.key === "pending_booking_room") {
+      if (!event.newValue) {
+        pendingRoomSelection = null;
+        return;
+      }
+      try {
+        handleBookingRequest(JSON.parse(event.newValue));
+      } catch (error) {
+        console.warn("忽略格式錯誤的待預約教室暫存", error);
+      }
+      return;
+    }
+    if (event.key !== "currentUser") return;
+    const user = readUser();
+    setAuthUI(user);
+    if (!user && modules[currentPage].requiresLogin) currentPage = "space";
+    updateView();
+    refreshReviewNotifications();
+  });
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow) return;
+    if (location.protocol !== "file:" && event.origin !== location.origin) return;
+    if (event.data?.type === "BOOK_THIS_ROOM" || event.data?.type === "ncnu:book-room") {
+      if (event.data.targetPage && event.data.targetPage !== "booking") return;
+      handleBookingRequest(event.data);
+    } else if (
+      event.data?.type === "ncnu:booking-room-selected" &&
+      event.data.requestId === pendingRoomSelection?.requestId
+    ) {
+      pendingRoomSelection = null;
+      clearPendingBookingRoom();
+    } else if (event.data?.type === "ncnu:auth-required") {
+      currentPage = "schedule";
+      updateView();
+      openAuth();
+    } else if (event.data?.type === "ncnu:logout") {
+      document.getElementById("logout").click();
+    }
+  });
+  window.addEventListener("focus", refreshReviewNotifications);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshReviewNotifications();
+  });
+
+  pendingRoomSelection = readPendingBookingRoom();
+  sessionToken = readToken();
+  if (pendingRoomSelection) currentPage = "booking";
+  setAuthUI(readUser());
+  frame.dataset.page = "space";
+  updateView();
+  refreshReviewNotifications();
+  if (pendingRoomSelection && !readUser()) openAuth();
+})();

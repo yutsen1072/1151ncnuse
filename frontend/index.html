@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#F8F7F4" />
+  <title>國立暨南國際大學 · 管院空間與排課整合系統</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400&family=Plus+Jakarta+Sans:wght@700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --font-heading: 'Plus Jakarta Sans', 'Noto Sans TC', sans-serif;
+      --font-body: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color-scheme: light;
+      --bg: #F8F7F4;
+      --surface: #FFFFFF;
+      --text: #3F3C3A;
+      --muted: #88827D;
+      --border: #EAE7E1;
+      --primary: #7F988D;
+      --primary-hover: #6B8378;
+      --shadow: 0 8px 26px rgba(63, 60, 58, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-body);
+      letter-spacing: 0.02em;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select, textarea { font: inherit; font-family: var(--font-body); }
+    button { cursor: pointer; }
+    h1, h2, h3, .navbar-brand, .card-title {
+      font-family: var(--font-heading) !important;
+      letter-spacing: 0.04em !important;
+      font-weight: 700;
+    }
+    table, td, th { font-family: var(--font-body); }
+    th, td {
+      padding: 12px 14px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    table button { flex-shrink: 0; white-space: nowrap; }
+    td, .captcha-code, #login-captcha { font-variant-numeric: tabular-nums; }
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: grid;
+      grid-template-columns: minmax(210px, 1fr) auto minmax(190px, 1fr);
+      align-items: center;
+      gap: 18px;
+      min-height: 64px;
+      padding: 8px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 2px 10px rgba(63, 60, 58, 0.04);
+    }
+    .brand {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.35;
+      letter-spacing: 0.01em;
+    }
+    .main-tabs { display: flex; align-items: center; gap: 6px; }
+    .main-tab {
+      min-height: 40px;
+      padding: 8px 14px;
+      color: var(--muted);
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .main-tab:hover { color: var(--text); background: #F8F7F4; }
+    .main-tab.active {
+      color: #fff;
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+    .main-tab.active:hover { background: var(--primary-hover); }
+    .auth-actions {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 10px;
+    }
+    .review-notifications, .user-menu { position: relative; display: flex; align-items: center; }
+    .review-notifications[hidden], .user-menu[hidden] { display: none; }
+    .icon-button {
+      position: relative;
+      display: grid;
+      width: 40px;
+      height: 40px;
+      place-items: center;
+      padding: 0;
+      color: #52685F;
+      background: #EAF0EC;
+      border: 1px solid #D5E4DB;
+      border-radius: 50%;
+    }
+    .icon-button:hover, .icon-button[aria-expanded="true"] { color: #fff; background: var(--primary-hover); }
+    .icon-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .user-icon-button { background: #F1EEE8; border-color: var(--border); color: #625E59; }
+    .notification-count {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 4px;
+      color: #fff;
+      background: #B8504A;
+      border: 2px solid #fff;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 14px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .notification-count[hidden] { display: none; }
+    .notification-popover, .user-popover {
+      position: absolute;
+      top: calc(100% + 10px);
+      right: 0;
+      z-index: 120;
+      width: min(360px, calc(100vw - 24px));
+      max-height: min(70vh, 620px);
+      overflow: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      box-shadow: 0 16px 42px rgba(48, 44, 40, 0.18);
+    }
+    .notification-popover[hidden], .user-popover[hidden] { display: none; }
+    .notification-panel-head {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 13px 14px;
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+    }
+    .notification-panel-head strong { font-size: 14px; }
+    .notification-panel-head p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+    .notification-panel-head .button-secondary { min-height: 32px; padding: 5px 9px; font-size: 11px; white-space: nowrap; }
+    .review-notification-list { display: grid; gap: 8px; padding: 10px; }
+    .review-notice-card {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+      padding: 11px 12px;
+      background: #F8F7F4;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+      border-radius: 9px;
+    }
+    .review-notice-card.rejected, .review-notice-card.cancelled { border-left-color: #C77B73; }
+    .review-notice-content { min-width: 0; }
+    .review-notice-title { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .review-notice-title strong { font-size: 13px; }
+    .review-notice-status {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .review-notice-status.approved { color: #324A3E; background: #E6F0EB; }
+    .review-notice-status.rejected, .review-notice-status.cancelled { color: #8F3D37; background: #F9DFDD; }
+    .review-notice-detail, .review-notice-reason { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+    .review-notice-reason { color: #6E514D; }
+    .review-notice-read { min-height: 30px; justify-self: start; padding: 4px 9px; font-size: 11px; }
+    .review-notice-read:disabled { color: #637E72; background: #E6F0EB; cursor: default; }
+    .review-notice-empty { margin: 0; padding: 4px; color: var(--muted); font-size: 12px; }
+    .user-popover { width: 260px; padding: 15px; overflow: visible; }
+    .user-popover h2 { margin: 0 0 11px; font-size: 14px; }
+    .user-detail-list { display: grid; gap: 9px; margin: 0; }
+    .user-detail-row { display: grid; gap: 2px; }
+    .user-detail-row dt { color: var(--muted); font-size: 11px; }
+    .user-detail-row dd { margin: 0; color: var(--text); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    .user-detail-role { display: inline-flex; width: fit-content; padding: 3px 9px; color: #324A3E !important; background: #E6F0EB; border-radius: 999px; }
+    .review-notice-read:focus-visible, .icon-button:focus-visible {
+      outline: 3px solid rgba(127, 152, 141, 0.32);
+      outline-offset: 2px;
+    }
+    .button-primary, .button-secondary {
+      min-height: 38px;
+      padding: 8px 14px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      font-weight: 650;
+    }
+    .button-primary { color: #fff; background: var(--primary); }
+    .button-primary:hover { background: var(--primary-hover); }
+    .button-secondary {
+      color: var(--text);
+      background: #fff;
+      border-color: var(--border);
+    }
+    .button-secondary:hover { background: #F8F7F4; }
+    #module-view { min-height: calc(100vh - 64px); }
+    #module-frame {
+      display: block;
+      width: 100%;
+      height: calc(100vh - 64px);
+      min-height: 520px;
+      border: 0;
+      background: var(--bg);
+    }
+    .access-card {
+      display: grid;
+      min-height: calc(100vh - 64px);
+      place-content: center;
+      justify-items: center;
+      gap: 14px;
+      padding: 28px;
+      text-align: center;
+    }
+    .access-card[hidden], #module-frame[hidden] { display: none; }
+    .access-card article {
+      width: min(100%, 520px);
+      padding: 38px 32px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+    .access-card h2 { margin: 0 0 10px; font-size: 22px; }
+    .access-card p { margin: 0 0 22px; color: var(--muted); line-height: 1.7; }
+
+    .auth-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: rgba(43, 41, 39, 0.42);
+      backdrop-filter: blur(3px);
+    }
+    .auth-modal[hidden] { display: none; }
+    .auth-card {
+      width: min(100%, 440px);
+      max-height: min(92vh, 760px);
+      overflow: auto;
+      padding: 26px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(38, 35, 32, 0.2);
+    }
+    .auth-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .auth-heading h2 { margin: 0; font-size: 20px; }
+    .close-button {
+      width: 34px;
+      height: 34px;
+      color: var(--muted);
+      background: transparent;
+      border: 0;
+      border-radius: 7px;
+      font-size: 24px;
+    }
+    .close-button:hover { color: var(--text); background: var(--bg); }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .tab-btn {
+      flex: 1;
+      padding: 10px;
+      color: var(--muted);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-weight: 650;
+    }
+    .tab-btn.active { color: #fff; background: var(--primary); border-color: var(--primary); }
+    .form-group { margin: 0 0 14px; }
+    .form-group label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 650; }
+    .form-group input, .form-group select {
+      width: 100%;
+      min-height: 42px;
+      padding: 9px 11px;
+      color: var(--text);
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .form-group input:focus, .form-group select:focus {
+      outline: 2px solid rgba(127, 152, 141, 0.2);
+      border-color: var(--primary);
+    }
+    .captcha-row { display: flex; align-items: center; gap: 8px; }
+    .captcha-code {
+      min-width: 84px;
+      padding: 10px 8px;
+      color: #324A3E;
+      background: #E6F0EB;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 750;
+      letter-spacing: 0.18em;
+      text-align: center;
+    }
+    .captcha-row input { min-width: 0; flex: 1; }
+    .captcha-refresh {
+      min-height: 40px;
+      padding: 8px 10px;
+      color: var(--text);
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+    .submit-btn { width: 100%; margin-top: 6px; }
+    #message {
+      margin: 14px 0 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    #message:empty { display: none; }
+    .msg-ok { display: block !important; color: #324A3E; background: #E6F0EB; }
+    .msg-err { display: block !important; color: #8F3D37; background: #F9DFDD; }
+    .hidden { display: none !important; }
+
+    .admin-panel {
+      max-width: 1320px;
+      margin: 20px auto;
+      padding: 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+    .admin-panel[hidden] { display: none; }
+    .admin-panel h2 { margin: 0 0 4px; font-size: 20px; }
+    .admin-panel p { margin: 0; color: var(--muted); font-size: 13px; }
+    .admin-panel .admin-message {
+      margin: 14px 0;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .admin-message:empty { display: none; }
+    .admin-message.success { color: #324A3E; background: #E6F0EB; }
+    .admin-message.error { color: #8F3D37; background: #F9DFDD; }
+    .admin-table-wrap { width: 100%; overflow-x: auto; }
+    .admin-table { width: 100%; min-width: 900px; border-collapse: collapse; }
+    .admin-table th, .admin-table td {
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      white-space: nowrap;
+    }
+    .admin-table th { color: var(--muted); background: var(--bg); font-size: 12px; }
+    .admin-table .empty-row { color: var(--muted); text-align: center; }
+    .admin-table .button-primary { min-height: 34px; padding: 6px 12px; }
+    .admin-status {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .admin-status-pending { color: #7A5C29; background: #F9EED7; }
+    .admin-status-active { color: #324A3E; background: #E6F0EB; }
+    .admin-status-rejected { color: #8F3D37; background: #F9DFDD; }
+
+    @media (max-width: 980px) {
+      .navbar { grid-template-columns: 1fr auto; gap: 8px 14px; padding: 8px 14px; }
+      .brand { grid-column: 1; grid-row: 1; }
+      .auth-actions { grid-column: 2; grid-row: 1; }
+      .main-tabs { grid-column: 1 / -1; grid-row: 2; justify-content: center; }
+      #module-frame { height: calc(100vh - 112px); }
+    }
+    @media (max-width: 600px) {
+      .navbar { grid-template-columns: 1fr; gap: 7px; padding: 8px 10px; }
+      .brand { grid-column: 1; grid-row: 1; font-size: 13px; }
+      .auth-actions { grid-column: 1; grid-row: 2; justify-content: flex-start; }
+      .main-tabs {
+        grid-column: 1;
+        grid-row: 3;
+        width: 100%;
+        justify-content: flex-start;
+        overflow-x: auto;
+      }
+      .main-tab { flex: 1 0 auto; padding: 7px 10px; font-size: 12px; }
+      #module-frame { height: calc(100vh - 148px); min-height: 460px; }
+      .access-card { min-height: calc(100vh - 148px); padding: 16px; }
+      .access-card article { padding: 28px 20px; }
+      .notification-popover, .user-popover {
+        position: fixed;
+        top: 76px;
+        right: 12px;
+        max-height: calc(100vh - 90px);
+      }
+      .user-popover { width: min(260px, calc(100vw - 24px)); }
+    }
+  </style>
+</head>
+<body>
+  <header class="navbar">
+    <h1 class="brand">國立暨南國際大學 · 管院空間與排課整合系統</h1>
+    <nav class="main-tabs" aria-label="主要功能">
+      <button class="main-tab active" type="button" data-page="space">管院空間查詢</button>
+      <button class="main-tab" type="button" data-page="booking">空間與物品預約</button>
+      <button class="main-tab" type="button" data-page="schedule">志願排課系統</button>
+    </nav>
+    <div class="auth-actions">
+      <button class="button-primary" id="open-auth" type="button">登入 / 註冊</button>
+      <div class="review-notifications" id="review-notifications" hidden>
+        <button class="icon-button" id="review-notification-toggle" type="button" aria-label="審核通知" aria-controls="review-notification-panel" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
+          <span class="notification-count" id="review-notification-count" hidden>0</span>
+        </button>
+        <section class="notification-popover" id="review-notification-panel" hidden aria-label="審核通知清單">
+          <div class="notification-panel-head">
+            <div>
+              <strong>審核通知</strong>
+              <p id="review-notification-summary">審核結果會顯示於此。</p>
+            </div>
+            <button class="button-secondary" id="review-notification-mark-all" type="button">全部已讀</button>
+          </div>
+          <div class="review-notification-list" id="review-notification-list" role="list"></div>
+        </section>
+      </div>
+      <div class="user-menu" id="user-menu" hidden>
+        <button class="icon-button user-icon-button" id="user-menu-toggle" type="button" aria-label="登入者資訊" aria-controls="user-details-panel" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>
+        </button>
+        <section class="user-popover" id="user-details-panel" hidden aria-label="登入者資料">
+          <h2>登入者資訊</h2>
+          <dl class="user-detail-list">
+            <div class="user-detail-row"><dt>姓名</dt><dd id="user-detail-name"></dd></div>
+            <div class="user-detail-row"><dt>帳號 / 學號</dt><dd id="user-detail-account"></dd></div>
+            <div class="user-detail-row"><dt>身分</dt><dd class="user-detail-role" id="user-detail-role"></dd></div>
+          </dl>
+        </section>
+      </div>
+      <button class="button-secondary" id="logout" type="button" hidden>登出</button>
+    </div>
+  </header>
+
+  <section class="admin-panel" id="admin-users" hidden aria-labelledby="admin-users-title">
+    <h2 id="admin-users-title">待審核帳號</h2>
+    <p>核准後，使用者即可使用已開通的系統功能。</p>
+    <p class="admin-message" id="admin-message" role="status" aria-live="polite"></p>
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>帳號</th>
+            <th>姓名</th>
+            <th>信箱</th>
+            <th>身分別</th>
+            <th>註冊時間</th>
+            <th>目前狀態</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="pending-users"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <main id="module-view">
+    <iframe id="module-frame" title="管院空間查詢" src="space-query.html?embedded=1"></iframe>
+    <section class="access-card" id="access-card" hidden aria-live="polite">
+      <article>
+        <h2 id="access-title">登入後即可使用</h2>
+        <p id="access-description">空間與物品預約、志願排課功能需要登入校務帳號。管院空間查詢仍可免登入瀏覽。</p>
+        <button class="button-primary" id="access-login" type="button">立即登入以使用此功能</button>
+      </article>
+    </section>
+  </main>
+
+  <div class="auth-modal" id="auth-modal" hidden>
+    <section class="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <div class="auth-heading">
+        <h2 id="auth-title">登入 / 註冊</h2>
+        <button class="close-button" id="close-auth" type="button" aria-label="關閉登入視窗">&times;</button>
+      </div>
+      <div class="tabs">
+        <button class="tab-btn active" id="tab-login" type="button" onclick="switchTab('login')">登入</button>
+        <button class="tab-btn" id="tab-register" type="button" onclick="switchTab('register')">註冊帳號</button>
+      </div>
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-username">學號 / 教職員編號</label>
+          <input type="text" id="login-username" required autocomplete="username" placeholder="請輸入帳號" />
+        </div>
+        <div class="form-group">
+          <label for="login-password">密碼</label>
+          <input type="password" id="login-password" required minlength="8" autocomplete="current-password" placeholder="至少 8 個字元" />
+        </div>
+        <div class="form-group">
+          <label for="login-captcha">4 碼數字驗證碼</label>
+          <div class="captcha-row">
+            <span id="captcha-code" class="captcha-code" aria-live="polite"></span>
+            <input type="text" id="login-captcha" required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="輸入驗證碼" />
+            <button type="button" class="captcha-refresh" id="captcha-refresh" aria-label="重新產生驗證碼">換一組</button>
+          </div>
+        </div>
+        <button type="submit" class="button-primary submit-btn">登入系統</button>
+      </form>
+      <form id="register-form" class="hidden">
+        <div class="form-group">
+          <label for="reg-username">學號 / 教職員編號</label>
+          <input type="text" id="reg-username" required autocomplete="username" placeholder="例如：113213022" />
+        </div>
+        <div class="form-group">
+          <label for="reg-name">姓名</label>
+          <input type="text" id="reg-name" required autocomplete="name" placeholder="請輸入真實姓名" />
+        </div>
+        <div class="form-group">
+          <label for="reg-email">電子信箱</label>
+          <input type="email" id="reg-email" required autocomplete="email" placeholder="example@mail1.ncnu.edu.tw" />
+        </div>
+        <div class="form-group">
+          <label for="reg-password">密碼</label>
+          <input type="password" id="reg-password" required minlength="8" autocomplete="new-password" placeholder="至少 8 個字元" />
+        </div>
+        <div class="form-group">
+          <label for="reg-role">身分別</label>
+          <select id="reg-role">
+            <option value="student">學生 (Student)</option>
+            <option value="teacher">教師 (Teacher)</option>
+          </select>
+        </div>
+        <button type="submit" class="button-primary submit-btn">送出註冊申請</button>
+      </form>
+      <div id="message" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+  <script src="js/integrated-app.js"></script>
+</body>
+</html>
