@@ -523,6 +523,43 @@
     }
     .embedded .user-bar { width: auto; }
     .embedded #timeFormatSegmented { display: inline-flex; }
+    body.student-view {
+      min-height: 0;
+      height: auto;
+      overflow: visible;
+    }
+    .student-view .main-layout {
+      width: 100%;
+      max-width: none;
+      margin: 0;
+      padding: 8px 16px 16px;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+      align-items: start;
+    }
+    .student-view #calendar-column {
+      display: block;
+      min-width: 0;
+    }
+    .student-view .calendar-card {
+      width: 100%;
+      margin: 0;
+    }
+    .student-view #period-grid-wrap {
+      min-height: unset;
+      overflow: visible;
+    }
+    .student-view #period-grid {
+      height: auto;
+      min-width: 0;
+      min-height: unset;
+      grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+      grid-template-rows: 52px repeat(12, minmax(80px, auto));
+    }
+    .student-view .period-weekday-header {
+      min-width: 0;
+      grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+    }
     @media (max-width: 640px) {
       .embedded header {
         align-items: center;
@@ -548,7 +585,7 @@
 
   <div class="main-layout">
     <!-- 左側欄：登記志願 / 新增排課表單 -->
-    <div>
+    <div id="schedule-sidebar">
       <div class="card" id="form-card">
         <h2 id="form-title">登記排課志願</h2>
         <form id="course-form">
@@ -632,7 +669,7 @@
     </div>
 
     <!-- 右側欄：衝堂偵測 + 自訂課表 -->
-    <div>
+    <div id="calendar-column">
       <!-- 管理員專用衝堂警告區 -->
       <div id="conflict-panel" class="conflict-box checking" aria-live="polite">
         <div class="conflict-title" id="conflict-summary">正在檢查排課與空間借用衝突...</div>
@@ -687,7 +724,7 @@
   </div>
 
   <!-- 課程清單 -->
-  <div class="card management-card">
+  <div class="card management-card" id="course-list-card">
     <div class="management-heading">
       <h2 id="course-list-title">課程清單</h2>
     </div>

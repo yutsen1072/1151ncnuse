@@ -238,7 +238,7 @@
       display: block;
       width: 100%;
       height: calc(100vh - 64px);
-      min-height: 520px;
+      min-height: 0;
       border: 0;
       background: var(--bg);
     }
@@ -410,6 +410,7 @@
       .brand { grid-column: 1; grid-row: 1; }
       .auth-actions { grid-column: 2; grid-row: 1; }
       .main-tabs { grid-column: 1 / -1; grid-row: 2; justify-content: center; }
+      #module-view { min-height: calc(100vh - 112px); }
       #module-frame { height: calc(100vh - 112px); }
     }
     @media (max-width: 600px) {
@@ -424,7 +425,8 @@
         overflow-x: auto;
       }
       .main-tab { flex: 1 0 auto; padding: 7px 10px; font-size: 12px; }
-      #module-frame { height: calc(100vh - 148px); min-height: 460px; }
+      #module-view { min-height: calc(100vh - 148px); }
+      #module-frame { height: calc(100vh - 148px); }
       .access-card { min-height: calc(100vh - 148px); padding: 16px; }
       .access-card article { padding: 28px 20px; }
       .notification-popover, .user-popover {

@@ -39,6 +39,8 @@ let activeScheduleView = "week";
 let editingCourse = null;
 let allClassrooms = [];
 let classroomLoadState = "loading";
+let studentContentObserver = null;
+let studentHeightReportPending = false;
 
 // 初始化頁面
 document.addEventListener("DOMContentLoaded", () => {
@@ -81,6 +83,33 @@ function showToast(msg, isError = false) {
   setTimeout(() => {
     toast.style.display = "none";
   }, displayDuration);
+}
+
+function reportStudentContentHeight() {
+  if (currentUser?.role !== "student" || window.parent === window || studentHeightReportPending) return;
+  studentHeightReportPending = true;
+  requestAnimationFrame(() => {
+    studentHeightReportPending = false;
+    const height = Math.ceil(Math.max(document.body.scrollHeight, document.documentElement.scrollHeight));
+    window.parent.postMessage(
+      { type: "ncnu:schedule-content-height", height },
+      location.protocol === "file:" ? "*" : location.origin,
+    );
+  });
+}
+
+function updateStudentContentObserver() {
+  const isEmbeddedStudent = currentUser?.role === "student" && window.parent !== window;
+  if (!isEmbeddedStudent) {
+    studentContentObserver?.disconnect();
+    studentContentObserver = null;
+    return;
+  }
+  if (!studentContentObserver && typeof ResizeObserver !== "undefined") {
+    studentContentObserver = new ResizeObserver(reportStudentContentHeight);
+    studentContentObserver.observe(document.body);
+  }
+  reportStudentContentHeight();
 }
 
 function timeToMinutes(value) {
@@ -238,6 +267,12 @@ function applyRoleUI() {
 
   const isAdmin = currentUser.role === "admin";
   const isTeacher = currentUser.role === "teacher";
+  const isStudent = currentUser.role === "student";
+  document.body.classList.toggle("student-view", isStudent);
+  updateStudentContentObserver();
+  document.getElementById("schedule-sidebar").classList.toggle("hidden", isStudent);
+  document.getElementById("course-list-card").classList.toggle("hidden", isStudent);
+  document.getElementById("conflict-panel").classList.toggle("hidden", isStudent);
   document.getElementById("recurring-schedule-section").classList.toggle("hidden", !isTeacher && !isAdmin);
   document.getElementById("course-list-title").textContent = isAdmin
     ? "全院課程"

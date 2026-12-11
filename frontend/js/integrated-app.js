@@ -341,6 +341,7 @@
 
   function updateView() {
     const user = readUser();
+    if (currentPage !== "schedule" || user?.role !== "student") frame.style.height = "";
     accountReviewTab.hidden = user?.role !== "admin";
     if (currentPage === "account-review" && user?.role !== "admin") {
       currentPage = "space";
@@ -588,6 +589,11 @@
       currentPage = "schedule";
       updateView();
       openAuth();
+    } else if (event.data?.type === "ncnu:schedule-content-height") {
+      const height = Number(event.data.height);
+      if (currentPage === "schedule" && readUser()?.role === "student" && Number.isFinite(height) && height > 0) {
+        frame.style.height = `${Math.ceil(height)}px`;
+      }
     } else if (event.data?.type === "ncnu:logout") {
       document.getElementById("logout").click();
     }
