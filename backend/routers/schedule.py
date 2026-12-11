@@ -266,6 +266,7 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
         for booking in existing_bookings:
             bookings_by_date.setdefault(booking.booking_date, []).append(booking)
 
+    schedule_conflicts = []
     for requested_date in requested_dates:
         week_number = (requested_date - SEMESTER_START_DATE).days // 7 + 1
         date_label = (
@@ -283,17 +284,21 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
                         conflict_reasons.append("教室時段重疊")
                     if conflict_reasons:
                         reason = "、".join(conflict_reasons)
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"{date_label}與現有課程衝突：{existing_course.course_name}（{reason}）",
+                        schedule_conflicts.append(
+                            f"{date_label}與現有課程「{existing_course.course_name}」衝突（{reason}）"
                         )
 
         for booking in bookings_by_date.get(requested_date, []):
             if payload.start_time < booking.end_time and payload.end_time > booking.start_time:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"{date_label}與現有已核准空間借用衝突：{booking.purpose or '未命名活動'}",
+                schedule_conflicts.append(
+                    f"{date_label}與已核准空間借用「{booking.purpose or '未命名活動'}」衝突"
                 )
+
+    if schedule_conflicts:
+        raise HTTPException(
+            status_code=400,
+            detail="以下週次無法排課：" + "；".join(schedule_conflicts),
+        )
 
     course_data = payload.model_dump(exclude={"dates"})
     new_courses = [
@@ -301,7 +306,6 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
             **{
                 **course_data,
                 "course_date": requested_date,
-                **({"status": "pending"} if recurring_dates else {}),
             }
         )
         for requested_date in requested_dates
@@ -310,7 +314,10 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
     session.commit()
     for new_course in new_courses:
         session.refresh(new_course)
-    message = "課程登記成功" if not recurring_dates else f"課程志願已批次登記，共 {len(new_courses)} 筆"
+    if payload.status == "confirmed":
+        message = "課程已排入課表" if not recurring_dates else f"課程已排入課表，共 {len(new_courses)} 筆"
+    else:
+        message = "課程登記成功" if not recurring_dates else f"課程志願已批次登記，共 {len(new_courses)} 筆"
     return {"message": message, "course": new_courses[0], "courses": new_courses}
 
 

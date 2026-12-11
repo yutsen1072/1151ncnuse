@@ -77,9 +77,10 @@ function showToast(msg, isError = false) {
   toast.textContent = msg;
   toast.style.background = isError ? "#D38882" : "#7F988D";
   toast.style.display = "block";
+  const displayDuration = Math.max(3200, Math.min(12000, 3200 + msg.length * 35));
   setTimeout(() => {
     toast.style.display = "none";
-  }, 3200);
+  }, displayDuration);
 }
 
 function timeToMinutes(value) {
@@ -237,11 +238,11 @@ function applyRoleUI() {
 
   const isAdmin = currentUser.role === "admin";
   const isTeacher = currentUser.role === "teacher";
-  document.getElementById("recurring-schedule-section").classList.toggle("hidden", !isTeacher);
+  document.getElementById("recurring-schedule-section").classList.toggle("hidden", !isTeacher && !isAdmin);
   document.getElementById("course-list-title").textContent = isAdmin
     ? "全院課程"
     : isTeacher ? "我的課程" : "課程清單";
-  if (!isTeacher) resetRecurringWeekSelection();
+  if (!isTeacher && !isAdmin) resetRecurringWeekSelection();
 
   // 學生僅能瀏覽日曆，隱藏新增表單與衝突明細
   document.getElementById("form-card").classList.toggle("hidden", !isAdmin && !isTeacher);
@@ -1380,7 +1381,8 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
     showToast("請從教室清單選擇教室，或清空欄位保留待定", true);
     return;
   }
-  const selectedWeeks = !editingCourse && currentUser.role === "teacher" ? getSelectedWeeks() : [];
+  const selectedWeeks =
+    !editingCourse && ["teacher", "admin"].includes(currentUser.role) ? getSelectedWeeks() : [];
   const recurringDates = selectedWeeks.length
     ? getSemesterDates(selectedWeeks, document.getElementById("course-date").value)
     : null;
@@ -1416,7 +1418,9 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
     }
 
     if (recurringDates) {
-      showToast(`已成功登記${formatSelectedWeekRange(selectedWeeks)}共 ${recurringDates.length} 筆排課志願（待審核）`);
+      showToast(currentUser.role === "admin"
+        ? `已直接排入課表：${formatSelectedWeekRange(selectedWeeks)}共 ${recurringDates.length} 筆`
+        : `已成功登記${formatSelectedWeekRange(selectedWeeks)}共 ${recurringDates.length} 筆排課志願（待審核）`);
     } else {
       showToast(data.message || "課程登記成功");
     }
