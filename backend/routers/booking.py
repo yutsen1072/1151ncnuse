@@ -667,7 +667,7 @@ def handover_booking(
     if not booking:
         raise HTTPException(status_code=404, detail="找不到該筆借用紀錄")
 
-    now_ts = datetime.now()
+    now_ts = datetime.now(timezone.utc)
 
     if payload.action == "checkout":
         if booking["status"] != "approved":
@@ -698,6 +698,7 @@ def handover_booking(
                 """
                 UPDATE bookings
                 SET status = 'returned',
+                    checked_out_at = COALESCE(checked_out_at, :now_ts),
                     returned_at = :now_ts
                 WHERE id = :bid
                 RETURNING *

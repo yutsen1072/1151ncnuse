@@ -1,4 +1,5 @@
-﻿import sys
+from contextlib import asynccontextmanager
+import sys
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -11,7 +12,14 @@ if project_root not in sys.path:
 from backend.database import ensure_booking_review_columns
 from backend.routers import auth, booking
 
-app = FastAPI(title="管院空間與排課整合系統 API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    ensure_booking_review_columns()
+    yield
+
+
+app = FastAPI(title="管院空間與排課整合系統 API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -23,7 +31,6 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(booking.router, prefix="/api")
-app.add_event_handler("startup", ensure_booking_review_columns)
 
 
 @app.get("/")

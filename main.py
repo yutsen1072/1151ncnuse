@@ -1,12 +1,21 @@
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, select
 
-from backend.database import get_session
+from backend.database import ensure_booking_review_columns, get_session
 from backend.models import Classroom, User
 from backend.routers import auth, booking, bookings, schedule
 
-app = FastAPI(title="管院空間與排課整合系統 API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    ensure_booking_review_columns()
+    yield
+
+
+app = FastAPI(title="管院空間與排課整合系統 API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

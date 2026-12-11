@@ -501,16 +501,20 @@ tbody tr:last-child td {
 .status-approved {
   background: var(--primary-soft);
   color: #324A3E;
+  border: 1px solid #C8DDD2;
 }
 
 .status-checked_out {
-  background: #E6F0EB;
-  color: #324A3E;
+  background: var(--info-soft);
+  color: var(--info-text);
+  border: 1px solid #D8CFE3;
 }
 
-.status-returned {
-  background: #E6F0EB;
-  color: #324A3E;
+.status-returned,
+.status-completed {
+  background: #DCE6ED;
+  color: #3B5568;
+  border: 1px solid #C2D2DE;
 }
 
 .status-rejected {
@@ -521,6 +525,57 @@ tbody tr:last-child td {
 .status-cancelled {
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.status-cell-group {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.overdue-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #F7E3D4;
+  color: #9A4D1C;
+  border: 1px solid #E8C3A8;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.booking-time-main {
+  white-space: nowrap;
+}
+
+.booking-handover-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.handover-time-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: #4E5E56;
+  background: #EDF2EF;
+  border: 1px solid #D8E3DC;
+  white-space: nowrap;
+}
+
+.handover-time-pill.is-returned {
+  color: #234B36;
+  background: #DFF0E6;
+  border-color: #B4D7C3;
 }
 
 .action-group {

@@ -2,11 +2,81 @@
 const AUTH_API = `${API_ROOT}/auth`;
 const BOOKING_API = `${API_ROOT}/bookings`;
 const PENDING_BOOKING_KEY = "pending_booking_room";
+const OVERDUE_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 
 let currentUser = null;
 let currentToken = null;
 let pendingRoomSelection = null;
 let weeklyRequestSequence = 0;
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function parseTimestamp(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? null : date;
+}
+
+function formatDateTimeShort(value) {
+  const date = parseTimestamp(value);
+  if (!date) return "";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${month}/${day} ${hours}:${minutes}`;
+}
+
+function formatDateTimeFull(value) {
+  const date = parseTimestamp(value);
+  return date ? date.toLocaleString("zh-TW", { hour12: false }) : "";
+}
+
+function getBookingBorrowedAt(booking) {
+  return booking?.checked_out_at || booking?.item_borrowed_at || null;
+}
+
+function getBookingReturnedAt(booking) {
+  return booking?.returned_at || booking?.item_returned_at || null;
+}
+
+function isCompletedStatus(status) {
+  return ["returned", "completed"].includes(String(status || "").toLowerCase());
+}
+
+function isBookingOverdue24h(booking, nowMs = Date.now()) {
+  if (!booking) return false;
+  const items = Array.isArray(booking.items) ? booking.items : [];
+  if (items.length === 0) return false;
+
+  if (getBookingReturnedAt(booking)) return false;
+  const status = String(booking.status || "").toLowerCase();
+  if (["rejected", "cancelled", "returned", "completed"].includes(status)) {
+    return false;
+  }
+
+  const bookingStartIso =
+    booking.booking_date && booking.start_time
+      ? `${booking.booking_date}T${String(booking.start_time).slice(0, 8)}`
+      : null;
+
+  const candidates = [
+    getBookingBorrowedAt(booking),
+    bookingStartIso,
+    booking.created_at,
+  ];
+  const referenceDate = candidates.map(parseTimestamp).find(Boolean);
+  if (!referenceDate) return false;
+
+  return nowMs - referenceDate.getTime() >= OVERDUE_THRESHOLD_MS;
+}
 
 function loadStoredUser() {
   try {
@@ -141,17 +211,19 @@ function getSelectedPurpose() {
 }
 
 function formatStatusBadge(status) {
+  const normalized = String(status || "").toLowerCase();
   const map = {
     pending: "待審核",
     approved: "已核准",
     checked_out: "已領用",
     returned: "已歸還",
+    completed: "已完成",
     rejected: "已退件",
     cancelled: "已取消",
   };
-  const label = map[status] || status || "-";
-  const cls = map[status] ? `status-${status}` : "status-returned";
-  return `<span class="status-badge ${cls}">${label}</span>`;
+  const label = map[normalized] || status || "-";
+  const cls = map[normalized] ? `status-${normalized}` : "status-returned";
+  return `<span class="status-badge ${cls}">${escapeHtml(label)}</span>`;
 }
 
 async function handleLogin(e) {
@@ -491,18 +563,46 @@ async function loadBookings() {
 
       const itemsMarkup =
         (b.items || [])
-          .map((i) => `<span class="item-unit">${i.item_name}x${i.quantity}</span>`)
+          .map((i) => `<span class="item-unit">${escapeHtml(i.item_name)}x${escapeHtml(i.quantity)}</span>`)
           .join(", ") || "-";
+
+      const borrowedAt = getBookingBorrowedAt(b);
+      const returnedAt = getBookingReturnedAt(b);
+      const isOverdue = isBookingOverdue24h(b);
+
+      const handoverParts = [];
+      if (borrowedAt) {
+        handoverParts.push(
+          `<span class="handover-time-pill" title="借出時間：${escapeHtml(formatDateTimeFull(borrowedAt))}">借出 ${escapeHtml(formatDateTimeShort(borrowedAt))}</span>`
+        );
+      }
+      if (returnedAt) {
+        handoverParts.push(
+          `<span class="handover-time-pill is-returned" title="歸還時間：${escapeHtml(formatDateTimeFull(returnedAt))}">歸還 ${escapeHtml(formatDateTimeShort(returnedAt))}</span>`
+        );
+      }
+      const handoverHtml = handoverParts.length
+        ? `<div class="booking-handover-meta">${handoverParts.join("")}</div>`
+        : "";
+
+      const statusCellHtml = `<div class="status-cell-group">${formatStatusBadge(b.status)}${
+        isOverdue
+          ? `<span class="overdue-badge" title="借用物品已超過 24 小時尚未歸還">逾 24h 未歸還</span>`
+          : ""
+      }</div>`;
 
       return `
         <tr>
           <td>#${b.id}</td>
-          <td>${b.borrower_name || ""}</td>
-          <td>${b.room_code || ""}</td>
-          <td>${b.booking_date} ${(b.start_time || "").slice(0, 5)}-${(b.end_time || "").slice(0, 5)}</td>
+          <td>${escapeHtml(b.borrower_name || "")}</td>
+          <td>${escapeHtml(b.room_code || "")}</td>
+          <td>
+            <div class="booking-time-main">${escapeHtml(b.booking_date)} ${escapeHtml((b.start_time || "").slice(0, 5))}-${escapeHtml((b.end_time || "").slice(0, 5))}</div>
+            ${handoverHtml}
+          </td>
           <td class="items-cell">${itemsMarkup}</td>
-          <td class="purpose-cell">${b.purpose || ""}</td>
-          <td>${formatStatusBadge(b.status)}</td>
+          <td class="purpose-cell">${escapeHtml(b.purpose || "")}</td>
+          <td>${statusCellHtml}</td>
           <td>${actions}</td>
         </tr>`;
     })
@@ -523,11 +623,19 @@ async function handleAction(id, kind, action) {
   }
 
   try {
-    await apiFetch(`${BOOKING_API}/${id}/${kind}`, {
+    const updated = await apiFetch(`${BOOKING_API}/${id}/${kind}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
-    setMsg("操作成功！");
+    if (kind === "handover" && action === "checkout") {
+      const t = formatDateTimeFull(getBookingBorrowedAt(updated));
+      setMsg(t ? `已完成領用登記（借出時間：${t}）。` : "已完成領用登記！");
+    } else if (kind === "handover" && action === "return") {
+      const t = formatDateTimeFull(getBookingReturnedAt(updated));
+      setMsg(t ? `已完成歸還登記（歸還時間：${t}）。` : "已完成歸還登記！");
+    } else {
+      setMsg("操作成功！");
+    }
     await loadBookings();
     await loadWeeklySchedule();
   } catch (err) {

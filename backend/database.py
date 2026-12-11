@@ -44,6 +44,8 @@ def ensure_booking_review_columns(database_engine=None):
         "review_note": "TEXT NULL",
         "reject_reason": "TEXT NULL",
         "cancel_reason": "TEXT NULL",
+        "checked_out_at": "TIMESTAMP NULL",
+        "returned_at": "TIMESTAMP NULL",
     }
     with target_engine.begin() as connection:
         if target_engine.dialect.name == "postgresql":
