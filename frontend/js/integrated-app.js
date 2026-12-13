@@ -1,7 +1,7 @@
 (() => {
   const frame = document.getElementById("module-frame");
-  const adminPanel = document.getElementById("admin-users");
-  const accountReviewTab = document.getElementById("account-review-tab");
+  const otherPanel = document.getElementById("other-panel");
+  const otherTab = document.getElementById("other-tab");
   const apiRoot = window.location.protocol === "file:" ? "http://127.0.0.1:8000/api" : "/api";
   const bookingApi = `${apiRoot}/bookings`;
   const accessCard = document.getElementById("access-card");
@@ -29,7 +29,7 @@
     space: { src: "space-query.html?embedded=1", title: "管院空間查詢", requiresLogin: false },
     booking: { src: "booking.html?embedded=1", title: "空間與物品預約", requiresLogin: true },
     schedule: { src: "schedule.html?embedded=1", title: "志願排課系統", requiresLogin: true },
-    "account-review": { title: "帳號審核", requiresLogin: true, requiresAdmin: true },
+    other: { title: "其他功能", requiresLogin: true, requiresAdmin: true },
   };
 
   let currentPage = "space";
@@ -343,8 +343,9 @@
   function updateView() {
     const user = readUser();
     if (currentPage !== "schedule" || user?.role !== "student") frame.style.height = "";
-    accountReviewTab.hidden = user?.role !== "admin";
-    if (currentPage === "account-review" && user?.role !== "admin") {
+    const isAdmin = user?.role === "admin";
+    if (otherTab) otherTab.hidden = !isAdmin;
+    if (currentPage === "other" && !isAdmin) {
       currentPage = "space";
     }
 
@@ -361,22 +362,29 @@
       return;
     }
 
-    if (currentPage === "account-review") {
-      frame.hidden = true;
-      accessCard.hidden = true;
-      adminPanel.hidden = false;
-      return;
-    }
-
-    adminPanel.hidden = true;
     if (module.requiresLogin && !user) {
       frame.hidden = true;
+      if (otherPanel) otherPanel.hidden = true;
       accessCard.hidden = false;
-      accessTitle.textContent = currentPage === "booking" ? "登入後即可預約空間與物品" : "登入後即可使用志願排課系統";
+      accessTitle.textContent =
+        currentPage === "booking"
+          ? "登入後即可預約空間與物品"
+          : currentPage === "other"
+            ? "登入後即可使用其他功能"
+            : "登入後即可使用志願排課系統";
       accessDescription.textContent = "此功能需要使用校務帳號登入。管院空間查詢仍可免登入瀏覽教室、平面圖與 360° 全景。";
       return;
     }
 
+    if (currentPage === "other") {
+      frame.hidden = true;
+      accessCard.hidden = true;
+      if (otherPanel) otherPanel.hidden = false;
+      window.dispatchEvent(new CustomEvent("other-panel-opened", { detail: { user } }));
+      return;
+    }
+
+    if (otherPanel) otherPanel.hidden = true;
     accessCard.hidden = true;
     frame.hidden = false;
     frame.title = module.title;

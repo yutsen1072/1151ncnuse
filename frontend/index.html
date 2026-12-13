@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400&family=Plus+Jakarta+Sans:wght@700&display=swap" rel="stylesheet">
+  <script src="js/xlsx.full.min.js"></script>
   <style>
     :root {
       --font-heading: 'Plus Jakarta Sans', 'Noto Sans TC', sans-serif;
@@ -453,6 +454,176 @@
     .admin-status-active { color: #324A3E; background: #E6F0EB; }
     .admin-status-rejected { color: #8F3D37; background: #F9DFDD; }
 
+    .other-panel {
+      max-width: 1240px;
+      margin: 22px auto;
+      padding: 0 20px 28px;
+    }
+    .other-panel[hidden] { display: none; }
+    .other-layout {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .other-sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+    .other-nav-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 10px 13px;
+      color: var(--muted);
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      white-space: nowrap;
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .other-nav-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #7A5C29;
+      background: #F9EED7;
+    }
+    .other-nav-badge[hidden] { display: none; }
+    .other-nav-btn.active .other-nav-badge {
+      color: #324A3E;
+      background: #fff;
+    }
+    .other-nav-btn:hover {
+      color: var(--text);
+      background: #F8F7F4;
+    }
+    .other-nav-btn.active {
+      color: #fff;
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+    .other-content { min-width: 0; }
+    .other-tab-pane[hidden] { display: none; }
+    .other-card {
+      padding: 22px 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+    .other-card + .other-card { margin-top: 16px; }
+    .other-card h2 {
+      margin: 0 0 6px;
+      font-family: var(--font-heading);
+      font-size: 18px;
+    }
+    .other-card-desc {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .other-info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin: 0;
+    }
+    .other-info-item {
+      padding: 12px 14px;
+      background: #F8F7F4;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .other-info-item dt { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+    .other-info-item dd { margin: 0; font-size: 14px; font-weight: 700; color: var(--text); }
+    .other-password-form {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    .other-password-form .form-group { margin: 0; }
+    .other-stat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .other-stat-card {
+      padding: 14px 16px;
+      background: #F8F7F4;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .other-stat-label { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+    .other-stat-value {
+      font-family: var(--font-heading);
+      font-size: 22px;
+      font-weight: 700;
+      color: #324A3E;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+    }
+    .other-stat-value.small-text { font-size: 14px; font-weight: 600; }
+    .other-filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .other-filter-bar select,
+    .other-filter-bar input {
+      min-height: 38px;
+      padding: 7px 11px;
+      color: var(--text);
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .other-filter-bar input { flex: 1 1 200px; min-width: 160px; }
+    .other-export-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .other-report-summary {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    @media (max-width: 780px) {
+      .other-panel { padding: 0 12px 20px; }
+      .other-layout { grid-template-columns: 1fr; gap: 12px; }
+      .other-sidebar {
+        flex-direction: row;
+        overflow-x: auto;
+        padding: 8px;
+      }
+      .other-nav-btn { width: auto; flex: 0 0 auto; }
+    }
+
     @media (max-width: 980px) {
       .navbar { grid-template-columns: 1fr auto; gap: 8px 14px; padding: 8px 14px; }
       .brand { grid-column: 1; grid-row: 1; }
@@ -494,9 +665,7 @@
       <button class="main-tab active" type="button" data-page="space">管院空間查詢</button>
       <button class="main-tab" type="button" data-page="booking">空間與物品預約</button>
       <button class="main-tab" type="button" data-page="schedule">志願排課系統</button>
-      <button class="main-tab" id="account-review-tab" type="button" data-page="account-review" hidden>
-        帳號審核<span class="main-tab-count" id="pending-user-count" hidden>0</span>
-      </button>
+      <button class="main-tab" id="other-tab" type="button" data-page="other" hidden>其他</button>
     </nav>
     <div class="auth-actions">
       <button class="button-primary" id="open-auth" type="button">登入 / 註冊</button>
@@ -544,25 +713,112 @@
   </header>
 
   <main id="module-view">
-    <section class="admin-panel" id="admin-users" hidden aria-labelledby="admin-users-title">
-      <h2 id="admin-users-title">待審核帳號</h2>
-      <p>核准後，使用者即可使用已開通的系統功能。</p>
-      <p class="admin-message" id="admin-message" role="status" aria-live="polite"></p>
-      <div class="admin-table-wrap">
-        <table class="admin-table">
-          <thead>
-            <tr>
-              <th>帳號</th>
-              <th>姓名</th>
-              <th>信箱</th>
-              <th>身分別</th>
-              <th>註冊時間</th>
-              <th>目前狀態</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="pending-users"></tbody>
-        </table>
+    <section class="other-panel" id="other-panel" hidden aria-label="其他功能">
+      <div class="other-layout">
+        <aside class="other-sidebar" role="tablist" aria-label="其他功能選單">
+          <button type="button" class="other-nav-btn active" role="tab" aria-selected="true" data-other-tab="account">帳號檢視與密碼</button>
+          <button type="button" class="other-nav-btn" id="other-account-review-nav" role="tab" aria-selected="false" data-other-tab="account-review">
+            <span>帳號審核</span>
+            <span class="other-nav-badge" id="pending-user-count" hidden>0</span>
+          </button>
+          <button type="button" class="other-nav-btn" id="other-reports-nav" role="tab" aria-selected="false" data-other-tab="reports" hidden>借用統計與報表匯出</button>
+          <button type="button" class="other-nav-btn" role="tab" aria-selected="false" data-other-tab="info">系統資訊與說明</button>
+        </aside>
+        <div class="other-content">
+          <section class="other-tab-pane" id="other-tab-account" role="tabpanel">
+            <article class="other-card">
+              <h2>帳號基本資料</h2>
+              <p class="other-card-desc">檢視目前登入帳號資訊與權限身分。</p>
+              <dl class="other-info-grid">
+                <div class="other-info-item"><dt>姓名</dt><dd id="other-user-name">-</dd></div>
+                <div class="other-info-item"><dt>帳號 / 學號</dt><dd id="other-user-username">-</dd></div>
+                <div class="other-info-item"><dt>系統編號</dt><dd id="other-user-id">-</dd></div>
+                <div class="other-info-item"><dt>身分角色</dt><dd id="other-user-role">-</dd></div>
+              </dl>
+            </article>
+            <article class="other-card">
+              <h2>修改登入密碼</h2>
+              <p class="other-card-desc">更新後將以 bcrypt 加鹽雜湊儲存，並自動更新本機登入憑證。</p>
+              <form class="other-password-form" id="other-change-password-form">
+                <div class="form-group">
+                  <label for="other-old-password">目前密碼</label>
+                  <input type="password" id="other-old-password" required autocomplete="current-password" placeholder="請輸入目前密碼" />
+                </div>
+                <div class="form-group">
+                  <label for="other-new-password">新密碼</label>
+                  <input type="password" id="other-new-password" required minlength="8" autocomplete="new-password" placeholder="至少 8 個字元" />
+                </div>
+                <div class="form-group">
+                  <label for="other-confirm-password">確認新密碼</label>
+                  <input type="password" id="other-confirm-password" required minlength="8" autocomplete="new-password" placeholder="再次輸入新密碼" />
+                </div>
+                <button type="submit" class="button-primary" id="other-change-password-btn">更新密碼</button>
+              </form>
+              <p class="user-password-msg" id="other-change-password-msg" role="status" aria-live="polite" style="margin-top:10px;"></p>
+            </article>
+          </section>
+
+          <section class="other-tab-pane" id="other-tab-account-review" role="tabpanel" hidden>
+            <article class="other-card" id="admin-users" aria-labelledby="admin-users-title">
+              <h2 id="admin-users-title">待審核帳號</h2>
+              <p class="other-card-desc">核准後，使用者即可使用已開通的系統功能。</p>
+              <p class="admin-message" id="admin-message" role="status" aria-live="polite"></p>
+              <div class="admin-table-wrap">
+                <table class="admin-table">
+                  <thead>
+                    <tr>
+                      <th>帳號</th>
+                      <th>姓名</th>
+                      <th>信箱</th>
+                      <th>身分別</th>
+                      <th>註冊時間</th>
+                      <th>目前狀態</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="pending-users"></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <section class="other-tab-pane" id="other-tab-reports" role="tabpanel" hidden>
+            <article class="other-card">
+              <h2 id="other-report-title">借用統計與報表匯出</h2>
+              <p class="other-card-desc" id="other-report-desc">載入借用統計摘要並依篩選條件匯出報表。</p>
+              <div class="other-stat-grid" id="other-stat-grid"></div>
+              <div class="other-filter-bar">
+                <select id="other-report-status" aria-label="依狀態篩選">
+                  <option value="all">全部狀態</option>
+                  <option value="pending">待審核</option>
+                  <option value="approved">已核准</option>
+                  <option value="checked_out">使用中（未歸還）</option>
+                  <option value="returned">已歸還</option>
+                  <option value="rejected">已退件</option>
+                  <option value="cancelled">已取消</option>
+                </select>
+                <input type="search" id="other-report-keyword" placeholder="搜尋教室代號、事由或申請人..." />
+                <div class="other-export-actions">
+                  <button type="button" class="button-secondary" id="other-export-csv">匯出 CSV</button>
+                  <button type="button" class="button-primary" id="other-export-xlsx">匯出 Excel（.xlsx）</button>
+                </div>
+              </div>
+              <p class="other-report-summary" id="other-report-summary">正在讀取借用紀錄...</p>
+            </article>
+          </section>
+
+          <section class="other-tab-pane" id="other-tab-info" role="tabpanel" hidden>
+            <article class="other-card">
+              <h2>系統模組與安全說明</h2>
+              <p class="other-card-desc">國立暨南國際大學管理學院空間查詢、借用預約與志願排課整合平台。</p>
+              <dl class="other-info-grid">
+                <div class="other-info-item"><dt>管院空間資料</dt><dd>41 間管理學院空間（B1–5F）</dd></div>
+                <div class="other-info-item"><dt>密碼安全機制</dt><dd>bcrypt 加鹽雜湊（cost=10）</dd></div>
+                <div class="other-info-item"><dt>課表匯出支援</dt><dd>於「志願排課系統」匯出 .xlsx</dd></div>
+              </dl>
+            </article>
+          </section>
+        </div>
       </div>
     </section>
     <iframe id="module-frame" title="管院空間查詢" src="space-query.html?embedded=1"></iframe>

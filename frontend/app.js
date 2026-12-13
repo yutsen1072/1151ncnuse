@@ -257,9 +257,7 @@ async function approveUser(userId, button) {
 }
 
 async function refreshAdminPanel(user) {
-  const panel = document.getElementById("admin-users");
   const isAdmin = user?.role === "admin";
-  panel.hidden = !isAdmin;
   if (!isAdmin) return;
 
   try {
@@ -292,16 +290,17 @@ document.querySelectorAll(".demo-pill-btn[data-demo-role]").forEach((btn) => {
   });
 });
 
-// 個人中心：修改密碼表單送出
-const changePasswordForm = document.getElementById("change-password-form");
-if (changePasswordForm) {
-  changePasswordForm.addEventListener("submit", async (e) => {
+// 個人中心：共用修改密碼邏輯
+function bindChangePasswordForm({ formId, oldId, newId, confirmId, btnId, msgId }) {
+  const form = document.getElementById(formId);
+  if (!form) return;
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const oldPassword = document.getElementById("old-password").value;
-    const newPassword = document.getElementById("new-password").value;
-    const confirmPassword = document.getElementById("confirm-new-password").value;
-    const msgEl = document.getElementById("change-password-msg");
-    const submitBtn = document.getElementById("change-password-btn");
+    const oldPassword = document.getElementById(oldId).value;
+    const newPassword = document.getElementById(newId).value;
+    const confirmPassword = document.getElementById(confirmId).value;
+    const msgEl = document.getElementById(msgId);
+    const submitBtn = document.getElementById(btnId);
 
     const setPasswordMsg = (text, ok) => {
       msgEl.textContent = text;
@@ -354,7 +353,7 @@ if (changePasswordForm) {
       }
 
       setPasswordMsg(data.message || "密碼已更新", true);
-      changePasswordForm.reset();
+      form.reset();
     } catch (err) {
       setPasswordMsg("無法連線至後端伺服器，請稍後再試。", false);
     } finally {
@@ -363,6 +362,244 @@ if (changePasswordForm) {
     }
   });
 }
+
+bindChangePasswordForm({
+  formId: "change-password-form",
+  oldId: "old-password",
+  newId: "new-password",
+  confirmId: "confirm-new-password",
+  btnId: "change-password-btn",
+  msgId: "change-password-msg",
+});
+
+bindChangePasswordForm({
+  formId: "other-change-password-form",
+  oldId: "other-old-password",
+  newId: "other-new-password",
+  confirmId: "other-confirm-password",
+  btnId: "other-change-password-btn",
+  msgId: "other-change-password-msg",
+});
+
+// 「其他」分頁：左側選單切換、帳號檢視、借用統計與報表匯出
+let otherBookingsCache = [];
+
+function getOtherBookingHeaders(user) {
+  const headers = getAdminHeaders();
+  if (user?.id != null) headers["X-Dev-User-Id"] = String(user.id);
+  return headers;
+}
+
+function isBookingOverdue24hSimple(b) {
+  const items = Array.isArray(b?.items) ? b.items : [];
+  if (!items.length || b?.returned_at) return false;
+  const st = String(b?.status || "").toLowerCase();
+  if (["rejected", "cancelled", "returned", "completed"].includes(st)) return false;
+  const refStr = b.checked_out_at || (b.booking_date && b.start_time ? `${b.booking_date}T${String(b.start_time).slice(0, 8)}` : b.created_at);
+  if (!refStr) return false;
+  const refDate = new Date(refStr);
+  if (Number.isNaN(refDate.valueOf())) return false;
+  return Date.now() - refDate.getTime() >= 24 * 60 * 60 * 1000;
+}
+
+function getFilteredOtherBookings() {
+  const statusFilter = document.getElementById("other-report-status")?.value || "all";
+  const keyword = (document.getElementById("other-report-keyword")?.value || "").trim().toLowerCase();
+  return otherBookingsCache.filter((b) => {
+    if (statusFilter !== "all" && b.status !== statusFilter) return false;
+    if (keyword) {
+      const hay = `${b.room_code || ""} ${b.purpose || ""} ${b.user_name || ""} ${b.username || ""}`.toLowerCase();
+      if (!hay.includes(keyword)) return false;
+    }
+    return true;
+  });
+}
+
+function switchOtherTab(target) {
+  document.querySelectorAll(".other-nav-btn[data-other-tab]").forEach((b) => {
+    const isActive = b.dataset.otherTab === target;
+    b.classList.toggle("active", isActive);
+    b.setAttribute("aria-selected", String(isActive));
+  });
+  document.querySelectorAll(".other-tab-pane").forEach((pane) => {
+    pane.hidden = pane.id !== `other-tab-${target}`;
+  });
+}
+
+function renderOtherReportStats(user) {
+  const grid = document.getElementById("other-stat-grid");
+  const summary = document.getElementById("other-report-summary");
+  if (!grid || !summary) return;
+  grid.replaceChildren();
+
+  if (user?.role !== "admin") return;
+
+  const records = otherBookingsCache;
+  const totalCount = records.length;
+  const unreturnedCount = records.filter((b) => b.status === "checked_out" && !b.returned_at).length;
+  const overdueCount = records.filter(isBookingOverdue24hSimple).length;
+  const roomCounts = new Map();
+  records.forEach((b) => {
+    if (b.room_code) roomCounts.set(b.room_code, (roomCounts.get(b.room_code) || 0) + 1);
+  });
+  const topRooms = [...roomCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([code, count], idx) => `${idx + 1}. ${code} (${count})`)
+    .join("、") || "尚無資料";
+
+  const cards = [
+    { label: "累計借用次數", value: `${totalCount} 筆` },
+    { label: "借出未歸還件數", value: `${unreturnedCount} 筆` },
+    { label: "逾期超過 24 小時", value: `${overdueCount} 筆` },
+    { label: "熱門空間 Top 1～3", value: topRooms, small: true },
+  ];
+
+  cards.forEach((c) => {
+    const card = document.createElement("div");
+    card.className = "other-stat-card";
+    const lbl = document.createElement("div");
+    lbl.className = "other-stat-label";
+    lbl.textContent = c.label;
+    const val = document.createElement("div");
+    val.className = `other-stat-value${c.small ? " small-text" : ""}`;
+    val.textContent = c.value;
+    card.append(lbl, val);
+    grid.appendChild(card);
+  });
+
+  const filtered = getFilteredOtherBookings();
+  summary.textContent = `符合目前篩選條件共 ${filtered.length} 筆借用紀錄（總計 ${records.length} 筆）。`;
+}
+
+async function refreshOtherPanel(user) {
+  const activeUser = user || getStoredUser();
+  if (!activeUser) return;
+  const roleMap = { student: "學生", teacher: "老師", admin: "管理員" };
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setText("other-user-name", activeUser.name || "-");
+  setText("other-user-username", activeUser.username || "-");
+  setText("other-user-id", activeUser.id != null ? `#${activeUser.id}` : "-");
+  setText("other-user-role", roleMap[activeUser.role] || activeUser.role || "-");
+
+  const isAdmin = activeUser.role === "admin";
+  const reportsNavBtn = document.getElementById("other-reports-nav");
+  if (reportsNavBtn) reportsNavBtn.hidden = !isAdmin;
+  if (!isAdmin) {
+    otherBookingsCache = [];
+    const reportsPane = document.getElementById("other-tab-reports");
+    if (reportsPane && !reportsPane.hidden) switchOtherTab("account");
+    return;
+  }
+
+  const summary = document.getElementById("other-report-summary");
+  try {
+    const bookingApiUrl = `${window.location.protocol === "file:" ? "http://127.0.0.1:8000/api" : "/api"}/bookings`;
+    const res = await fetch(bookingApiUrl, { headers: getOtherBookingHeaders(activeUser) });
+    const data = await res.json().catch(() => []);
+    if (!res.ok) throw new Error(data.detail || "讀取借用統計失敗");
+    const list = Array.isArray(data) ? data : data.data || data.bookings || [];
+    otherBookingsCache = list;
+    renderOtherReportStats(activeUser);
+  } catch (err) {
+    if (summary) summary.textContent = err.message || "無法載入借用統計資料。";
+  }
+}
+
+document.querySelectorAll(".other-nav-btn[data-other-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (btn.hidden) return;
+    switchOtherTab(btn.dataset.otherTab);
+  });
+});
+
+document.getElementById("other-report-status")?.addEventListener("change", () => renderOtherReportStats(getStoredUser()));
+document.getElementById("other-report-keyword")?.addEventListener("input", () => renderOtherReportStats(getStoredUser()));
+
+function buildBookingExportRows(records) {
+  const statusLabels = {
+    pending: "待審核",
+    approved: "已核准",
+    checked_out: "使用中",
+    returned: "已歸還",
+    rejected: "已退件",
+    cancelled: "已取消",
+  };
+  const header = ["單號", "教室", "日期", "開始時間", "結束時間", "事由", "申請人", "狀態", "借用物品"];
+  const rows = records.map((b) => {
+    const itemsText = (Array.isArray(b.items) ? b.items : [])
+      .map((it) => `${it.item_name || it.name || "物品"}×${it.quantity ?? 1}`)
+      .join("、") || "-";
+    return [
+      b.id ?? "",
+      b.room_code || "",
+      b.booking_date || "",
+      String(b.start_time || "").slice(0, 5),
+      String(b.end_time || "").slice(0, 5),
+      b.purpose || "",
+      b.user_name || b.username || "",
+      statusLabels[b.status] || b.status || "",
+      itemsText,
+    ];
+  });
+  return { header, rows };
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+document.getElementById("other-export-csv")?.addEventListener("click", () => {
+  if (getStoredUser()?.role !== "admin") return;
+  const filtered = getFilteredOtherBookings();
+  const { header, rows } = buildBookingExportRows(filtered);
+  const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csvContent = "\uFEFF" + [header, ...rows].map((r) => r.map(csvEscape).join(",")).join("\r\n");
+  const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  triggerBlobDownload(new Blob([csvContent], { type: "text/csv;charset=utf-8;" }), `1151_借用報表_${todayStr}.csv`);
+});
+
+document.getElementById("other-export-xlsx")?.addEventListener("click", () => {
+  if (getStoredUser()?.role !== "admin") return;
+  if (typeof XLSX === "undefined") {
+    alert("Excel 匯出元件尚未載入，請重新整理頁面後再試。");
+    return;
+  }
+  const filtered = getFilteredOtherBookings();
+  const { header, rows } = buildBookingExportRows(filtered);
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  ws["!cols"] = [
+    { wch: 8 }, { wch: 12 }, { wch: 13 }, { wch: 10 }, { wch: 10 },
+    { wch: 24 }, { wch: 16 }, { wch: 12 }, { wch: 24 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "借用報表");
+  const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  triggerBlobDownload(
+    new Blob([wbout], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+    `1151_借用報表_${todayStr}.xlsx`
+  );
+});
+
+window.addEventListener("other-panel-opened", (event) => {
+  refreshOtherPanel(event.detail?.user || getStoredUser());
+});
+window.addEventListener("auth-state-changed", (event) => {
+  const panel = document.getElementById("other-panel");
+  if (panel && !panel.hidden) refreshOtherPanel(event.detail?.user || getStoredUser());
+});
 window.addEventListener("storage", (event) => {
   if (event.key === "currentUser") refreshAdminPanel(getStoredUser());
 });
