@@ -1,4 +1,4 @@
-﻿﻿from datetime import date, datetime, time, timedelta, timezone
+﻿from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
@@ -619,6 +619,9 @@ def review_booking(
         {
             "new_status": new_status,
             "comment": payload.admin_comment.strip() if payload.admin_comment else None,
+            "reviewed_at": datetime.now(timezone.utc),
+            "reject_reason": (payload.admin_comment.strip() if payload.admin_comment else None) if new_status == "rejected" else booking.get("reject_reason"),
+            "cancel_reason": booking.get("cancel_reason"),
             "bid": booking_id,
         },
     ).mappings().first()
