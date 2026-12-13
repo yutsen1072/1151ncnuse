@@ -9,6 +9,7 @@ project_root = str(Path(__file__).resolve().parent.parent)
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
+from backend.classrooms_seed import sync_official_classrooms
 from backend.database import ensure_booking_review_columns
 from backend.routers import auth, booking
 
@@ -16,6 +17,7 @@ from backend.routers import auth, booking
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     ensure_booking_review_columns()
+    sync_official_classrooms()
     yield
 
 

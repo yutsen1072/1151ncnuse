@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
+from backend.classrooms_seed import OFFICIAL_ROOM_SET, classroom_sort_key, sync_official_classrooms
 from backend.database import ensure_booking_review_columns, get_session
 from backend.models import Classroom, User
 from backend.routers import auth, booking, bookings, schedule
@@ -21,6 +22,7 @@ from backend.routers import auth, booking, bookings, schedule
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     ensure_booking_review_columns()
+    sync_official_classrooms()
     yield
 
 
@@ -45,7 +47,11 @@ app.include_router(schedule.router)
 @app.get("/api/options")
 def get_form_options(session: Session = Depends(get_session)):
     teachers = session.exec(select(User).where(User.role == "teacher")).all()
-    classrooms = session.exec(select(Classroom)).all()
+    classrooms = [
+        c for c in session.exec(select(Classroom)).all()
+        if c.room_code in OFFICIAL_ROOM_SET
+    ]
+    classrooms.sort(key=lambda c: classroom_sort_key(c.room_code, c.floor))
     return {
         "teachers": [{"id": t.id, "name": t.name} for t in teachers],
         "classrooms": [

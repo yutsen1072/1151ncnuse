@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from backend.classrooms_seed import OFFICIAL_ROOM_SET, classroom_sort_key
 from backend.database import get_db
 
 router = APIRouter(prefix="/bookings", tags=["空間與物品借用"])
@@ -261,11 +262,12 @@ def list_classrooms_for_booking(
             """
             SELECT id, room_code, name, floor, capacity, equipment_desc
             FROM classrooms
-            ORDER BY room_code ASC
             """
         )
     ).mappings().all()
-    return [dict(r) for r in rows]
+    official_rows = [dict(r) for r in rows if r["room_code"] in OFFICIAL_ROOM_SET]
+    official_rows.sort(key=lambda r: classroom_sort_key(r["room_code"], r["floor"]))
+    return official_rows
 
 
 @router.get("/equipment")

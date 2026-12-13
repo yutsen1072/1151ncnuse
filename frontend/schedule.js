@@ -244,8 +244,14 @@ async function loadClassrooms() {
     if (!response.ok) throw new Error(data.detail || "教室清單載入失敗");
     if (!Array.isArray(data.classrooms)) throw new Error("後端未回傳有效的教室清單");
 
+    const floorRank = (floorValue) => {
+      const normalized = String(floorValue || "").trim().toUpperCase();
+      if (normalized === "B1") return 0;
+      const parsed = Number.parseInt(normalized.replace(/F$/i, ""), 10);
+      return Number.isNaN(parsed) ? 99 : parsed;
+    };
     allClassrooms = data.classrooms.slice().sort((left, right) =>
-      Number(left.floor) - Number(right.floor) ||
+      floorRank(left.floor) - floorRank(right.floor) ||
       String(left.room_code).localeCompare(String(right.room_code), "zh-Hant", { numeric: true, sensitivity: "base" }));
     classroomLoadState = "ready";
     getClassroomAutocompleteFields().forEach((field) => {
