@@ -3,6 +3,7 @@ import binascii
 import hashlib
 import hmac
 import json
+import re
 import time
 from typing import Literal, Optional
 
@@ -16,6 +17,7 @@ from backend.models import User
 router = APIRouter(prefix="/api/auth", tags=["Auth 帳號驗證"])
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=10)
 ACCESS_TOKEN_TTL_SECONDS = 8 * 60 * 60
+EMAIL_REGEX = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
 def create_access_token(user_id: int, password_hash: str) -> str:
@@ -96,18 +98,27 @@ class ChangePasswordRequest(BaseModel):
 
 @router.post("/register")
 def register(req: RegisterRequest, session: Session = Depends(get_session)):
-    existing = session.exec(select(User).where(User.username == req.username)).first()
+    username = req.username.strip()
+    name = req.name.strip()
+    email = req.email.strip().lower()
+
+    if not username:
+        raise HTTPException(status_code=400, detail="請輸入學號 / 教職員編號")
+    if not EMAIL_REGEX.match(email):
+        raise HTTPException(status_code=400, detail="電子信箱格式不正確，必須包含 @ 與有效網域")
+
+    existing = session.exec(select(User).where(User.username == username)).first()
     if existing:
         raise HTTPException(status_code=400, detail="此帳號已被註冊")
-    existing_email = session.exec(select(User).where(User.email == req.email)).first()
+    existing_email = session.exec(select(User).where(User.email == email)).first()
     if existing_email:
         raise HTTPException(status_code=400, detail="此電子信箱已被註冊")
     
     new_user = User(
-        username=req.username,
+        username=username,
         password_hash=pwd_context.hash(req.password),
-        name=req.name,
-        email=req.email,
+        name=name,
+        email=email,
         role=req.role,
         status="pending"
     )

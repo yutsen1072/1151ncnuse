@@ -42,9 +42,33 @@ function refreshCaptcha() {
 document.getElementById("captcha-refresh").addEventListener("click", refreshCaptcha);
 refreshCaptcha();
 
+const regEmailInput = document.getElementById("reg-email");
+const regEmailHint = document.getElementById("reg-email-hint");
 const regPasswordInput = document.getElementById("reg-password");
 const regPasswordConfirmInput = document.getElementById("reg-password-confirm");
 const regPasswordHint = document.getElementById("reg-password-hint");
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateRegisterEmail(forceShow = false) {
+  if (!regEmailInput || !regEmailHint) return true;
+  const email = regEmailInput.value.trim();
+
+  if (!email && !forceShow) {
+    regEmailHint.textContent = "";
+    regEmailHint.hidden = true;
+    return true;
+  }
+
+  if (!email || !EMAIL_PATTERN.test(email)) {
+    regEmailHint.textContent = "請輸入包含 @ 的有效電子信箱格式";
+    regEmailHint.hidden = false;
+    return false;
+  }
+
+  regEmailHint.textContent = "";
+  regEmailHint.hidden = true;
+  return true;
+}
 
 function validateRegisterPasswordMatch(forceShow = false) {
   if (!regPasswordInput || !regPasswordConfirmInput || !regPasswordHint) return true;
@@ -68,6 +92,8 @@ function validateRegisterPasswordMatch(forceShow = false) {
   return true;
 }
 
+regEmailInput?.addEventListener("input", () => validateRegisterEmail(false));
+regEmailInput?.addEventListener("blur", () => validateRegisterEmail(false));
 regPasswordInput?.addEventListener("input", () => validateRegisterPasswordMatch(false));
 regPasswordConfirmInput?.addEventListener("input", () => validateRegisterPasswordMatch(false));
 regPasswordConfirmInput?.addEventListener("blur", () => validateRegisterPasswordMatch(false));
@@ -75,6 +101,11 @@ regPasswordConfirmInput?.addEventListener("blur", () => validateRegisterPassword
 // 處理註冊送出
 document.getElementById("register-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!validateRegisterEmail(true)) {
+    showMessage("請輸入包含 @ 的有效電子信箱格式", false);
+    regEmailInput?.focus();
+    return;
+  }
   if (!validateRegisterPasswordMatch(true)) {
     showMessage("兩次輸入的密碼不一致，請重新確認", false);
     regPasswordConfirmInput?.focus();
@@ -91,7 +122,7 @@ document.getElementById("register-form").addEventListener("submit", async (e) =>
   const payload = {
     username: document.getElementById("reg-username").value.trim(),
     name: document.getElementById("reg-name").value.trim(),
-    email: document.getElementById("reg-email").value.trim(),
+    email: regEmailInput.value.trim().toLowerCase(),
     password: regPasswordInput.value,
     role: document.getElementById("reg-role").value,
   };
@@ -110,6 +141,7 @@ document.getElementById("register-form").addEventListener("submit", async (e) =>
     }
     showMessage(`${data.message}（使用者編號：${data.user_id}）`, true);
     e.target.reset();
+    validateRegisterEmail(false);
     validateRegisterPasswordMatch(false);
   } catch (err) {
     showMessage("無法連線至後端伺服器，請確認 FastAPI 是否已啟動", false);
