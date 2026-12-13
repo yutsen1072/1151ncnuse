@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#F8F7F4" />
-  <title>NCNU．管院空間管理系統</title>
+  <title>NCNU 管院空間管理系統</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Noto+Sans+TC:wght@400;700&family=Plus+Jakarta+Sans:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;700&family=Plus+Jakarta+Sans:wght@700&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
   <script src="js/xlsx.full.min.js"></script>
   <style>
     :root {
@@ -68,6 +68,7 @@
     .brand {
       display: inline-flex;
       align-items: baseline;
+      gap: 14px;
       margin: 0;
       font-size: 1.3rem;
       font-weight: 700;
@@ -78,17 +79,19 @@
     }
     .brand-en {
       font-family: 'Caveat', cursive;
-      font-size: 1.7rem;
+      font-size: 1.75rem;
       font-weight: 700;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.03em;
       color: var(--primary-hover);
       line-height: 1;
+      padding-right: 2px;
       vertical-align: baseline;
     }
     .brand-zh {
-      font-family: var(--font-heading);
-      font-size: 1.28rem;
+      font-family: 'LXGW WenKai TC', 'Zen Maru Gothic', 'Noto Sans TC', sans-serif;
+      font-size: 1.35rem;
       font-weight: 700;
+      letter-spacing: 0.04em;
     }
     .main-tabs { display: flex; align-items: center; gap: 6px; }
     .main-tab {
@@ -737,9 +740,9 @@
     }
     @media (max-width: 600px) {
       .navbar { grid-template-columns: 1fr; gap: 7px; padding: 8px 10px; }
-      .brand { grid-column: 1; grid-row: 1; }
-      .brand-en { font-size: 1.4rem; }
-      .brand-zh { font-size: 1.05rem; }
+      .brand { grid-column: 1; grid-row: 1; gap: 10px; }
+      .brand-en { font-size: 1.45rem; }
+      .brand-zh { font-size: 1.1rem; }
       .auth-actions { grid-column: 1; grid-row: 2; justify-content: flex-start; }
       .main-tabs {
         grid-column: 1;
@@ -765,7 +768,7 @@
 </head>
 <body>
   <header class="navbar">
-    <h1 class="brand"><span class="brand-en">NCNU</span><span class="brand-zh">．管院空間管理系統</span></h1>
+    <h1 class="brand"><span class="brand-en">NCNU</span><span class="brand-zh">管院空間管理系統</span></h1>
     <nav class="main-tabs" aria-label="主要功能">
       <button class="main-tab active" type="button" data-page="space">管院空間查詢</button>
       <button class="main-tab" type="button" data-page="booking">空間與物品預約</button>
@@ -940,7 +943,7 @@
     <section class="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <div class="auth-heading">
         <div class="auth-heading-text">
-          <div id="auth-title" class="auth-heading-main" style="font-size: 1.15rem; font-weight: 700; line-height: 1.3; white-space: nowrap;">NCNU．管院空間管理系統</div>
+          <div id="auth-title" class="auth-heading-main" style="font-size: 1.15rem; font-weight: 700; line-height: 1.3; white-space: nowrap;">NCNU 管院空間管理系統</div>
           <div id="auth-subtitle" class="auth-subtitle" style="font-size: 0.875rem; font-weight: 500; color: #6B7280; margin-top: 2px;">帳號登入 / 新帳號註冊</div>
         </div>
         <button class="close-button" id="close-auth" type="button" aria-label="關閉登入視窗">&times;</button>
