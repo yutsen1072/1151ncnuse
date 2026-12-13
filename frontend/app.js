@@ -45,6 +45,13 @@ refreshCaptcha();
 // 處理註冊送出
 document.getElementById("register-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const submitBtn = e.target.querySelector('button[type="submit"]');
+  const originalLabel = submitBtn ? submitBtn.textContent : "";
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "送出中...";
+  }
+
   const payload = {
     username: document.getElementById("reg-username").value.trim(),
     name: document.getElementById("reg-name").value.trim(),
@@ -69,6 +76,11 @@ document.getElementById("register-form").addEventListener("submit", async (e) =>
     e.target.reset();
   } catch (err) {
     showMessage("無法連線至後端伺服器，請確認 FastAPI 是否已啟動", false);
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = originalLabel;
+    }
   }
 });
 
@@ -81,6 +93,13 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
     showMessage("數字驗證碼錯誤，請重新輸入", false);
     refreshCaptcha();
     return;
+  }
+
+  const submitBtn = e.target.querySelector('button[type="submit"]');
+  const originalLabel = submitBtn ? submitBtn.textContent : "";
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "登入中...";
   }
 
   const payload = {
@@ -119,6 +138,11 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
     window.dispatchEvent(new CustomEvent("auth-state-changed", { detail: { user: data.user, token } }));
   } catch (err) {
     showMessage("無法連線至後端伺服器，請確認 FastAPI 是否已啟動", false);
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = originalLabel;
+    }
   }
 });
 
@@ -246,7 +270,8 @@ async function refreshAdminPanel(user) {
 }
 
 window.addEventListener("auth-state-changed", (event) => {
-  refreshAdminPanel(event.detail?.user || event.detail || getStoredUser());
+  const nextUser = event.detail?.user || event.detail || getStoredUser();
+  Promise.resolve().then(() => refreshAdminPanel(nextUser));
 });
 window.addEventListener("storage", (event) => {
   if (event.key === "currentUser") refreshAdminPanel(getStoredUser());

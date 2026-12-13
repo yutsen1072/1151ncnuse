@@ -14,18 +14,18 @@ from backend.database import get_session
 from backend.models import User
 
 router = APIRouter(prefix="/api/auth", tags=["Auth 帳號驗證"])
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=10)
 ACCESS_TOKEN_TTL_SECONDS = 8 * 60 * 60
 
 
-def create_access_token(user: User) -> str:
+def create_access_token(user_id: int, password_hash: str) -> str:
     payload = json.dumps(
-        {"sub": user.id, "exp": int(time.time()) + ACCESS_TOKEN_TTL_SECONDS},
+        {"sub": user_id, "exp": int(time.time()) + ACCESS_TOKEN_TTL_SECONDS},
         separators=(",", ":"),
     ).encode()
     payload_segment = base64.urlsafe_b64encode(payload).decode().rstrip("=")
     signature = hmac.new(
-        user.password_hash.encode(),
+        password_hash.encode(),
         payload_segment.encode(),
         hashlib.sha256,
     ).hexdigest()
@@ -107,7 +107,16 @@ def register(req: RegisterRequest, session: Session = Depends(get_session)):
 
 @router.post("/login")
 def login(req: LoginRequest, session: Session = Depends(get_session)):
-    user = session.exec(select(User).where(User.username == req.username)).first()
+    user = session.exec(
+        select(
+            User.id,
+            User.username,
+            User.name,
+            User.role,
+            User.status,
+            User.password_hash,
+        ).where(User.username == req.username)
+    ).first()
     if not user or not pwd_context.verify(req.password, user.password_hash):
         raise HTTPException(status_code=401, detail="帳號或密碼錯誤")
     if user.status != "active":
@@ -121,7 +130,7 @@ def login(req: LoginRequest, session: Session = Depends(get_session)):
     
     return {
         "message": "登入成功",
-        "access_token": create_access_token(user),
+        "access_token": create_access_token(user.id, user.password_hash),
         "token_type": "bearer",
         "user": {"id": user.id, "username": user.username, "name": user.name, "role": user.role}
     }
