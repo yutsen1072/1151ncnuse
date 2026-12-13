@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#F8F7F4" />
-  <title>國立暨南國際大學 · 管院空間與排課整合系統</title>
+  <title>NCNU．管院空間管理系統</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400&family=Plus+Jakarta+Sans:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Noto+Sans+TC:wght@400;700&family=Plus+Jakarta+Sans:wght@700&display=swap" rel="stylesheet">
   <script src="js/xlsx.full.min.js"></script>
   <style>
     :root {
@@ -66,11 +66,29 @@
       box-shadow: 0 2px 10px rgba(63, 60, 58, 0.04);
     }
     .brand {
+      display: inline-flex;
+      align-items: baseline;
       margin: 0;
-      font-size: 15px;
+      font-size: 1.3rem;
       font-weight: 700;
-      line-height: 1.35;
-      letter-spacing: 0.01em;
+      line-height: 1.25;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      color: var(--text);
+    }
+    .brand-en {
+      font-family: 'Caveat', cursive;
+      font-size: 1.7rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--primary-hover);
+      line-height: 1;
+      vertical-align: baseline;
+    }
+    .brand-zh {
+      font-family: var(--font-heading);
+      font-size: 1.28rem;
+      font-weight: 700;
     }
     .main-tabs { display: flex; align-items: center; gap: 6px; }
     .main-tab {
@@ -636,7 +654,9 @@
     }
     @media (max-width: 600px) {
       .navbar { grid-template-columns: 1fr; gap: 7px; padding: 8px 10px; }
-      .brand { grid-column: 1; grid-row: 1; font-size: 13px; }
+      .brand { grid-column: 1; grid-row: 1; }
+      .brand-en { font-size: 1.4rem; }
+      .brand-zh { font-size: 1.05rem; }
       .auth-actions { grid-column: 1; grid-row: 2; justify-content: flex-start; }
       .main-tabs {
         grid-column: 1;
@@ -662,7 +682,7 @@
 </head>
 <body>
   <header class="navbar">
-    <h1 class="brand">國立暨南國際大學 · 管院空間與排課整合系統</h1>
+    <h1 class="brand"><span class="brand-en">NCNU</span><span class="brand-zh">．管院空間管理系統</span></h1>
     <nav class="main-tabs" aria-label="主要功能">
       <button class="main-tab active" type="button" data-page="space">管院空間查詢</button>
       <button class="main-tab" type="button" data-page="booking">空間與物品預約</button>
@@ -836,7 +856,7 @@
   <div class="auth-modal" id="auth-modal" hidden>
     <section class="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <div class="auth-heading">
-        <h2 id="auth-title">登入 / 註冊</h2>
+        <h2 id="auth-title">NCNU．管院空間管理系統 — 登入 / 註冊</h2>
         <button class="close-button" id="close-auth" type="button" aria-label="關閉登入視窗">&times;</button>
       </div>
       <div class="tabs">
