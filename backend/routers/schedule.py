@@ -1,11 +1,13 @@
+import re
 from datetime import date, time, timedelta
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from backend.database import get_session
 from backend.models import Booking, Course, Classroom, User
+from backend.routers.auth import get_authenticated_user
 
 router = APIRouter(prefix="/api/courses", tags=["Schedule (志願排課模組)"])
 LUNCH_BREAK_START = time(12, 0)
@@ -82,12 +84,30 @@ class CourseBatchRequest(BaseModel):
     ids: List[int]
 
 
+def get_optional_viewer(
+    authorization: Optional[str] = Header(default=None),
+    session: Session = Depends(get_session),
+) -> Optional[User]:
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    try:
+        return get_authenticated_user(authorization=authorization, session=session)
+    except HTTPException:
+        return None
+
+
+def strip_booking_applicant_suffix(purpose: Optional[str]) -> str:
+    text = (purpose or "").strip()
+    return re.sub(r"（借用人：.*?）$", "", text).strip() or "未命名活動"
+
+
 # ==========================================
 # 1. 取得排課與空間借用清單，供自訂日曆與管理表格使用
 # ==========================================
 @router.get("")
 def get_courses(
     teacher_id: Optional[int] = Query(None, description="傳入老師ID則只回傳該老師的課程"),
+    viewer: Optional[User] = Depends(get_optional_viewer),
     session: Session = Depends(get_session),
 ):
     statement = select(Course)
@@ -95,6 +115,7 @@ def get_courses(
         statement = statement.where(Course.teacher_id == teacher_id)
 
     courses = session.exec(statement).all()
+    is_restricted_viewer = viewer is not None and viewer.role != "admin"
 
     # 預先撈出老師與教室對照表，方便組裝顯示名稱
     users = session.exec(select(User)).all()
@@ -104,8 +125,21 @@ def get_courses(
 
     result = []
     for c in courses:
-        teacher_name = users_map.get(c.teacher_id, "未指派")
+        is_own_course = viewer is not None and c.teacher_id == viewer.id
+        if is_restricted_viewer:
+            if viewer.role == "teacher" and not is_own_course and c.status != "confirmed":
+                continue
+            if viewer.role == "student" and c.status != "confirmed":
+                continue
+
+        raw_teacher_name = users_map.get(c.teacher_id, "未指派")
+        teacher_name = raw_teacher_name if (not is_restricted_viewer or is_own_course) else ""
         room_code = rooms_map.get(c.classroom_id, "未定教室") if c.classroom_id else "未定教室"
+        display_title = (
+            f"[{room_code}] {c.course_name} ({teacher_name})"
+            if teacher_name
+            else f"[{room_code}] {c.course_name}"
+        )
 
         result.append({
             "id": c.id,
@@ -121,7 +155,7 @@ def get_courses(
             "status": c.status,
             "created_at": c.created_at.isoformat() if c.created_at is not None else None,
             # Keep date-time fields compatible with the custom calendar views.
-            "title": f"[{room_code}] {c.course_name} ({teacher_name})",
+            "title": display_title,
             "start": f"{c.course_date}T{c.start_time}",
             "end": f"{c.course_date}T{c.end_time}",
             "backgroundColor": "#E4EEF3" if c.status == "confirmed" else "#F8E7DD",
@@ -136,14 +170,19 @@ def get_courses(
 
     for b in calendar_bookings:
         room_code = rooms_map.get(b.classroom_id, "未定教室") if b.classroom_id else "未定教室"
+        purpose = strip_booking_applicant_suffix(b.purpose) if is_restricted_viewer else (b.purpose or "未命名活動")
+        applicant_name = "" if is_restricted_viewer else users_map.get(b.user_id, "未提供")
+        username = "" if is_restricted_viewer else usernames_map.get(b.user_id, "")
+        title_prefix = "[已借用]" if is_restricted_viewer else "[空間借用]"
+
         result.append({
             "id": f"booking-{b.id}",
             "booking_id": b.id,
-            "title": f"[{room_code}] [空間借用] {b.purpose}",
+            "title": f"[{room_code}] {title_prefix} {purpose}",
             "room_code": room_code,
-            "purpose": b.purpose,
-            "applicant_name": users_map.get(b.user_id, "未提供"),
-            "username": usernames_map.get(b.user_id, ""),
+            "purpose": purpose,
+            "applicant_name": applicant_name,
+            "username": username,
             "status": b.status,
             "booking_date": str(b.booking_date),
             "start_time": str(b.start_time),

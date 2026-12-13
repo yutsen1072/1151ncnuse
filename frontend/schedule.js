@@ -461,14 +461,26 @@ function getEventText(event) {
   };
 }
 
+function isOtherOccupiedEvent(event) {
+  if (!currentUser || currentUser.role === "admin") return false;
+  if (isBookingEvent(event)) return true;
+  if (currentUser.role === "teacher") {
+    const props = event.extendedProps || event;
+    return String(props.teacher_id ?? event.teacher_id ?? "") !== String(currentUser.id);
+  }
+  return false;
+}
+
 function getBookingCardDetails(event) {
   const props = event.extendedProps || event;
-  const purpose = props.purpose || event.purpose || "未命名活動";
-  const match = purpose.match(/^(.*)（借用人：(.+?)\s*\/\s*(.+)）$/);
+  const rawPurpose = props.purpose || event.purpose || "未命名活動";
+  const match = rawPurpose.match(/^(.*)（借用人：(.+?)\s*\/\s*(.+)）$/);
+  const cleanPurpose = match ? match[1] : rawPurpose;
+  const isAdmin = currentUser?.role === "admin";
   return {
-    name: `[空間借用] ${match ? match[1] : purpose}`,
-    applicantName: match ? match[2] : props.applicant_name || event.applicant_name || "",
-    username: match ? match[3] : props.username || event.username || "",
+    name: `${isAdmin ? "[空間借用]" : "[已借用]"} ${cleanPurpose}`,
+    applicantName: isAdmin ? (match ? match[2] : props.applicant_name || event.applicant_name || "") : "",
+    username: isAdmin ? (match ? match[3] : props.username || event.username || "") : "",
   };
 }
 
@@ -521,6 +533,7 @@ function applyCalendarEventClasses(card, event) {
   } else card.classList.add("status-pending");
 
   if (conflictingEventIds.has(String(event.id))) card.classList.add("schedule-conflict");
+  if (isOtherOccupiedEvent(event)) card.classList.add("is-other-occupied");
 }
 
 function getCourseStatus(event, isBooking) {
@@ -560,20 +573,24 @@ function showCourseTooltip(item, pointerEvent) {
   const event = item.event;
   const props = event.extendedProps || event;
   const { isBooking, name: eventName, room, teacher } = getEventText(event);
+  const isMasked = currentUser?.role !== "admin" && (isBooking || isOtherOccupiedEvent(event));
   const bookingDetails = isBooking ? getBookingCardDetails(event) : null;
-  const name = bookingDetails ? bookingDetails.name : eventName;
+  const baseName = bookingDetails ? bookingDetails.name : eventName;
+  const name = !isBooking && isMasked ? `${baseName} [已借用]` : baseName;
   const courseCode = props.course_code || event.course_code || "";
   const startTime = getEventClock(event, "start");
   const endTime = getEventClock(event, "end");
-  const person = isBooking
-    ? [bookingDetails.applicantName, bookingDetails.username].filter(Boolean).join(" / ")
-    : teacher || "未指派";
+  const person = isMasked
+    ? ""
+    : isBooking
+      ? [bookingDetails.applicantName, bookingDetails.username].filter(Boolean).join(" / ")
+      : teacher || "未指派";
   const status = getCourseStatus(event, isBooking);
 
   tooltip.replaceChildren();
   const title = document.createElement("div");
   title.className = "course-hover-title";
-  title.textContent = [courseCode, name].filter(Boolean).join(" · ");
+  title.textContent = isBooking ? name : [courseCode, name].filter(Boolean).join(" · ");
   tooltip.appendChild(title);
 
   const period = document.createElement("div");
@@ -583,7 +600,9 @@ function showCourseTooltip(item, pointerEvent) {
 
   const details = document.createElement("div");
   details.className = "course-hover-detail";
-  details.textContent = `教室：${room} ｜ ${isBooking ? "借用人" : "教師"}：${person}`;
+  details.textContent = isMasked
+    ? `教室：${room}`
+    : `教室：${room} ｜ ${isBooking ? "借用人" : "教師"}：${person}`;
   tooltip.appendChild(details);
 
   const statusLabel = document.createElement("span");
@@ -769,8 +788,10 @@ function getGridEventItems(dates) {
 function createPeriodEventCard(item) {
   const event = item.event;
   const { isBooking, name: eventName, room, teacher } = getEventText(event);
+  const isMasked = currentUser?.role !== "admin" && (isBooking || isOtherOccupiedEvent(event));
   const bookingDetails = isBooking ? getBookingCardDetails(event) : null;
-  const name = bookingDetails ? bookingDetails.name : eventName;
+  const baseName = bookingDetails ? bookingDetails.name : eventName;
+  const name = !isBooking && isMasked ? `${baseName} [已借用]` : baseName;
   const span = item.span;
   const card = document.createElement("article");
   card.className = "period-event";
@@ -794,9 +815,11 @@ function createPeriodEventCard(item) {
   if (item.overlapCount < 2) {
     const meta = document.createElement("div");
     meta.className = "period-event-meta";
-    meta.textContent = isBooking
-      ? [room, bookingDetails.applicantName].filter(Boolean).join(" · ")
-      : [room, teacher].filter(Boolean).join(" · ");
+    meta.textContent = isMasked
+      ? room
+      : isBooking
+        ? [room, bookingDetails.applicantName].filter(Boolean).join(" · ")
+        : [room, teacher].filter(Boolean).join(" · ");
     card.appendChild(meta);
   }
 
@@ -867,7 +890,11 @@ function renderWeekGrid() {
 }
 
 function createMonthEventCard(event) {
-  const { isBooking, name, room, teacher } = getEventText(event);
+  const { isBooking, name: eventName, room, teacher } = getEventText(event);
+  const isMasked = currentUser?.role !== "admin" && (isBooking || isOtherOccupiedEvent(event));
+  const bookingDetails = isBooking ? getBookingCardDetails(event) : null;
+  const baseName = bookingDetails ? bookingDetails.name : eventName;
+  const name = !isBooking && isMasked ? `${baseName} [已借用]` : baseName;
   const card = document.createElement("div");
   card.className = "month-event";
   applyCalendarEventClasses(card, event);
@@ -884,7 +911,7 @@ function createMonthEventCard(event) {
   card.appendChild(title);
   const meta = document.createElement("div");
   meta.className = "month-event-meta";
-  meta.textContent = [room, !isBooking && teacher].filter(Boolean).join(" · ");
+  meta.textContent = isMasked ? room : [room, !isBooking && teacher].filter(Boolean).join(" · ");
   card.appendChild(meta);
 
   if (currentUser.role === "admin" && !isBooking) {
@@ -1014,11 +1041,19 @@ async function saveCourseMove(course, date, startTime, endTime) {
 // 載入課程與已核准空間借用日曆資料
 async function loadAllScheduleData() {
   try {
-    const res = await fetch(COURSE_API);
+    const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const res = await fetch(COURSE_API, { headers });
     const data = await res.json();
     scheduleEvents = data.filter((event) => {
-      if (!isBookingEvent(event)) return true;
-      return event.status === "approved";
+      if (isBookingEvent(event)) return event.status === "approved";
+      if (currentUser?.role === "teacher") {
+        return String(event.teacher_id) === String(currentUser.id) || event.status === "confirmed";
+      }
+      if (currentUser?.role === "student") {
+        return event.status === "confirmed";
+      }
+      return true;
     });
     conflictingEventIds = new Set();
 
