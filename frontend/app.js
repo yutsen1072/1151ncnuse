@@ -42,9 +42,45 @@ function refreshCaptcha() {
 document.getElementById("captcha-refresh").addEventListener("click", refreshCaptcha);
 refreshCaptcha();
 
+const regPasswordInput = document.getElementById("reg-password");
+const regPasswordConfirmInput = document.getElementById("reg-password-confirm");
+const regPasswordHint = document.getElementById("reg-password-hint");
+
+function validateRegisterPasswordMatch(forceShow = false) {
+  if (!regPasswordInput || !regPasswordConfirmInput || !regPasswordHint) return true;
+  const password = regPasswordInput.value;
+  const confirmPassword = regPasswordConfirmInput.value;
+
+  if (!confirmPassword && !forceShow) {
+    regPasswordHint.textContent = "";
+    regPasswordHint.hidden = true;
+    return true;
+  }
+
+  if (!confirmPassword || password !== confirmPassword) {
+    regPasswordHint.textContent = "兩次輸入的密碼不一致，請重新確認";
+    regPasswordHint.hidden = false;
+    return false;
+  }
+
+  regPasswordHint.textContent = "";
+  regPasswordHint.hidden = true;
+  return true;
+}
+
+regPasswordInput?.addEventListener("input", () => validateRegisterPasswordMatch(false));
+regPasswordConfirmInput?.addEventListener("input", () => validateRegisterPasswordMatch(false));
+regPasswordConfirmInput?.addEventListener("blur", () => validateRegisterPasswordMatch(false));
+
 // 處理註冊送出
 document.getElementById("register-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!validateRegisterPasswordMatch(true)) {
+    showMessage("兩次輸入的密碼不一致，請重新確認", false);
+    regPasswordConfirmInput?.focus();
+    return;
+  }
+
   const submitBtn = e.target.querySelector('button[type="submit"]');
   const originalLabel = submitBtn ? submitBtn.textContent : "";
   if (submitBtn) {
@@ -56,7 +92,7 @@ document.getElementById("register-form").addEventListener("submit", async (e) =>
     username: document.getElementById("reg-username").value.trim(),
     name: document.getElementById("reg-name").value.trim(),
     email: document.getElementById("reg-email").value.trim(),
-    password: document.getElementById("reg-password").value,
+    password: regPasswordInput.value,
     role: document.getElementById("reg-role").value,
   };
 
@@ -74,6 +110,7 @@ document.getElementById("register-form").addEventListener("submit", async (e) =>
     }
     showMessage(`${data.message}（使用者編號：${data.user_id}）`, true);
     e.target.reset();
+    validateRegisterPasswordMatch(false);
   } catch (err) {
     showMessage("無法連線至後端伺服器，請確認 FastAPI 是否已啟動", false);
   } finally {

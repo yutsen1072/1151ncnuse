@@ -408,6 +408,8 @@
     #message:empty { display: none; }
     .msg-ok { display: block !important; color: #324A3E; background: #E6F0EB; }
     .msg-err { display: block !important; color: #8F3D37; background: #F9DFDD; }
+    .field-hint-error { margin: 5px 0 0; color: #8F3D37; font-size: 12px; font-weight: 500; }
+    .field-hint-error[hidden] { display: none; }
     .hidden { display: none !important; }
 
     .admin-panel {
@@ -881,6 +883,11 @@
         <div class="form-group">
           <label for="reg-password">密碼</label>
           <input type="password" id="reg-password" required minlength="8" autocomplete="new-password" placeholder="至少 8 個字元" />
+        </div>
+        <div class="form-group">
+          <label for="reg-password-confirm">確認密碼</label>
+          <input type="password" id="reg-password-confirm" required minlength="8" autocomplete="new-password" placeholder="請再次輸入密碼" />
+          <p id="reg-password-hint" class="field-hint-error" role="status" aria-live="polite" hidden></p>
         </div>
         <div class="form-group">
           <label for="reg-role">身分別</label>
