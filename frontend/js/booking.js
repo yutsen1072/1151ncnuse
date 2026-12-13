@@ -8,6 +8,7 @@ let currentUser = null;
 let currentToken = null;
 let pendingRoomSelection = null;
 let weeklyRequestSequence = 0;
+let availabilityRequestSequence = 0;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -439,17 +440,24 @@ async function initBookingData() {
 
     const roomSelect = document.getElementById("room");
     roomSelect.replaceChildren();
+    const placeholderOption = document.createElement("option");
+    placeholderOption.value = "";
+    placeholderOption.textContent = "-- 請選擇教室 --";
+    roomSelect.appendChild(placeholderOption);
     roomList.forEach((classroom) => {
       const option = document.createElement("option");
+      const baseLabel = `${classroom.room_code || ""} ${classroom.name || ""}`.trim();
       option.value = String(classroom.id);
       option.dataset.roomCode = String(classroom.room_code || "");
-      option.textContent = `${classroom.room_code || ""} ${classroom.name || ""}`.trim();
+      option.dataset.baseLabel = baseLabel;
+      option.textContent = baseLabel;
       roomSelect.appendChild(option);
     });
     if (!document.getElementById("bdate").value) {
       document.getElementById("bdate").value = new Date().toISOString().slice(0, 10);
     }
     applyPendingBookingAndUser();
+    await refreshRoomAvailability();
 
     document.getElementById("items").innerHTML = eqList
       .map(
@@ -496,6 +504,12 @@ async function handleBookingSubmit(e) {
   e.preventDefault();
   if (!currentUser) {
     setMsg("請先登入帳號再送出預約。", true);
+    return;
+  }
+
+  const roomValue = document.getElementById("room").value;
+  if (!roomValue) {
+    setMsg("請選擇此時段可用的空堂教室。", true);
     return;
   }
 
@@ -643,6 +657,65 @@ async function handleAction(id, kind, action) {
   }
 }
 
+async function refreshRoomAvailability() {
+  const roomSelect = document.getElementById("room");
+  const bdate = document.getElementById("bdate")?.value;
+  const stime = document.getElementById("stime")?.value;
+  const etime = document.getElementById("etime")?.value;
+  if (!roomSelect) return;
+
+  const restoreDefaultOptions = () => {
+    Array.from(roomSelect.options).forEach((option) => {
+      if (!option.value) return;
+      option.disabled = false;
+      option.textContent = option.dataset.baseLabel || option.textContent;
+    });
+  };
+
+  if (!currentUser || !bdate || !stime || !etime || stime >= etime) {
+    restoreDefaultOptions();
+    return;
+  }
+
+  const requestSeq = ++availabilityRequestSequence;
+  try {
+    const params = new URLSearchParams({
+      booking_date: bdate,
+      start_time: `${stime}:00`,
+      end_time: `${etime}:00`,
+    });
+    const data = await apiFetch(`${BOOKING_API}/availability?${params}`);
+    if (requestSeq !== availabilityRequestSequence) return;
+
+    const occupiedSet = new Set(
+      (Array.isArray(data?.occupied_classroom_ids) ? data.occupied_classroom_ids : []).map(Number)
+    );
+
+    let selectedBecameOccupied = false;
+    Array.from(roomSelect.options).forEach((option) => {
+      if (!option.value) return;
+      const baseLabel = option.dataset.baseLabel || option.textContent;
+      const isOccupied = occupiedSet.has(Number(option.value));
+      option.disabled = isOccupied;
+      option.textContent = isOccupied
+        ? `${baseLabel} (已預約／有課)`
+        : `${baseLabel} (此時段空堂)`;
+      if (isOccupied && option.selected) {
+        selectedBecameOccupied = true;
+      }
+    });
+
+    if (selectedBecameOccupied) {
+      roomSelect.value = "";
+      setMsg("原選取的教室於此時段已有預約或課程，請改選其他空堂教室。", true);
+      loadWeeklySchedule();
+    }
+  } catch (error) {
+    if (requestSeq !== availabilityRequestSequence) return;
+    restoreDefaultOptions();
+  }
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   currentUser = loadStoredUser();
   renderAuthUI();
@@ -654,7 +727,12 @@ window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
   document.getElementById("purposeSelect")?.addEventListener("change", syncCustomPurposeField);
   document.getElementById("room").addEventListener("change", loadWeeklySchedule);
-  document.getElementById("bdate").addEventListener("change", loadWeeklySchedule);
+  document.getElementById("bdate").addEventListener("change", () => {
+    loadWeeklySchedule();
+    refreshRoomAvailability();
+  });
+  document.getElementById("stime").addEventListener("change", refreshRoomAvailability);
+  document.getElementById("etime").addEventListener("change", refreshRoomAvailability);
 
   if (currentUser) {
     initBookingData();

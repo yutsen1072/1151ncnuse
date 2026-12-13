@@ -252,6 +252,56 @@ def attach_items_to_bookings(db: Session, booking_ids: List[int]) -> dict[int, l
     return result
 
 
+@router.get("/availability")
+def get_classroom_availability(
+    booking_date: date = Query(...),
+    start_time: time = Query(...),
+    end_time: time = Query(...),
+    _user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if start_time >= end_time:
+        raise HTTPException(status_code=400, detail="結束時間必須晚於開始時間")
+
+    booking_rows = db.execute(
+        text(
+            """
+            SELECT DISTINCT classroom_id
+            FROM bookings
+            WHERE booking_date = :bdate
+              AND status IN ('pending', 'approved', 'checked_out')
+              AND start_time < :etime
+              AND end_time > :stime
+            """
+        ),
+        {"bdate": booking_date, "stime": start_time, "etime": end_time},
+    ).fetchall()
+
+    course_rows = db.execute(
+        text(
+            """
+            SELECT DISTINCT classroom_id
+            FROM courses
+            WHERE course_date = :bdate
+              AND status = 'confirmed'
+              AND classroom_id IS NOT NULL
+              AND start_time < :etime
+              AND end_time > :stime
+            """
+        ),
+        {"bdate": booking_date, "stime": start_time, "etime": end_time},
+    ).fetchall()
+
+    occupied_ids = sorted(
+        {
+            int(row[0])
+            for row in [*booking_rows, *course_rows]
+            if row[0] is not None
+        }
+    )
+    return {"occupied_classroom_ids": occupied_ids}
+
+
 @router.get("/classrooms")
 def list_classrooms_for_booking(
     _user: CurrentUser = Depends(get_current_user),

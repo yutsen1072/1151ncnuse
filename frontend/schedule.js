@@ -66,6 +66,21 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".calendar-view-btn").forEach((button) => {
     button.addEventListener("click", () => setScheduleView(button.dataset.view));
   });
+  document.getElementById("export-schedule-xlsx")?.addEventListener("click", handleExportButtonClick);
+  document.querySelectorAll("#exportScopeModal [data-export-scope]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const scope = button.dataset.exportScope || "all";
+      closeExportScopeModal();
+      exportScheduleToXlsx(scope);
+    });
+  });
+  document.getElementById("exportScopeCancel")?.addEventListener("click", closeExportScopeModal);
+  document.getElementById("exportScopeModal")?.addEventListener("click", (event) => {
+    if (event.target?.id === "exportScopeModal") closeExportScopeModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeExportScopeModal();
+  });
   updateTimeFormatButton();
   renderWeekGrid();
   renderMonthGrid();
@@ -1588,3 +1603,270 @@ window.addEventListener("storage", (event) => {
   applyRoleUI();
   loadAllScheduleData();
 });
+
+function toIsoDateStr(val) {
+  if (typeof val === "string") return val.slice(0, 10);
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    const year = val.getFullYear();
+    const month = String(val.getMonth() + 1).padStart(2, "0");
+    const day = String(val.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+  if (val && typeof val === "object") {
+    const candidate = val.date ?? val.iso ?? val.dateStr ?? val.value;
+    if (candidate != null) return toIsoDateStr(candidate);
+  }
+  return "";
+}
+
+function ensureXlsxLoaded() {
+  if (typeof XLSX !== "undefined") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "js/xlsx.full.min.js";
+    script.onload = () => {
+      if (typeof XLSX !== "undefined") resolve();
+      else reject(new Error("SheetJS 載入後仍無法使用"));
+    };
+    script.onerror = () => reject(new Error("無法載入本地 Excel 匯出元件"));
+    document.head.appendChild(script);
+  });
+}
+
+function openExportScopeModal() {
+  const modal = document.getElementById("exportScopeModal");
+  if (modal) modal.hidden = false;
+}
+
+function closeExportScopeModal() {
+  const modal = document.getElementById("exportScopeModal");
+  if (modal) modal.hidden = true;
+}
+
+function handleExportButtonClick() {
+  if (currentUser?.role === "teacher") {
+    openExportScopeModal();
+    return;
+  }
+  exportScheduleToXlsx("all");
+}
+
+async function exportScheduleToXlsx(scope = "all") {
+  const exportBtn = document.getElementById("export-schedule-xlsx");
+  const originalLabel = exportBtn ? exportBtn.textContent : "";
+  if (exportBtn) {
+    exportBtn.disabled = true;
+    exportBtn.textContent = "匯出中...";
+  }
+
+  try {
+    await ensureXlsxLoaded();
+
+    const role = currentUser?.role || "student";
+    const isAdmin = role === "admin";
+    const isTeacherMine = role === "teacher" && scope === "mine";
+    const exportEvents = (scheduleEvents || []).filter((event) => {
+      const isBooking = isBookingEvent(event);
+      if (isAdmin) {
+        return isBooking ? event.status === "approved" : event.status === "confirmed";
+      }
+      if (role === "teacher") {
+        if (isTeacherMine) {
+          return !isBooking && String(event.teacher_id) === String(currentUser.id);
+        }
+        if (isBooking) return event.status === "approved";
+        return String(event.teacher_id) === String(currentUser.id) || event.status === "confirmed";
+      }
+      return isBooking ? event.status === "approved" : event.status === "confirmed";
+    });
+
+    if (!exportEvents.length) {
+      showToast(
+        isTeacherMine ? "目前沒有屬於您的課程資料可匯出。" : "目前沒有可匯出的課表或空間借用資料。",
+        true
+      );
+      return;
+    }
+
+    const formatCellEvent = (event) => {
+      const isBooking = isBookingEvent(event);
+      const { name: eventName, room, teacher } = getEventText(event);
+      const isMasked = !isAdmin && (isBooking || isOtherOccupiedEvent(event));
+      if (isBooking) {
+        const details = getBookingCardDetails(event);
+        return isMasked
+          ? `${details.name}\n(${room})`
+          : `${details.name}\n(${room}${details.applicantName ? ` / ${details.applicantName}` : ""})`;
+      }
+      const baseName = isMasked ? `${eventName} [已借用]` : eventName;
+      return isMasked
+        ? `${baseName}\n(${room})`
+        : `${baseName}\n(${room}${teacher ? ` / ${teacher}` : ""})`;
+    };
+
+    // 工作表 1：週課表矩陣總覽（橫軸星期一～星期日，縱軸 A～L 節次）
+    const baseDate = scheduleWeekDate instanceof Date && !Number.isNaN(scheduleWeekDate.getTime())
+      ? scheduleWeekDate
+      : new Date();
+    let rawWeekDates = typeof getWeekDates === "function" ? getWeekDates(baseDate) : [];
+    if (!Array.isArray(rawWeekDates) || rawWeekDates.length < 7) {
+      const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+      start.setDate(start.getDate() - start.getDay());
+      rawWeekDates = Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(start);
+        d.setDate(start.getDate() + i);
+        return d;
+      });
+    }
+    const weekDates = rawWeekDates.slice(0, 7).map(toIsoDateStr);
+    const mondayToSundayIndices = [1, 2, 3, 4, 5, 6, 0];
+    const dayLabels = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"];
+    const matrixHeader = [
+      "節次",
+      "時間",
+      ...mondayToSundayIndices.map((idx, i) => {
+        const dateText = weekDates[idx] ? weekDates[idx].slice(5) : "";
+        return dateText ? `${dayLabels[i]} (${dateText})` : dayLabels[i];
+      }),
+    ];
+
+    const matrixRows = LESSON_PERIODS.map((period, periodIdx) => {
+      const row = [period.code, `${period.start}-${period.end}`];
+      mondayToSundayIndices.forEach((dayIdx) => {
+        const targetDate = weekDates[dayIdx];
+        const cellItems = exportEvents.filter((event) => {
+          if (getEventDate(event) !== targetDate) return false;
+          const span = getEventPeriodSpan(event);
+          return span && periodIdx >= span.first && periodIdx <= span.last;
+        });
+        row.push(cellItems.map(formatCellEvent).join("\n---\n"));
+      });
+      return row;
+    });
+
+    const matrixSheet = XLSX.utils.aoa_to_sheet([matrixHeader, ...matrixRows]);
+    matrixSheet["!cols"] = [
+      { wch: 8 },
+      { wch: 14 },
+      ...dayLabels.map(() => ({ wch: 24 })),
+    ];
+
+    // 工作表 2：課程明細清單
+    const sortedEvents = exportEvents.slice().sort((a, b) =>
+      (getEventDate(a) || "").localeCompare(getEventDate(b) || "") ||
+      (getEventClock(a, "start") || "").localeCompare(getEventClock(b, "start") || "")
+    );
+
+    const detailHeader = isAdmin
+      ? ["類型", "代碼", "課程／活動名稱", "教師／借用人", "教室", "日期", "時段", "節次", "狀態"]
+      : ["代碼", "課程／活動名稱", "授課教師", "教室", "上課日期", "時段", "節次", "狀態"];
+
+    const detailRows = sortedEvents.map((event) => {
+      const props = event.extendedProps || event;
+      const isBooking = isBookingEvent(event);
+      const { name: eventName, room, teacher } = getEventText(event);
+      const isMasked = !isAdmin && (isBooking || isOtherOccupiedEvent(event));
+      const bookingDetails = isBooking ? getBookingCardDetails(event) : null;
+      const span = getEventPeriodSpan(event);
+      const periodCode = span ? formatPeriodSpan(span).replace("節", "") : "-";
+      const timeRange = `${getEventClock(event, "start")} - ${getEventClock(event, "end")}`;
+      const statusLabel = getCourseStatus(event, isBooking).label;
+      const dateValue = getEventDate(event) || "-";
+      const codeValue = isBooking ? "-" : (props.course_code || event.course_code || "-");
+      const displayName = isBooking
+        ? bookingDetails.name
+        : (isMasked ? `${eventName} [已借用]` : eventName);
+
+      if (isAdmin) {
+        const personValue = isBooking
+          ? [bookingDetails.applicantName, bookingDetails.username].filter(Boolean).join(" / ") || "-"
+          : (teacher || "未指派");
+        return [
+          isBooking ? "空間借用" : "課程",
+          codeValue,
+          displayName,
+          personValue,
+          room,
+          dateValue,
+          timeRange,
+          periodCode,
+          statusLabel,
+        ];
+      }
+
+      return [
+        codeValue,
+        displayName,
+        isMasked ? "-" : (teacher || "未指派"),
+        room,
+        dateValue,
+        timeRange,
+        periodCode,
+        statusLabel,
+      ];
+    });
+
+    const detailSheet = XLSX.utils.aoa_to_sheet([detailHeader, ...detailRows]);
+    detailSheet["!cols"] = isAdmin
+      ? [
+          { wch: 10 },
+          { wch: 12 },
+          { wch: 28 },
+          { wch: 20 },
+          { wch: 14 },
+          { wch: 13 },
+          { wch: 15 },
+          { wch: 10 },
+          { wch: 14 },
+        ]
+      : [
+          { wch: 12 },
+          { wch: 28 },
+          { wch: 14 },
+          { wch: 14 },
+          { wch: 13 },
+          { wch: 15 },
+          { wch: 10 },
+          { wch: 14 },
+        ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, matrixSheet, "週課表矩陣總覽");
+    XLSX.utils.book_append_sheet(workbook, detailSheet, "課程明細清單");
+
+    const today = new Date();
+    const yyyymmdd = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      String(today.getDate()).padStart(2, "0"),
+    ].join("");
+    const filenamePrefix = role === "teacher"
+      ? (isTeacherMine ? "1151_我的課表" : "1151_全院課表")
+      : "1151_管院課表";
+    const filename = `${filenamePrefix}_${yyyymmdd}.xlsx`;
+
+    const wbout = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
+    const blob = new Blob([wbout], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    showToast(`已匯出 ${filename}`);
+  } catch (error) {
+    console.error("匯出 Excel 失敗:", error);
+    showToast(`匯出 Excel 失敗：${error?.message || "未知錯誤"}`, true);
+  } finally {
+    if (exportBtn) {
+      exportBtn.disabled = false;
+      exportBtn.textContent = originalLabel;
+    }
+  }
+}

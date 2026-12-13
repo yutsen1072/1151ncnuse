@@ -12,6 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400&family=Plus+Jakarta+Sans:wght@700&display=swap" rel="stylesheet" />
+  <script src="js/xlsx.full.min.js"></script>
   <style>
     :root {
       --font-heading: 'Plus Jakarta Sans', 'Noto Sans TC', sans-serif;
@@ -413,6 +414,97 @@
       opacity: 0.76;
       cursor: default;
     }
+    .calendar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: nowrap;
+    }
+    .export-xlsx-btn {
+      color: #324A3E;
+      background: #E6F0EB;
+      border: 1px solid #9CB5A8;
+      white-space: nowrap;
+    }
+    .export-xlsx-btn:hover {
+      color: #fff;
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+    .export-scope-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 9500;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      background: rgba(43, 41, 39, 0.42);
+      backdrop-filter: blur(2px);
+    }
+    .export-scope-modal[hidden] { display: none; }
+    .export-scope-card {
+      width: min(100%, 380px);
+      padding: 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 18px 48px rgba(38, 35, 32, 0.22);
+    }
+    .export-scope-card h3 {
+      margin: 0 0 6px;
+      font-family: var(--font-heading);
+      font-size: 1.05rem;
+      color: var(--text);
+    }
+    .export-scope-card p {
+      margin: 0 0 14px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .export-scope-options {
+      display: grid;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .export-scope-option {
+      display: grid;
+      gap: 3px;
+      width: 100%;
+      padding: 12px 14px;
+      text-align: left;
+      background: #F8F7F4;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+    .export-scope-option:hover {
+      background: #E6F0EB;
+      border-color: var(--primary);
+    }
+    .export-scope-option strong {
+      font-size: 0.92rem;
+      color: #324A3E;
+    }
+    .export-scope-option span {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .export-scope-actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+    .export-scope-cancel {
+      padding: 7px 14px;
+      font-size: 0.84rem;
+      color: var(--text);
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .export-scope-cancel:hover { background: #F8F7F4; }
     #courseHoverTooltip {
       position: fixed; z-index: 9999; display: none; max-width: min(320px, calc(100vw - 24px));
       padding: 12px 14px; border: 1px solid #DCD7D0; border-radius: 9px;
@@ -704,9 +796,12 @@
             <button type="button" class="calendar-control-btn" id="calendar-today">today</button>
           </div>
           <div class="calendar-range" id="calendar-range"></div>
-          <div class="calendar-views" role="group" aria-label="切換檢視">
-            <button type="button" class="calendar-view-btn" data-view="month" aria-pressed="false">month</button>
-            <button type="button" class="calendar-view-btn active" data-view="week" aria-pressed="true">week</button>
+          <div class="calendar-actions">
+            <div class="calendar-views" role="group" aria-label="切換檢視">
+              <button type="button" class="calendar-view-btn" data-view="month" aria-pressed="false">month</button>
+              <button type="button" class="calendar-view-btn active" data-view="week" aria-pressed="true">week</button>
+            </div>
+            <button type="button" class="calendar-control-btn export-xlsx-btn" id="export-schedule-xlsx">匯出 Excel（.xlsx）</button>
           </div>
         </div>
         <div class="period-grid-scroll" id="period-grid-wrap">
@@ -767,6 +862,26 @@
   <div id="courseHoverTooltip" role="tooltip" aria-hidden="true"></div>
   <div id="courseDatesTooltip" role="tooltip" aria-hidden="true"></div>
   <div id="toast"></div>
+
+  <div class="export-scope-modal" id="exportScopeModal" hidden role="dialog" aria-modal="true" aria-labelledby="exportScopeTitle">
+    <div class="export-scope-card">
+      <h3 id="exportScopeTitle">選擇匯出課表範圍</h3>
+      <p>請選擇要匯出的 Excel（.xlsx）課表範圍：</p>
+      <div class="export-scope-options">
+        <button type="button" class="export-scope-option" data-export-scope="mine">
+          <strong>只下載我的課表</strong>
+          <span>僅匯出您授課的課程（含已核定與志願待審）</span>
+        </button>
+        <button type="button" class="export-scope-option" data-export-scope="all">
+          <strong>下載全院課表</strong>
+          <span>匯出全院已核定課程與已核准空間借用時段</span>
+        </button>
+      </div>
+      <div class="export-scope-actions">
+        <button type="button" class="export-scope-cancel" id="exportScopeCancel">取消</button>
+      </div>
+    </div>
+  </div>
 
   <script src="schedule.js"></script>
 </body>
