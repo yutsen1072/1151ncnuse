@@ -43,6 +43,7 @@
   let reviewNotificationsExpanded = false;
   let reviewNotificationError = "";
   let reviewNotificationRequest = 0;
+  let adminPendingUsers = [];
   let userPopoverPinned = false;
 
   function readUser() {
@@ -159,23 +160,53 @@
     const unread = reviewNotifications.filter(
       (booking) => !reviewReadKeys.has(getReviewNotificationKey(booking)),
     );
-    notificationCount.textContent = unread.length > 99 ? "99+" : String(unread.length);
-    notificationCount.hidden = unread.length === 0;
+    const totalBadgeCount = unread.length + adminPendingUsers.length;
+    notificationCount.textContent = totalBadgeCount > 99 ? "99+" : String(totalBadgeCount);
+    notificationCount.hidden = totalBadgeCount === 0;
     notificationToggle.setAttribute(
       "aria-label",
-      unread.length ? `審核通知，有 ${unread.length} 則未讀` : "審核通知",
+      totalBadgeCount ? `審核通知，有 ${totalBadgeCount} 則待處理` : "審核通知",
     );
     notificationToggle.setAttribute("aria-expanded", String(reviewNotificationsExpanded));
     notificationPanel.hidden = !reviewNotificationsExpanded;
     notificationSummary.textContent = reviewNotificationError
       ? `無法載入審核通知：${reviewNotificationError}`
-      : unread.length
-        ? `您有 ${unread.length} 則未讀審核通知。`
+      : totalBadgeCount
+        ? `您有 ${unread.length} 則未讀通知${adminPendingUsers.length ? `、${adminPendingUsers.length} 筆待審核帳號` : ""}。`
         : `共 ${reviewNotifications.length} 則審核紀錄。`;
     markAllNotificationsRead.disabled = unread.length === 0;
     notificationList.replaceChildren();
 
-    if (!reviewNotifications.length) {
+    if (adminPendingUsers.length > 0) {
+      const pendingCard = document.createElement("article");
+      pendingCard.className = "review-notice-card";
+      pendingCard.setAttribute("role", "listitem");
+      const content = document.createElement("div");
+      content.className = "review-notice-content";
+      const titleRow = document.createElement("div");
+      titleRow.className = "review-notice-title";
+      const titleText = document.createElement("strong");
+      titleText.textContent = `新帳號申請待審核（${adminPendingUsers.length} 筆）`;
+      titleRow.appendChild(titleText);
+      const detail = document.createElement("p");
+      detail.className = "review-notice-detail";
+      detail.textContent = `最新申請：${adminPendingUsers.slice(-2).map((u) => u.name || u.username).join("、")}`;
+      content.append(titleRow, detail);
+
+      const gotoBtn = document.createElement("button");
+      gotoBtn.type = "button";
+      gotoBtn.className = "button-secondary review-notice-read";
+      gotoBtn.textContent = "前往帳號審核";
+      gotoBtn.addEventListener("click", () => {
+        reviewNotificationsExpanded = false;
+        renderReviewNotifications();
+        window.dispatchEvent(new CustomEvent("open-account-review-panel"));
+      });
+      pendingCard.append(content, gotoBtn);
+      notificationList.appendChild(pendingCard);
+    }
+
+    if (!reviewNotifications.length && !adminPendingUsers.length) {
       const empty = document.createElement("p");
       empty.className = "review-notice-empty";
       empty.textContent = reviewNotificationError || "目前沒有審核通知。";
@@ -606,6 +637,13 @@
     } else if (event.data?.type === "ncnu:logout") {
       document.getElementById("logout").click();
     }
+  });
+  window.addEventListener("admin-pending-users-updated", (event) => {
+    const user = readUser();
+    adminPendingUsers = user?.role === "admin" && Array.isArray(event.detail?.users)
+      ? event.detail.users
+      : [];
+    renderReviewNotifications();
   });
   window.addEventListener("focus", refreshReviewNotifications);
   document.addEventListener("visibilitychange", () => {

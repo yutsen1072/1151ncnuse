@@ -330,9 +330,12 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
       margin-bottom: 18px;
     }
-    .auth-heading h2 { margin: 0; font-size: 20px; }
+    .auth-heading-text { min-width: 0; }
+    .auth-heading h2, .auth-heading-main { margin: 0; font-size: 1.15rem; font-weight: 700; line-height: 1.3; white-space: nowrap; font-family: var(--font-heading); }
+    .auth-subtitle { margin: 2px 0 0; color: #6B7280; font-size: 0.875rem; font-weight: 500; }
     .close-button {
       width: 34px;
       height: 34px;
@@ -633,6 +636,86 @@
       color: var(--muted);
       font-size: 13px;
     }
+    .admin-pending-toast {
+      position: fixed;
+      top: 76px;
+      right: 24px;
+      z-index: 9999;
+      width: 340px;
+      max-width: calc(100vw - 32px);
+      padding: 14px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(43, 41, 39, 0.14);
+      opacity: 0;
+      transform: translateY(-8px);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+    .admin-pending-toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .admin-pending-toast[hidden] { display: none; }
+    .pending-toast-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .pending-toast-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-heading);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .pending-toast-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #7A5C29;
+      background: #F9EED7;
+      white-space: nowrap;
+    }
+    .pending-toast-close {
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      color: var(--muted);
+      background: transparent;
+      border: 0;
+      border-radius: 6px;
+      font-size: 18px;
+      line-height: 1;
+    }
+    .pending-toast-close:hover { color: var(--text); background: #F8F7F4; }
+    .pending-toast-body {
+      margin: 0 0 10px;
+      color: var(--muted);
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .pending-toast-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .pending-toast-actions .button-primary,
+    .pending-toast-actions .button-secondary {
+      min-height: 30px;
+      padding: 4px 11px;
+      font-size: 12px;
+    }
+    @media (max-width: 600px) {
+      .admin-pending-toast { right: 16px; top: 72px; }
+    }
     @media (max-width: 780px) {
       .other-panel { padding: 0 12px 20px; }
       .other-layout { grid-template-columns: 1fr; gap: 12px; }
@@ -856,7 +939,10 @@
   <div class="auth-modal" id="auth-modal" hidden>
     <section class="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <div class="auth-heading">
-        <h2 id="auth-title">NCNU．管院空間管理系統 — 登入 / 註冊</h2>
+        <div class="auth-heading-text">
+          <div id="auth-title" class="auth-heading-main" style="font-size: 1.15rem; font-weight: 700; line-height: 1.3; white-space: nowrap;">NCNU．管院空間管理系統</div>
+          <div id="auth-subtitle" class="auth-subtitle" style="font-size: 0.875rem; font-weight: 500; color: #6B7280; margin-top: 2px;">帳號登入 / 新帳號註冊</div>
+        </div>
         <button class="close-button" id="close-auth" type="button" aria-label="關閉登入視窗">&times;</button>
       </div>
       <div class="tabs">
@@ -922,6 +1008,21 @@
       <div id="message" aria-live="polite"></div>
     </section>
   </div>
+
+  <aside class="admin-pending-toast" id="admin-pending-toast" hidden role="status" aria-live="polite" aria-label="新帳號申請待審核通知">
+    <div class="pending-toast-head">
+      <div class="pending-toast-title">
+        <span>新帳號申請待審核</span>
+        <span class="pending-toast-badge" id="admin-pending-toast-count">共 0 筆</span>
+      </div>
+      <button class="pending-toast-close" id="admin-pending-close" type="button" aria-label="關閉通知">&times;</button>
+    </div>
+    <p class="pending-toast-body" id="admin-pending-toast-body"></p>
+    <div class="pending-toast-actions">
+      <button type="button" class="button-secondary" id="admin-pending-later">稍後再說</button>
+      <button type="button" class="button-primary" id="admin-pending-goto">前往審核</button>
+    </div>
+  </aside>
 
   <script src="app.js"></script>
   <script src="js/integrated-app.js"></script>

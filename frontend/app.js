@@ -5,6 +5,7 @@ function switchTab(mode) {
   const regForm = document.getElementById("register-form");
   const tabLogin = document.getElementById("tab-login");
   const tabReg = document.getElementById("tab-register");
+  const authSubtitle = document.getElementById("auth-subtitle");
   clearMessage();
 
   if (mode === "login") {
@@ -12,11 +13,13 @@ function switchTab(mode) {
     regForm.classList.add("hidden");
     tabLogin.classList.add("active");
     tabReg.classList.remove("active");
+    if (authSubtitle) authSubtitle.textContent = "帳號登入";
   } else {
     loginForm.classList.add("hidden");
     regForm.classList.remove("hidden");
     tabLogin.classList.remove("active");
     tabReg.classList.add("active");
+    if (authSubtitle) authSubtitle.textContent = "新帳號註冊";
   }
 }
 
@@ -205,6 +208,10 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
     }
     showMessage(`歡迎回來，${data.user.name}（身分：${data.user.role}）！`, true);
     window.dispatchEvent(new CustomEvent("auth-state-changed", { detail: { user: data.user, token } }));
+    if (data.user?.role === "admin") {
+      checkPendingRegistrationModal({ isInitialLogin: true });
+      startAdminPendingPolling();
+    }
   } catch (err) {
     showMessage("無法連線至後端伺服器，請確認 FastAPI 是否已啟動", false);
   } finally {
@@ -294,7 +301,91 @@ function showPendingUsers(users) {
   });
 }
 
-async function loadPendingUsers() {
+let adminPendingPollTimer = null;
+let adminPendingToastTimer = null;
+let adminPendingToastHideTimer = null;
+let seenPendingIds = new Set();
+const ADMIN_PENDING_POLL_MS = 15000;
+const ADMIN_PENDING_TOAST_MS = 5000;
+
+function clearAdminPendingToastTimers() {
+  if (adminPendingToastTimer) {
+    clearTimeout(adminPendingToastTimer);
+    adminPendingToastTimer = null;
+  }
+  if (adminPendingToastHideTimer) {
+    clearTimeout(adminPendingToastHideTimer);
+    adminPendingToastHideTimer = null;
+  }
+}
+
+function scheduleAdminPendingToastHide() {
+  if (adminPendingToastTimer) clearTimeout(adminPendingToastTimer);
+  adminPendingToastTimer = setTimeout(() => {
+    closeAdminPendingModal();
+  }, ADMIN_PENDING_TOAST_MS);
+}
+
+function closeAdminPendingModal() {
+  clearAdminPendingToastTimers();
+  const toast = document.getElementById("admin-pending-toast");
+  if (!toast) return;
+  toast.classList.remove("is-visible");
+  adminPendingToastHideTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, 220);
+}
+
+function openAdminPendingModal(users, newCount = users.length) {
+  const toast = document.getElementById("admin-pending-toast");
+  const countBadge = document.getElementById("admin-pending-toast-count");
+  const bodyEl = document.getElementById("admin-pending-toast-body");
+  if (!toast || !countBadge || !bodyEl || !users.length) return;
+
+  clearAdminPendingToastTimers();
+  const roleLabels = { student: "學生", teacher: "老師", admin: "管理員" };
+  countBadge.textContent = `共 ${users.length} 筆`;
+
+  const latest = users
+    .slice()
+    .sort((a, b) => Number(b.id || 0) - Number(a.id || 0))[0];
+  const applicantText = latest
+    ? `${latest.name || latest.username || "-"} · ${latest.username || "-"}（${roleLabels[latest.role] || latest.role || "-"}）`
+    : "";
+  bodyEl.textContent = newCount < users.length
+    ? `剛收到 ${newCount} 筆新申請，最新：${applicantText}`
+    : `最新申請：${applicantText}`;
+
+  toast.hidden = false;
+  requestAnimationFrame(() => {
+    toast.classList.add("is-visible");
+  });
+  scheduleAdminPendingToastHide();
+}
+
+function stopAdminPendingPolling() {
+  if (adminPendingPollTimer) {
+    clearInterval(adminPendingPollTimer);
+    adminPendingPollTimer = null;
+  }
+  seenPendingIds.clear();
+  closeAdminPendingModal();
+  window.dispatchEvent(new CustomEvent("admin-pending-users-updated", { detail: { users: [] } }));
+}
+
+function startAdminPendingPolling() {
+  if (adminPendingPollTimer) return;
+  adminPendingPollTimer = setInterval(() => {
+    const user = getStoredUser();
+    if (user?.role !== "admin") {
+      stopAdminPendingPolling();
+      return;
+    }
+    checkPendingRegistrationModal({ isInitialLogin: false });
+  }, ADMIN_PENDING_POLL_MS);
+}
+
+async function fetchPendingUsersList() {
   const response = await fetch(`${API_BASE}/users?status=pending`, {
     headers: getAdminHeaders(),
   });
@@ -302,7 +393,49 @@ async function loadPendingUsers() {
   if (!response.ok) {
     throw new Error(data.detail || `讀取待審核帳號失敗 (${response.status})`);
   }
-  showPendingUsers(Array.isArray(data) ? data : []);
+  if (!Array.isArray(data)) {
+    throw new Error("待審核帳號 API 回傳格式非陣列");
+  }
+  return data.filter((u) => !u.status || u.status === "pending");
+}
+
+async function loadPendingUsers() {
+  const users = await fetchPendingUsersList();
+  showPendingUsers(users);
+  window.dispatchEvent(new CustomEvent("admin-pending-users-updated", { detail: { users } }));
+  seenPendingIds = new Set(users.map((u) => String(u.id)));
+  return users;
+}
+
+async function checkPendingRegistrationModal({ isInitialLogin = false } = {}) {
+  const activeUser = getStoredUser();
+  if (activeUser?.role !== "admin") {
+    stopAdminPendingPolling();
+    return;
+  }
+
+  try {
+    const users = await fetchPendingUsersList();
+    showPendingUsers(users);
+    window.dispatchEvent(new CustomEvent("admin-pending-users-updated", { detail: { users } }));
+
+    const currentIds = new Set(users.map((u) => String(u.id)));
+    if (isInitialLogin) {
+      seenPendingIds = currentIds;
+      if (users.length > 0) {
+        openAdminPendingModal(users, users.length);
+      }
+      return;
+    }
+
+    const newlyAdded = users.filter((u) => !seenPendingIds.has(String(u.id)));
+    seenPendingIds = currentIds;
+    if (newlyAdded.length > 0) {
+      openAdminPendingModal(users, newlyAdded.length);
+    }
+  } catch (error) {
+    console.warn("檢查待審核帳號通知失敗:", error);
+  }
 }
 
 async function approveUser(userId, button) {
@@ -327,18 +460,57 @@ async function approveUser(userId, button) {
 
 async function refreshAdminPanel(user) {
   const isAdmin = user?.role === "admin";
-  if (!isAdmin) return;
+  if (!isAdmin) {
+    stopAdminPendingPolling();
+    return;
+  }
 
   try {
     await loadPendingUsers();
+    startAdminPendingPolling();
   } catch (error) {
+    console.warn("載入待審核帳號失敗:", error);
     showAdminMessage(error.message || "無法載入待審核帳號。", false);
   }
 }
 
+function navigateToAccountReview() {
+  closeAdminPendingModal();
+  document.getElementById("other-tab")?.click();
+  if (typeof switchOtherTab === "function") {
+    switchOtherTab("account-review");
+  }
+}
+
+const adminPendingToastEl = document.getElementById("admin-pending-toast");
+adminPendingToastEl?.addEventListener("mouseenter", () => {
+  if (adminPendingToastTimer) {
+    clearTimeout(adminPendingToastTimer);
+    adminPendingToastTimer = null;
+  }
+});
+adminPendingToastEl?.addEventListener("mouseleave", () => {
+  if (!adminPendingToastEl.hidden && adminPendingToastEl.classList.contains("is-visible")) {
+    scheduleAdminPendingToastHide();
+  }
+});
+
+document.getElementById("admin-pending-close")?.addEventListener("click", closeAdminPendingModal);
+document.getElementById("admin-pending-later")?.addEventListener("click", closeAdminPendingModal);
+document.getElementById("admin-pending-goto")?.addEventListener("click", navigateToAccountReview);
+window.addEventListener("open-account-review-panel", navigateToAccountReview);
+
 window.addEventListener("auth-state-changed", (event) => {
   const nextUser = event.detail?.user || event.detail || getStoredUser();
   Promise.resolve().then(() => refreshAdminPanel(nextUser));
+});
+
+window.addEventListener("DOMContentLoaded", () => {
+  const stored = getStoredUser();
+  if (stored?.role === "admin") {
+    checkPendingRegistrationModal({ isInitialLogin: true });
+    startAdminPendingPolling();
+  }
 });
 
 // 登入彈窗一鍵帶入測試帳號（Demo 快速切換）
