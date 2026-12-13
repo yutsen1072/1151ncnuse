@@ -32,12 +32,12 @@ def create_access_token(user_id: int, password_hash: str) -> str:
     return f"{payload_segment}.{signature}"
 
 
-def require_admin_account(
+def get_authenticated_user(
     authorization: Optional[str] = Header(default=None),
     session: Session = Depends(get_session),
 ) -> User:
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="請先以管理員帳號登入")
+        raise HTTPException(status_code=401, detail="請先登入帳號")
 
     token = authorization.removeprefix("Bearer ").strip()
     try:
@@ -68,6 +68,12 @@ def require_admin_account(
     ).hexdigest()
     if not hmac.compare_digest(signature, expected_signature):
         raise HTTPException(status_code=401, detail="登入憑證無效")
+    return user
+
+
+def require_admin_account(
+    user: User = Depends(get_authenticated_user),
+) -> User:
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="僅系統管理員可執行此操作")
     return user
@@ -82,6 +88,11 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str
     password: str = Field(min_length=8)
+
+
+class ChangePasswordRequest(BaseModel):
+    old_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=8)
 
 @router.post("/register")
 def register(req: RegisterRequest, session: Session = Depends(get_session)):
@@ -133,6 +144,26 @@ def login(req: LoginRequest, session: Session = Depends(get_session)):
         "access_token": create_access_token(user.id, user.password_hash),
         "token_type": "bearer",
         "user": {"id": user.id, "username": user.username, "name": user.name, "role": user.role}
+    }
+
+
+@router.post("/change-password")
+def change_password(
+    req: ChangePasswordRequest,
+    current_user: User = Depends(get_authenticated_user),
+    session: Session = Depends(get_session),
+):
+    if not pwd_context.verify(req.old_password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="原密碼不正確")
+
+    current_user.password_hash = pwd_context.hash(req.new_password)
+    session.add(current_user)
+    session.commit()
+    session.refresh(current_user)
+    return {
+        "message": "密碼已更新",
+        "access_token": create_access_token(current_user.id, current_user.password_hash),
+        "token_type": "bearer",
     }
 
 

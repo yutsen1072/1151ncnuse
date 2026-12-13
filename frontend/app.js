@@ -273,6 +273,96 @@ window.addEventListener("auth-state-changed", (event) => {
   const nextUser = event.detail?.user || event.detail || getStoredUser();
   Promise.resolve().then(() => refreshAdminPanel(nextUser));
 });
+
+// 登入彈窗一鍵帶入測試帳號（Demo 快速切換）
+const DEMO_ACCOUNTS = {
+  student: { username: "demo_student", password: "DemoUser123!" },
+  teacher: { username: "demo_teacher", password: "DemoUser123!" },
+  admin: { username: "demo_admin", password: "DemoUser123!" },
+};
+
+document.querySelectorAll(".demo-pill-btn[data-demo-role]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const account = DEMO_ACCOUNTS[btn.dataset.demoRole];
+    if (!account) return;
+    document.getElementById("login-username").value = account.username;
+    document.getElementById("login-password").value = account.password;
+    clearMessage();
+    document.getElementById("login-captcha").focus();
+  });
+});
+
+// 個人中心：修改密碼表單送出
+const changePasswordForm = document.getElementById("change-password-form");
+if (changePasswordForm) {
+  changePasswordForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const oldPassword = document.getElementById("old-password").value;
+    const newPassword = document.getElementById("new-password").value;
+    const confirmPassword = document.getElementById("confirm-new-password").value;
+    const msgEl = document.getElementById("change-password-msg");
+    const submitBtn = document.getElementById("change-password-btn");
+
+    const setPasswordMsg = (text, ok) => {
+      msgEl.textContent = text;
+      msgEl.className = `user-password-msg ${ok ? "success" : "error"}`;
+    };
+
+    if (!oldPassword || !newPassword || !confirmPassword) {
+      setPasswordMsg("請填寫所有密碼欄位。", false);
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordMsg("新密碼長度至少需 8 個字元。", false);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordMsg("兩次輸入的新密碼不一致。", false);
+      return;
+    }
+
+    const originalLabel = submitBtn.textContent;
+    submitBtn.disabled = true;
+    submitBtn.textContent = "更新中...";
+    try {
+      const res = await fetch(`${API_BASE}/change-password`, {
+        method: "POST",
+        headers: getAdminHeaders(),
+        body: JSON.stringify({
+          old_password: oldPassword,
+          new_password: newPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPasswordMsg(data.detail || "更新密碼失敗", false);
+        return;
+      }
+
+      if (data.access_token) {
+        try {
+          localStorage.setItem("authToken", data.access_token);
+          localStorage.setItem("token", data.access_token);
+        } catch (storageError) {
+          console.warn("無法更新本機憑證", storageError);
+        }
+        window.dispatchEvent(
+          new CustomEvent("auth-state-changed", {
+            detail: { user: getStoredUser(), token: data.access_token },
+          })
+        );
+      }
+
+      setPasswordMsg(data.message || "密碼已更新", true);
+      changePasswordForm.reset();
+    } catch (err) {
+      setPasswordMsg("無法連線至後端伺服器，請稍後再試。", false);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = originalLabel;
+    }
+  });
+}
 window.addEventListener("storage", (event) => {
   if (event.key === "currentUser") refreshAdminPanel(getStoredUser());
 });
