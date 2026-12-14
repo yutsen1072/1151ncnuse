@@ -73,6 +73,15 @@ def ensure_booking_review_columns(database_engine=None):
                     """
                 )
             )
+            connection.execute(
+                text(
+                    """
+                    UPDATE semester_settings
+                    SET start_date = '2026-09-06'
+                    WHERE start_date = '2026-09-07'
+                    """
+                )
+            )
             return
 
         for name, column_type in columns.items():

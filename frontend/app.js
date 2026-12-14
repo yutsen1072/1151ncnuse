@@ -827,7 +827,7 @@ function renderSemesterWeeksList() {
   const totalWeeks = Number(document.getElementById("semester-total-weeks-input")?.value || 0);
 
   if (!startDateStr || !Number.isInteger(totalWeeks) || totalWeeks < 1 || totalWeeks > 30) {
-    if (summaryEl) summaryEl.textContent = "請輸入有效的開學第一週起始日期（週一）與學期總週數（1～30 週）。";
+    if (summaryEl) summaryEl.textContent = "請輸入有效的開學第一週起始日期（週日）與學期總週數（1～30 週）。";
     return;
   }
 
@@ -896,9 +896,24 @@ async function loadSemesterSettingsForm() {
   }
 }
 
+function alignSemesterDateToSunday(dateInput) {
+  if (!dateInput || !dateInput.value) return;
+  const [y, m, d] = dateInput.value.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (Number.isNaN(dt.valueOf()) || dt.getDay() === 0) return;
+  dt.setDate(dt.getDate() - dt.getDay());
+  const aligned = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  dateInput.value = aligned;
+  showSemesterSettingsMessage(`已自動對齊該週週日：${aligned}（每週區間為週日至週六）`, true);
+}
+
+document.getElementById("semester-start-date-input")?.addEventListener("change", (e) => {
+  alignSemesterDateToSunday(e.target);
+  renderSemesterWeeksList();
+});
+
 ["semester-name-input", "semester-start-date-input", "semester-total-weeks-input"].forEach((id) => {
   document.getElementById(id)?.addEventListener("input", renderSemesterWeeksList);
-  document.getElementById(id)?.addEventListener("change", renderSemesterWeeksList);
 });
 
 document.getElementById("semester-settings-form")?.addEventListener("submit", async (e) => {
@@ -912,12 +927,12 @@ document.getElementById("semester-settings-form")?.addEventListener("submit", as
     return;
   }
   if (!startDate) {
-    showSemesterSettingsMessage("請選擇開學第一週起始日期（週一）。", false);
+    showSemesterSettingsMessage("請選擇開學第一週起始日期（週日）。", false);
     return;
   }
   const parsedDate = new Date(`${startDate}T00:00:00`);
-  if (Number.isNaN(parsedDate.valueOf()) || parsedDate.getDay() !== 1) {
-    showSemesterSettingsMessage("開學第一週起始日期必須為星期一。", false);
+  if (Number.isNaN(parsedDate.valueOf()) || parsedDate.getDay() !== 0) {
+    showSemesterSettingsMessage("開學第一週起始日期必須為星期日。", false);
     return;
   }
   if (!Number.isInteger(totalWeeks) || totalWeeks < 1 || totalWeeks > 30) {

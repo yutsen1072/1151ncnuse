@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/courses", tags=["Schedule (志願排課模組)"]
 LUNCH_BREAK_START = time(12, 0)
 LUNCH_BREAK_END = time(13, 30)
 LUNCH_BREAK_ERROR = "12:00 - 13:30 午間時段僅開放借用，不開放排課"
-SEMESTER_START_DATE = date(2026, 9, 7)
+SEMESTER_START_DATE = date(2026, 9, 6)
 SEMESTER_WEEK_COUNT = 18
 
 
@@ -66,8 +66,8 @@ def update_semester_settings(
         raise HTTPException(status_code=400, detail="學期名稱不可空白")
     if payload.total_weeks < 1 or payload.total_weeks > 30:
         raise HTTPException(status_code=400, detail="學期總週數須介於 1 至 30 週之間")
-    if payload.start_date.weekday() != 0:
-        raise HTTPException(status_code=400, detail="開學第一週起始日期必須為週一")
+    if payload.start_date.weekday() != 6:
+        raise HTTPException(status_code=400, detail="開學第一週起始日期必須為週日")
 
     row = session.exec(select(SemesterSetting).order_by(SemesterSetting.id)).first()
     if row is None:

@@ -2,9 +2,9 @@ const API_ROOT = window.location.protocol === "file:" ? "http://127.0.0.1:8000/a
 const COURSE_API = `${API_ROOT}/courses`;
 const CLASSROOM_OPTIONS_API = `${API_ROOT}/options`;
 let SEMESTER_NAME = "115-1 學期";
-let SEMESTER_START_DATE = "2026-09-07";
+let SEMESTER_START_DATE = "2026-09-06";
 let SEMESTER_WEEK_COUNT = 18;
-let SEMESTER_END_DATE = "2027-01-10";
+let SEMESTER_END_DATE = "2027-01-09";
 const LUNCH_BREAK_MESSAGE = "12:00 - 13:30 午間時段僅開放借用，不開放排課";
 const CLASSROOM_SPECIAL_PURPOSES = ["階梯教室", "電腦教室", "個案教室", "視聽教室", "多媒體教室", "討論室", "研討室", "會議室", "實驗室"];
 const LESSON_PERIODS = [
@@ -525,7 +525,7 @@ function getSelectedWeeks() {
 function getSemesterDates(selectedWeeks, anchorDate) {
   const [anchorYear, anchorMonth, anchorDay] = anchorDate.split("-").map(Number);
   const weekday = new Date(anchorYear, anchorMonth - 1, anchorDay).getDay();
-  const weekdayOffset = (weekday + 6) % 7;
+  const weekdayOffset = weekday;
   const [startYear, startMonth, startDay] = SEMESTER_START_DATE.split("-").map(Number);
 
   return selectedWeeks.map((week) => localDateString(
