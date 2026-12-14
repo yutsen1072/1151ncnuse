@@ -47,6 +47,7 @@ def ensure_booking_review_columns(database_engine=None):
     existing_columns = {column["name"] for column in inspector.get_columns("bookings")}
 
     columns = {
+        "booking_code": "VARCHAR(32) NULL",
         "review_status": "VARCHAR(20) NULL",
         "reviewed_at": "TIMESTAMP NULL",
         "review_note": "TEXT NULL",
@@ -61,6 +62,15 @@ def ensure_booking_review_columns(database_engine=None):
                 connection.execute(
                     text(f"ALTER TABLE bookings ADD COLUMN IF NOT EXISTS {name} {column_type}")
                 )
+            connection.execute(
+                text(
+                    """
+                    UPDATE bookings
+                    SET booking_code = 'BK-' || TO_CHAR(COALESCE(booking_date, CURRENT_DATE), 'YYYYMMDD') || '-' || LPAD(id::text, 4, '0')
+                    WHERE booking_code IS NULL OR booking_code = ''
+                    """
+                )
+            )
             return
 
         for name, column_type in columns.items():

@@ -435,7 +435,62 @@ th {
   font-family: var(--font-body);
 }
 
-.column-id { width: 76px; }
+.column-id { width: 158px; }
+
+.booking-code-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+
+.booking-code-search-bar[hidden] {
+  display: none;
+}
+
+.booking-code-search-label {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.booking-code-search-controls {
+  display: flex;
+  flex: 1 1 320px;
+  align-items: center;
+  gap: 8px;
+}
+
+.booking-code-search-controls input {
+  flex: 1;
+  min-width: 180px;
+}
+
+.booking-code-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: #EEF3F0;
+  color: #324A3E;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.booking-id-sub {
+  margin-top: 3px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
 .column-borrower { width: 120px; }
 .column-room { width: 100px; }
 .column-time { width: 180px; }

@@ -12,7 +12,7 @@ from backend.routers.auth import get_authenticated_user
 router = APIRouter(prefix="/api/courses", tags=["Schedule (志願排課模組)"])
 LUNCH_BREAK_START = time(12, 0)
 LUNCH_BREAK_END = time(13, 30)
-LUNCH_BREAK_ERROR = "下午課程最早需從 13:30 開始（12:00 - 13:30 為午休時間）"
+LUNCH_BREAK_ERROR = "12:00 - 13:30 午間時段僅開放借用，不開放排課"
 SEMESTER_START_DATE = date(2026, 9, 7)
 SEMESTER_WEEK_COUNT = 18
 
@@ -178,6 +178,7 @@ def get_courses(
         result.append({
             "id": f"booking-{b.id}",
             "booking_id": b.id,
+            "booking_code": b.booking_code or f"BK-{b.booking_date.strftime('%Y%m%d')}-{b.id:04d}",
             "title": f"[{room_code}] {title_prefix} {purpose}",
             "room_code": room_code,
             "purpose": purpose,

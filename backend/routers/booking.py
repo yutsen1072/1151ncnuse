@@ -592,10 +592,17 @@ def create_booking(
             {"bid": created["id"], "iid": item_id, "qty": qty},
         )
 
+    booking_code = f"BK-{payload.booking_date.strftime('%Y%m%d')}-{created['id']:04d}"
+    db.execute(
+        text("UPDATE bookings SET booking_code = :bcode WHERE id = :bid"),
+        {"bcode": booking_code, "bid": created["id"]},
+    )
+
     db.commit()
 
     items_map = attach_items_to_bookings(db, [created["id"]])
     result = dict(created)
+    result["booking_code"] = booking_code
     result["room_code"] = room["room_code"]
     result["room_name"] = room["name"]
     result["borrower_name"] = user.name
@@ -607,6 +614,7 @@ def create_booking(
 def list_bookings(
     status_filter: Optional[str] = Query(default=None, alias="status"),
     classroom_id: Optional[int] = Query(default=None),
+    booking_code: Optional[str] = Query(default=None),
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -625,12 +633,16 @@ def list_bookings(
         conditions.append("b.classroom_id = :cid")
         params["cid"] = classroom_id
 
+    if booking_code and booking_code.strip():
+        conditions.append("LOWER(COALESCE(b.booking_code, '')) LIKE :bcode")
+        params["bcode"] = f"%{booking_code.strip().lower()}%"
+
     where_sql = ("WHERE " + " AND ".join(conditions)) if conditions else ""
 
     rows = db.execute(
         text(
             f"""
-            SELECT b.id, b.user_id, u.name AS borrower_name, u.username AS borrower_no,
+            SELECT b.id, b.booking_code, b.user_id, u.name AS borrower_name, u.username AS borrower_no,
                    b.classroom_id, c.room_code, c.name AS room_name,
                    b.booking_date, b.start_time, b.end_time, b.purpose,
                    b.status, b.admin_comment, b.review_status, b.reviewed_at,
@@ -650,6 +662,10 @@ def list_bookings(
     output = []
     for r in rows:
         d = dict(r)
+        if not d.get("booking_code") and d.get("id") is not None:
+            bdate = d.get("booking_date")
+            date_part = bdate.strftime("%Y%m%d") if hasattr(bdate, "strftime") else str(bdate or "").replace("-", "")[:8]
+            d["booking_code"] = f"BK-{date_part or '00000000'}-{int(d['id']):04d}"
         d["items"] = items_map.get(r["id"], [])
         output.append(d)
     return output

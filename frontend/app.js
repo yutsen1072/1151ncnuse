@@ -1138,12 +1138,13 @@ function buildBookingExportRows(records) {
     rejected: "已退件",
     cancelled: "已取消",
   };
-  const header = ["單號", "教室", "日期", "開始時間", "結束時間", "事由", "申請人", "狀態", "借用物品"];
+  const header = ["借用代碼", "單號", "教室", "日期", "開始時間", "結束時間", "事由", "申請人", "狀態", "借用物品"];
   const rows = records.map((b) => {
     const itemsText = (Array.isArray(b.items) ? b.items : [])
       .map((it) => `${it.item_name || it.name || "物品"}×${it.quantity ?? 1}`)
       .join("、") || "-";
     return [
+      b.booking_code || (b.id != null ? `#${b.id}` : ""),
       b.id ?? "",
       b.room_code || "",
       b.booking_date || "",

@@ -10,6 +10,7 @@ let pendingRoomSelection = null;
 let weeklyRequestSequence = 0;
 let availabilityRequestSequence = 0;
 let equipmentRequestSequence = 0;
+let allBookingsCache = [];
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -140,6 +141,8 @@ function renderAuthUI() {
     infoEl.textContent = "尚未登入";
     logoutBtn.classList.add("hidden");
     if (submitBtn) submitBtn.disabled = true;
+    const searchBar = document.getElementById("admin-booking-search-bar");
+    if (searchBar) searchBar.hidden = true;
     renderBorrowerInfo(null);
     const weeklyStatus = document.getElementById("weekly-status");
     const weeklyRange = document.getElementById("weekly-status-range");
@@ -151,6 +154,8 @@ function renderAuthUI() {
   infoEl.textContent = `${currentUser.name || currentUser.username}（${currentUser.role || "user"}）`;
   logoutBtn.classList.remove("hidden");
   if (submitBtn) submitBtn.disabled = false;
+  const searchBar = document.getElementById("admin-booking-search-bar");
+  if (searchBar) searchBar.hidden = currentUser.role !== "admin";
   renderBorrowerInfo(currentUser);
   const weeklyStatus = document.getElementById("weekly-status");
   const roomSelect = document.getElementById("room");
@@ -652,7 +657,8 @@ async function handleBookingSubmit(e) {
     if (customPurpose) customPurpose.value = "";
     syncCustomPurposeField();
 
-    setMsg(`已送出預約！單號：#${created.id}`);
+    const displayCode = created.booking_code || `#${created.id}`;
+    setMsg(`已送出預約！借用代碼：${displayCode}`);
     await Promise.all([
       loadBookings(),
       loadWeeklySchedule(),
@@ -663,7 +669,8 @@ async function handleBookingSubmit(e) {
       message: "您的空間／物品預約申請已成功送出，目前為待審核狀態。",
       badgeText: "✓",
       details: [
-        { label: "預約單號", value: `#${created.id}` },
+        { label: "借用代碼", value: displayCode },
+        { label: "單號", value: `#${created.id}` },
         { label: "借用空間", value: [created.room_code, created.room_name].filter(Boolean).join(" ") || "-" },
         { label: "借用時段", value: `${created.booking_date || payload.booking_date} ${String(created.start_time || payload.start_time).slice(0, 5)}-${String(created.end_time || payload.end_time).slice(0, 5)}` },
       ],
@@ -676,12 +683,28 @@ async function handleBookingSubmit(e) {
   }
 }
 
-async function loadBookings() {
-  const res = await apiFetch(BOOKING_API);
-  const list = Array.isArray(res) ? res : res.data || res.bookings || [];
+function renderBookingsTable() {
+  const tbody = document.getElementById("tb");
+  if (!tbody) return;
   const isAdmin = currentUser?.role === "admin";
+  const keyword = (document.getElementById("booking-code-search")?.value || "").trim().toLowerCase();
 
-  document.getElementById("tb").innerHTML = list
+  const filtered = keyword
+    ? allBookingsCache.filter((b) => {
+        const code = String(b.booking_code || "").toLowerCase();
+        const idStr = String(b.id || "");
+        return code.includes(keyword) || `#${idStr}`.includes(keyword) || idStr === keyword;
+      })
+    : allBookingsCache;
+
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:18px;">${
+      keyword ? "查無符合此借用代碼的紀錄。" : "目前尚無借用紀錄。"
+    }</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered
     .map((b) => {
       let actions = "-";
       if (isAdmin) {
@@ -724,9 +747,14 @@ async function loadBookings() {
           : ""
       }</div>`;
 
+      const displayCode = b.booking_code || `#${b.id}`;
+
       return `
         <tr>
-          <td>#${b.id}</td>
+          <td>
+            <div class="booking-code-pill">${escapeHtml(displayCode)}</div>
+            <div class="booking-id-sub">#${b.id}</div>
+          </td>
           <td>${escapeHtml(b.borrower_name || "")}</td>
           <td>${escapeHtml(b.room_code || "")}</td>
           <td>
@@ -740,6 +768,12 @@ async function loadBookings() {
         </tr>`;
     })
     .join("");
+}
+
+async function loadBookings() {
+  const res = await apiFetch(BOOKING_API);
+  allBookingsCache = Array.isArray(res) ? res : res.data || res.bookings || [];
+  renderBookingsTable();
 }
 
 async function handleAction(id, kind, action) {
@@ -897,6 +931,12 @@ window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("etime").addEventListener("change", () => {
     refreshRoomAvailability();
     refreshEquipmentAvailability();
+  });
+  document.getElementById("booking-code-search")?.addEventListener("input", renderBookingsTable);
+  document.getElementById("booking-code-clear")?.addEventListener("click", () => {
+    const input = document.getElementById("booking-code-search");
+    if (input) input.value = "";
+    renderBookingsTable();
   });
 
   if (currentUser) {

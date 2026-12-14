@@ -108,6 +108,14 @@
           <p class="section-desc">即時查看預約狀態與借用明細。</p>
         </div>
 
+        <div id="admin-booking-search-bar" class="booking-code-search-bar" hidden>
+          <label for="booking-code-search" class="booking-code-search-label">借用代碼快速查詢</label>
+          <div class="booking-code-search-controls">
+            <input id="booking-code-search" type="search" placeholder="輸入借用代碼快速查詢（例如 BK-20261214-0001）" />
+            <button id="booking-code-clear" type="button" class="btn-secondary">清除</button>
+          </div>
+        </div>
+
         <div class="table-wrap">
           <table>
             <colgroup>
@@ -122,7 +130,7 @@
             </colgroup>
             <thead>
               <tr>
-                <th>單號</th>
+                <th>借用代碼</th>
                 <th>借用人</th>
                 <th>空間</th>
                 <th>時段</th>

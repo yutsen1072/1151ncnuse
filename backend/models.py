@@ -36,6 +36,7 @@ class Classroom(SQLModel, table=True):
 class Booking(SQLModel, table=True):
     __tablename__ = "bookings"
     id: Optional[int] = Field(default=None, primary_key=True)
+    booking_code: Optional[str] = Field(default=None, index=True, max_length=32)
     user_id: int = Field(foreign_key="users.id")
     classroom_id: int = Field(foreign_key="classrooms.id")
     booking_date: date

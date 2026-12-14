@@ -3,7 +3,7 @@ const COURSE_API = `${API_ROOT}/courses`;
 const CLASSROOM_OPTIONS_API = `${API_ROOT}/options`;
 const SEMESTER_START_DATE = "2026-09-07";
 const SEMESTER_END_DATE = "2027-01-10";
-const LUNCH_BREAK_MESSAGE = "下午課程最早需從 13:30 開始（12:00 - 13:30 為午休時間）";
+const LUNCH_BREAK_MESSAGE = "12:00 - 13:30 午間時段僅開放借用，不開放排課";
 const CLASSROOM_SPECIAL_PURPOSES = ["階梯教室", "電腦教室", "個案教室", "視聽教室", "多媒體教室", "討論室", "研討室", "會議室", "實驗室"];
 const LESSON_PERIODS = [
   { code: "A", start: "08:10", end: "09:00" },
@@ -202,7 +202,17 @@ function initPeriodTimeSelects() {
   startSelect.value = "09:10";
   endSelect.value = "12:00";
   syncEndTimeOptions();
-  startSelect.addEventListener("change", syncEndTimeOptions);
+  startSelect.addEventListener("change", () => {
+    syncEndTimeOptions();
+    if (overlapsLunchBreak(startSelect.value, endSelect.value)) {
+      showToast(LUNCH_BREAK_MESSAGE, true);
+    }
+  });
+  endSelect.addEventListener("change", () => {
+    if (overlapsLunchBreak(startSelect.value, endSelect.value)) {
+      showToast(LUNCH_BREAK_MESSAGE, true);
+    }
+  });
 }
 
 function overlapsLunchBreak(startTime, endTime) {
