@@ -360,6 +360,15 @@ button:disabled {
   border-color: var(--border);
 }
 
+.item-row.is-out-of-stock {
+  opacity: 0.62;
+  background: var(--surface-soft);
+}
+
+.item-row.is-out-of-stock label {
+  cursor: not-allowed;
+}
+
 .item-row label {
   display: inline-flex;
   align-items: center;

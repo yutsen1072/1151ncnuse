@@ -187,6 +187,7 @@ def check_equipment_availability(
         JOIN booking_items bi ON bi.booking_id = b.id
         WHERE b.booking_date = :bdate
           AND b.status IN ('approved', 'checked_out')
+          AND b.returned_at IS NULL
           AND bi.item_id = ANY(:item_ids)
     """
     params: dict = {
@@ -214,12 +215,12 @@ def check_equipment_availability(
             raise HTTPException(status_code=404, detail=f"物品 ID {item_id} 不存在")
 
         already_used = reserved_qty.get(item_id, 0)
-        available_stock = eq["total_stock"] - already_used
+        available_stock = max(eq["total_stock"] - already_used, 0)
         if req_qty > available_stock:
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"「{eq['name']}」在所選時段剩餘可借數量為 {max(available_stock, 0)}（總庫存 {eq['total_stock']}，已占用 {already_used}），"
+                    f"「{eq['name']}」在所選時段剩餘可借數量為 {available_stock}（總庫存 {eq['total_stock']}，已占用 {already_used}），"
                     f"本次申請 {req_qty} 超過可用量"
                 ),
             )
@@ -322,13 +323,55 @@ def list_classrooms_for_booking(
 
 @router.get("/equipment")
 def list_equipment_items(
+    booking_date: Optional[date] = Query(default=None, description="查詢日期 (預設今天)"),
+    start_time: Optional[time] = Query(default=None, description="開始時間 (選填)"),
+    end_time: Optional[time] = Query(default=None, description="結束時間 (選填)"),
     _user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    rows = db.execute(
+    target_date = booking_date or date.today()
+    items = db.execute(
         text("SELECT id, name, total_stock FROM equipment_items ORDER BY id ASC")
     ).mappings().all()
-    return [dict(r) for r in rows]
+
+    booking_rows = db.execute(
+        text(
+            """
+            SELECT b.start_time, b.end_time, bi.item_id, bi.quantity
+            FROM bookings b
+            JOIN booking_items bi ON bi.booking_id = b.id
+            WHERE b.booking_date = :bdate
+              AND b.status IN ('approved', 'checked_out')
+              AND b.returned_at IS NULL
+            """
+        ),
+        {"bdate": target_date},
+    ).mappings().all()
+
+    filter_by_time = start_time is not None and end_time is not None and start_time < end_time
+    occupied_map: dict[int, int] = {}
+    for row in booking_rows:
+        if filter_by_time and not has_time_overlap(start_time, end_time, row["start_time"], row["end_time"]):
+            continue
+        iid = row["item_id"]
+        occupied_map[iid] = occupied_map.get(iid, 0) + (row["quantity"] or 0)
+
+    result = []
+    for eq in items:
+        total_stock = max(int(eq["total_stock"] or 0), 0)
+        occupied_qty = max(int(occupied_map.get(eq["id"], 0)), 0)
+        available_stock = max(total_stock - occupied_qty, 0)
+        result.append(
+            {
+                "id": eq["id"],
+                "name": eq["name"],
+                "total_stock": total_stock,
+                "occupied_qty": occupied_qty,
+                "available_stock": available_stock,
+                "booking_date": target_date.isoformat(),
+            }
+        )
+    return result
 
 
 @router.get("/courses")

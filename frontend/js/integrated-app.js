@@ -26,10 +26,10 @@
     user: "使用者",
   };
   const modules = {
-    space: { src: "space-query.html?embedded=1", title: "管院空間查詢", requiresLogin: false },
-    booking: { src: "booking.html?embedded=1", title: "空間與物品預約", requiresLogin: true },
-    schedule: { src: "schedule.html?embedded=1", title: "志願排課系統", requiresLogin: true },
-    other: { title: "其他功能", requiresLogin: true, requiresAdmin: true },
+    space: { src: "space-query.html?embedded=1", title: "管院空間查詢", adminTitle: "管院空間管理", requiresLogin: false },
+    booking: { src: "booking.html?embedded=1", title: "空間與物品預約", adminTitle: "空間與物品管理", requiresLogin: true },
+    schedule: { src: "schedule.html?embedded=1", title: "志願排課系統", adminTitle: "志願排課管理", requiresLogin: true },
+    other: { title: "其他", adminTitle: "其他", requiresLogin: true, requiresAdmin: true },
   };
 
   let currentPage = "space";
@@ -382,7 +382,12 @@
 
     const module = modules[currentPage];
     document.querySelectorAll(".main-tab").forEach((tab) => {
-      const active = tab.dataset.page === currentPage;
+      const pageKey = tab.dataset.page;
+      const mod = modules[pageKey];
+      if (mod && pageKey !== "other") {
+        tab.textContent = isAdmin ? mod.adminTitle : mod.title;
+      }
+      const active = pageKey === currentPage;
       tab.classList.toggle("active", active);
       tab.setAttribute("aria-current", active ? "page" : "false");
     });
@@ -418,7 +423,7 @@
     if (otherPanel) otherPanel.hidden = true;
     accessCard.hidden = true;
     frame.hidden = false;
-    frame.title = module.title;
+    frame.title = isAdmin ? (module.adminTitle || module.title) : module.title;
     if (frame.dataset.page !== currentPage) {
       frame.dataset.page = currentPage;
       frame.src = module.src;

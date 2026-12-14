@@ -1,0 +1,363 @@
+(function () {
+  const STYLE_ID = "ncnu-confirm-modal-style";
+  const BACKDROP_ID = "ncnu-confirm-modal-backdrop";
+
+  function ensureStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = `
+      #${BACKDROP_ID} {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: rgba(47, 53, 50, 0.45);
+        backdrop-filter: blur(4px);
+        font-family: 'Noto Sans TC', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      #${BACKDROP_ID}[hidden] {
+        display: none;
+      }
+      .ncnu-confirm-dialog {
+        width: 100%;
+        max-width: 440px;
+        background: #FFFFFF;
+        color: #2F3532;
+        border: 1px solid #E6E2D8;
+        border-radius: 18px;
+        padding: 24px;
+        box-shadow: 0 24px 48px rgba(47, 53, 50, 0.18);
+        animation: ncnuConfirmIn 0.16s ease-out;
+      }
+      @keyframes ncnuConfirmIn {
+        from { opacity: 0; transform: translateY(6px) scale(0.98); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      .ncnu-confirm-header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      .ncnu-confirm-badge {
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 16px;
+        flex-shrink: 0;
+        background: #EEF3F0;
+        color: #5C766B;
+      }
+      .ncnu-confirm-dialog.is-danger .ncnu-confirm-badge {
+        background: #F9DFDD;
+        color: #8F3D37;
+      }
+      .ncnu-confirm-title {
+        margin: 0;
+        font-family: 'Plus Jakarta Sans', 'Noto Sans TC', sans-serif;
+        font-size: 18px;
+        font-weight: 700;
+        color: #2F3532;
+        line-height: 1.35;
+      }
+      .ncnu-confirm-message {
+        margin: 0 0 14px;
+        font-size: 14px;
+        line-height: 1.65;
+        color: #555E5A;
+        white-space: pre-line;
+      }
+      .ncnu-confirm-details {
+        margin: 0 0 14px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: #F8F7F4;
+        border: 1px solid #E6E2D8;
+        font-size: 13px;
+        line-height: 1.6;
+        color: #2F3532;
+      }
+      .ncnu-confirm-detail-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .ncnu-confirm-detail-row + .ncnu-confirm-detail-row {
+        margin-top: 4px;
+      }
+      .ncnu-confirm-detail-label {
+        color: #6B7570;
+        flex-shrink: 0;
+      }
+      .ncnu-confirm-detail-value {
+        font-weight: 700;
+        text-align: right;
+        word-break: break-all;
+      }
+      .ncnu-confirm-warning {
+        margin: 0 0 16px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: #FDF1F0;
+        border: 1px solid #F3C6C2;
+        color: #8F3D37;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.5;
+      }
+      .ncnu-confirm-input-wrap {
+        margin: 0 0 16px;
+      }
+      .ncnu-confirm-input-label {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #2F3532;
+      }
+      .ncnu-confirm-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid #D6D1C6;
+        background: #F8F7F4;
+        color: #2F3532;
+        font-size: 14px;
+        font-family: inherit;
+      }
+      .ncnu-confirm-input:focus {
+        outline: none;
+        border-color: #7F988D;
+        background: #FFFFFF;
+        box-shadow: 0 0 0 3px rgba(127, 152, 141, 0.18);
+      }
+      .ncnu-confirm-input-error {
+        margin: 6px 0 0;
+        font-size: 12px;
+        color: #8F3D37;
+        font-weight: 700;
+      }
+      .ncnu-confirm-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-top: 18px;
+      }
+      .ncnu-confirm-btn {
+        min-height: 38px;
+        padding: 8px 18px;
+        border-radius: 10px;
+        font-size: 14px;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      }
+      .ncnu-confirm-btn:active {
+        transform: translateY(1px);
+      }
+      .ncnu-confirm-btn-cancel {
+        background: #F8F7F4;
+        color: #555E5A;
+        border: 1px solid #DCD7CC;
+      }
+      .ncnu-confirm-btn-cancel:hover {
+        background: #EFECE5;
+        color: #2F3532;
+      }
+      .ncnu-confirm-btn-ok {
+        background: #7F988D;
+        color: #FFFFFF;
+        border: 1px solid #7F988D;
+      }
+      .ncnu-confirm-btn-ok:hover {
+        background: #6D867B;
+        border-color: #6D867B;
+      }
+      .ncnu-confirm-dialog.is-danger .ncnu-confirm-btn-ok {
+        background: #B54B43;
+        border-color: #B54B43;
+      }
+      .ncnu-confirm-dialog.is-danger .ncnu-confirm-btn-ok:hover {
+        background: #9B3C35;
+        border-color: #9B3C35;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function showConfirmModal(options = {}) {
+    ensureStyles();
+
+    const {
+      title = "確認操作",
+      message = "確定要儲存此次修改嗎？",
+      confirmText = "確認修改",
+      cancelText = "取消",
+      variant = "primary",
+      details = null,
+      warningText = "",
+      requireInput = null,
+    } = options;
+
+    return new Promise((resolve) => {
+      const existing = document.getElementById(BACKDROP_ID);
+      if (existing) existing.remove();
+
+      const backdrop = document.createElement("div");
+      backdrop.id = BACKDROP_ID;
+      backdrop.setAttribute("role", "dialog");
+      backdrop.setAttribute("aria-modal", "true");
+
+      const dialog = document.createElement("div");
+      dialog.className = `ncnu-confirm-dialog${variant === "danger" ? " is-danger" : ""}`;
+
+      const header = document.createElement("div");
+      header.className = "ncnu-confirm-header";
+
+      const badge = document.createElement("span");
+      badge.className = "ncnu-confirm-badge";
+      badge.textContent = variant === "danger" ? "!" : "?";
+
+      const titleEl = document.createElement("h3");
+      titleEl.className = "ncnu-confirm-title";
+      titleEl.textContent = title;
+
+      header.append(badge, titleEl);
+      dialog.appendChild(header);
+
+      if (message) {
+        const msgEl = document.createElement("p");
+        msgEl.className = "ncnu-confirm-message";
+        msgEl.textContent = message;
+        dialog.appendChild(msgEl);
+      }
+
+      if (Array.isArray(details) && details.length > 0) {
+        const detailsEl = document.createElement("div");
+        detailsEl.className = "ncnu-confirm-details";
+        details.forEach((item) => {
+          const row = document.createElement("div");
+          row.className = "ncnu-confirm-detail-row";
+          const lbl = document.createElement("span");
+          lbl.className = "ncnu-confirm-detail-label";
+          lbl.textContent = item.label || "";
+          const val = document.createElement("span");
+          val.className = "ncnu-confirm-detail-value";
+          val.textContent = item.value ?? "-";
+          row.append(lbl, val);
+          detailsEl.appendChild(row);
+        });
+        dialog.appendChild(detailsEl);
+      }
+
+      if (warningText) {
+        const warnEl = document.createElement("p");
+        warnEl.className = "ncnu-confirm-warning";
+        warnEl.textContent = warningText;
+        dialog.appendChild(warnEl);
+      }
+
+      let inputEl = null;
+      let inputErrorEl = null;
+      if (requireInput) {
+        const wrap = document.createElement("div");
+        wrap.className = "ncnu-confirm-input-wrap";
+        const lbl = document.createElement("label");
+        lbl.className = "ncnu-confirm-input-label";
+        lbl.textContent = requireInput.label || "請輸入原因";
+        inputEl = document.createElement("input");
+        inputEl.type = "text";
+        inputEl.className = "ncnu-confirm-input";
+        inputEl.placeholder = requireInput.placeholder || "";
+        inputErrorEl = document.createElement("p");
+        inputErrorEl.className = "ncnu-confirm-input-error";
+        inputErrorEl.hidden = true;
+        wrap.append(lbl, inputEl, inputErrorEl);
+        dialog.appendChild(wrap);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "ncnu-confirm-actions";
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "ncnu-confirm-btn ncnu-confirm-btn-cancel";
+      cancelBtn.textContent = cancelText;
+
+      const okBtn = document.createElement("button");
+      okBtn.type = "button";
+      okBtn.className = "ncnu-confirm-btn ncnu-confirm-btn-ok";
+      okBtn.textContent = confirmText;
+
+      actions.append(cancelBtn, okBtn);
+      dialog.appendChild(actions);
+      backdrop.appendChild(dialog);
+      document.body.appendChild(backdrop);
+
+      let settled = false;
+      const cleanup = (result) => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener("keydown", onKeyDown);
+        backdrop.remove();
+        resolve(result);
+      };
+
+      const handleConfirm = () => {
+        if (requireInput && inputEl) {
+          const val = inputEl.value.trim();
+          if (!val) {
+            inputErrorEl.textContent = requireInput.requiredMessage || "此欄位不可空白。";
+            inputErrorEl.hidden = false;
+            inputEl.focus();
+            return;
+          }
+          cleanup({ confirmed: true, value: val });
+          return;
+        }
+        cleanup(true);
+      };
+
+      const handleCancel = () => {
+        cleanup(requireInput ? { confirmed: false, value: "" } : false);
+      };
+
+      const onKeyDown = (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          handleCancel();
+        } else if (event.key === "Enter" && inputEl && document.activeElement === inputEl) {
+          event.preventDefault();
+          handleConfirm();
+        }
+      };
+
+      document.addEventListener("keydown", onKeyDown);
+      backdrop.addEventListener("click", (event) => {
+        if (event.target === backdrop) handleCancel();
+      });
+      cancelBtn.addEventListener("click", handleCancel);
+      okBtn.addEventListener("click", handleConfirm);
+
+      if (inputEl) {
+        inputEl.focus();
+      } else if (variant === "danger") {
+        cancelBtn.focus();
+      } else {
+        okBtn.focus();
+      }
+    });
+  }
+
+  window.showConfirmModal = showConfirmModal;
+})();

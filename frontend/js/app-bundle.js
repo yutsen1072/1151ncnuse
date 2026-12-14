@@ -873,7 +873,7 @@
       // 編輯 Form 提交
       const form = document.getElementById('classroom-form');
       if (form) {
-        form.onsubmit = (e) => {
+        form.onsubmit = async (e) => {
           e.preventDefault();
           const rawCap = document.getElementById('form-capacity').value;
           const parsedCap = rawCap ? parseInt(rawCap, 10) : null;
@@ -892,6 +892,13 @@
           };
 
           if (this.editingId) {
+            const confirmed = await window.showConfirmModal({
+              title: '確認儲存教室修改',
+              message: `確定要儲存對教室【${payload.room_code} ${payload.name}】的修改嗎？`,
+              confirmText: '確認修改',
+              cancelText: '取消',
+            });
+            if (!confirmed) return;
             const updated = DB.update(this.editingId, payload);
             if (this.selectedClassroom && this.selectedClassroom.id === this.editingId && updated) {
               this.selectedClassroom = updated;
@@ -1063,7 +1070,7 @@
 
       // 綁定卡片點擊
       container.querySelectorAll('.classroom-card').forEach(card => {
-        card.onclick = (e) => {
+        card.onclick = async (e) => {
           const id = parseInt(card.dataset.id, 10);
           const classroom = DB.getAll().find(item => item.id === id);
           if (!classroom) return;
@@ -1075,7 +1082,15 @@
           }
           if (e.target.closest('.btn-delete-room')) {
             e.stopPropagation();
-            if (confirm(`確定要刪除教室【${classroom.room_code}】嗎？`)) {
+            const confirmed = await window.showConfirmModal({
+              title: '確認刪除教室',
+              message: `確定要刪除教室【${classroom.room_code} ${classroom.name || ''}】嗎？`,
+              confirmText: '確認刪除',
+              cancelText: '取消',
+              variant: 'danger',
+              warningText: '刪除後將無法復原此教室資料。',
+            });
+            if (confirmed) {
               DB.delete(classroom.id);
               this.renderClassroomList();
               this.renderFloorMap();

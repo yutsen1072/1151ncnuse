@@ -10,6 +10,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
+from sqlalchemy import text
 from passlib.context import CryptContext
 from backend.database import get_session
 from backend.models import User
@@ -96,6 +97,10 @@ class ChangePasswordRequest(BaseModel):
     old_password: str = Field(min_length=1)
     new_password: str = Field(min_length=8)
 
+
+class UpdateUserStatusRequest(BaseModel):
+    status: Literal["active", "suspended"]
+
 @router.post("/register")
 def register(req: RegisterRequest, session: Session = Depends(get_session)):
     username = req.username.strip()
@@ -146,6 +151,8 @@ def login(req: LoginRequest, session: Session = Depends(get_session)):
             detail = "帳號待管理員核准，核准後即可登入"
         elif user.status == "rejected":
             detail = "帳號申請已退件，請聯絡管理員"
+        elif user.status == "suspended":
+            detail = "此帳號已停用／凍結，請聯絡管理員"
         else:
             detail = f"帳號目前狀態為 {user.status}，尚未啟用"
         raise HTTPException(status_code=403, detail=detail)
@@ -180,13 +187,16 @@ def change_password(
 
 @router.get("/users")
 def list_users(
-    status_filter: Literal["pending", "all"] = Query(default="pending", alias="status"),
+    status_filter: Literal["pending", "active", "suspended", "rejected", "all"] = Query(
+        default="pending",
+        alias="status",
+    ),
     _admin: User = Depends(require_admin_account),
     session: Session = Depends(get_session),
 ):
     statement = select(User).order_by(User.created_at, User.id)
-    if status_filter == "pending":
-        statement = statement.where(User.status == "pending")
+    if status_filter != "all":
+        statement = statement.where(User.status == status_filter)
 
     return [
         {
@@ -223,3 +233,57 @@ def approve_user(
         session.refresh(user)
 
     return {"message": "帳號已核准", "user_id": user.id, "status": user.status}
+
+
+@router.patch("/users/{user_id}/status")
+def update_user_status(
+    user_id: int,
+    req: UpdateUserStatusRequest,
+    admin: User = Depends(require_admin_account),
+    session: Session = Depends(get_session),
+):
+    user = session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="找不到此帳號")
+    if user.id == admin.id and req.status != "active":
+        raise HTTPException(status_code=400, detail="無法停用目前登入中的管理員帳號")
+
+    user.status = req.status
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    msg = "帳號已恢復啟用" if req.status == "active" else "帳號已停用／凍結"
+    return {"message": msg, "user_id": user.id, "status": user.status}
+
+
+@router.delete("/users/{user_id}")
+def delete_user(
+    user_id: int,
+    admin: User = Depends(require_admin_account),
+    session: Session = Depends(get_session),
+):
+    user = session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="找不到此帳號")
+    if user.id == admin.id:
+        raise HTTPException(status_code=400, detail="無法刪除目前登入中的管理員帳號")
+
+    try:
+        session.execute(
+            text(
+                """
+                DELETE FROM booking_items
+                WHERE booking_id IN (SELECT id FROM bookings WHERE user_id = :uid)
+                """
+            ),
+            {"uid": user_id},
+        )
+        session.execute(text("DELETE FROM bookings WHERE user_id = :uid"), {"uid": user_id})
+        session.execute(text("DELETE FROM courses WHERE teacher_id = :uid"), {"uid": user_id})
+        session.delete(user)
+        session.commit()
+    except Exception as e:
+        session.rollback()
+        raise HTTPException(status_code=500, detail=f"刪除帳號失敗：{e}")
+
+    return {"message": f"已刪除帳號 {user.name}（{user.username}）", "user_id": user_id}

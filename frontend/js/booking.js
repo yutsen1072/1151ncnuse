@@ -9,6 +9,7 @@ let currentToken = null;
 let pendingRoomSelection = null;
 let weeklyRequestSequence = 0;
 let availabilityRequestSequence = 0;
+let equipmentRequestSequence = 0;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -426,16 +427,109 @@ async function loadWeeklySchedule() {
   }
 }
 
+function renderEquipmentItems(eqList) {
+  const container = document.getElementById("items");
+  if (!container) return;
+
+  const previousSelections = new Map();
+  container.querySelectorAll(".item-check").forEach((chk) => {
+    const qtyInput = container.querySelector(`.item-qty[data-id="${chk.value}"]`);
+    previousSelections.set(String(chk.value), {
+      checked: chk.checked,
+      quantity: Number(qtyInput?.value) || 1,
+    });
+  });
+
+  if (!eqList.length) {
+    container.innerHTML = `<span class="weekly-status-empty">目前尚無可借用物品。</span>`;
+    return;
+  }
+
+  container.innerHTML = eqList
+    .map((eq) => {
+      const total = Math.max(Number(eq.total_stock ?? 0), 0);
+      const available = Math.max(
+        Number(eq.available_stock !== undefined ? eq.available_stock : total),
+        0
+      );
+      const isOutOfStock = available <= 0;
+      const prev = previousSelections.get(String(eq.id));
+      const checked = !isOutOfStock && prev?.checked ? "checked" : "";
+      const safeQty = isOutOfStock
+        ? 0
+        : Math.min(Math.max(prev?.quantity || 1, 1), available);
+      const stockText = isOutOfStock
+        ? `當日已無庫存（剩餘 0 / 總庫存 ${total}）`
+        : `當日剩餘 ${available} / 總庫存 ${total}`;
+
+      return `
+        <div class="item-row${isOutOfStock ? " is-out-of-stock" : ""}">
+          <label>
+            <input type="checkbox" class="item-check" value="${eq.id}" data-available="${available}" data-name="${escapeHtml(eq.name)}" ${checked} ${isOutOfStock ? "disabled" : ""} />
+            ${escapeHtml(eq.name)}（${stockText}）
+          </label>
+          <span class="item-qty-wrap">數量：<input type="number" class="item-qty" data-id="${eq.id}" data-available="${available}" value="${safeQty}" min="${isOutOfStock ? 0 : 1}" max="${available}" ${isOutOfStock ? "disabled" : ""} /></span>
+        </div>`;
+    })
+    .join("");
+
+  container.querySelectorAll(".item-qty").forEach((input) => {
+    input.addEventListener("input", () => {
+      const max = Math.max(Number(input.dataset.available || 0), 0);
+      if (max <= 0) {
+        input.value = "0";
+        return;
+      }
+      const val = Number(input.value);
+      if (!Number.isFinite(val) || val < 1) {
+        input.value = "1";
+      } else if (val > max) {
+        input.value = String(max);
+        setMsg(`借用數量不可超過當日可用庫存（最多 ${max}）。`, true);
+      }
+    });
+  });
+}
+
+async function refreshEquipmentAvailability() {
+  const container = document.getElementById("items");
+  if (!container || !currentUser) return;
+
+  const bdate = document.getElementById("bdate")?.value || new Date().toISOString().slice(0, 10);
+  const stime = document.getElementById("stime")?.value;
+  const etime = document.getElementById("etime")?.value;
+
+  const params = new URLSearchParams({ booking_date: bdate });
+  if (stime && etime && stime < etime) {
+    params.set("start_time", `${stime}:00`);
+    params.set("end_time", `${etime}:00`);
+  }
+
+  const requestSeq = ++equipmentRequestSequence;
+  try {
+    const eqs = await apiFetch(`${BOOKING_API}/equipment?${params}`);
+    if (requestSeq !== equipmentRequestSequence) return;
+    const eqList = Array.isArray(eqs) ? eqs : eqs.data || [];
+    renderEquipmentItems(eqList);
+  } catch (err) {
+    if (requestSeq !== equipmentRequestSequence) return;
+    setMsg(`無法重新計算物品庫存：${err.message}`, true);
+  }
+}
+
 async function initBookingData() {
   try {
-    const [cs, eqs, crs] = await Promise.all([
+    const bdateEl = document.getElementById("bdate");
+    if (bdateEl && !bdateEl.value) {
+      bdateEl.value = new Date().toISOString().slice(0, 10);
+    }
+
+    const [cs, crs] = await Promise.all([
       apiFetch(`${BOOKING_API}/classrooms`),
-      apiFetch(`${BOOKING_API}/equipment`),
       apiFetch(`${BOOKING_API}/courses`).catch(() => []),
     ]);
 
     const roomList = Array.isArray(cs) ? cs : cs.data || [];
-    const eqList = Array.isArray(eqs) ? eqs : eqs.data || [];
     const courseList = Array.isArray(crs) ? crs : crs.data || crs.courses || [];
 
     const roomSelect = document.getElementById("room");
@@ -453,24 +547,8 @@ async function initBookingData() {
       option.textContent = baseLabel;
       roomSelect.appendChild(option);
     });
-    if (!document.getElementById("bdate").value) {
-      document.getElementById("bdate").value = new Date().toISOString().slice(0, 10);
-    }
     applyPendingBookingAndUser();
-    await refreshRoomAvailability();
-
-    document.getElementById("items").innerHTML = eqList
-      .map(
-        (eq) => `
-        <div class="item-row">
-          <label>
-            <input type="checkbox" class="item-check" value="${eq.id}" />
-            ${eq.name}（庫存 ${eq.total_stock ?? ""}）
-          </label>
-          <span class="item-qty-wrap">數量：<input type="number" class="item-qty" data-id="${eq.id}" value="1" min="1" /></span>
-        </div>`
-      )
-      .join("");
+    await Promise.all([refreshRoomAvailability(), refreshEquipmentAvailability()]);
 
     const purposeSelect = document.getElementById("purposeSelect");
     if (purposeSelect) {
@@ -520,13 +598,24 @@ async function handleBookingSubmit(e) {
   }
 
   const items = [];
-  document.querySelectorAll(".item-check:checked").forEach((chk) => {
+  for (const chk of document.querySelectorAll(".item-check:checked")) {
     const qtyInput = document.querySelector(`.item-qty[data-id="${chk.value}"]`);
+    const available = Math.max(Number(chk.dataset.available ?? qtyInput?.dataset.available ?? 0), 0);
+    const qty = Number(qtyInput?.value) || 0;
+    const itemName = chk.dataset.name || "物品";
+    if (available <= 0) {
+      setMsg(`「${itemName}」當日已無可用庫存。`, true);
+      return;
+    }
+    if (qty < 1 || qty > available) {
+      setMsg(`「${itemName}」借用數量須介於 1 與當日可用庫存 ${available} 之間。`, true);
+      return;
+    }
     items.push({
       item_id: Number(chk.value),
-      quantity: Number(qtyInput?.value) || 1,
+      quantity: qty,
     });
-  });
+  }
 
   const payload = {
     classroom_id: Number(document.getElementById("room").value),
@@ -552,6 +641,7 @@ async function handleBookingSubmit(e) {
     alert(`預約成功！單號：#${created.id}`);
     await loadBookings();
     await loadWeeklySchedule();
+    await refreshEquipmentAvailability();
   } catch (err) {
     setMsg(`預約失敗：${err.message}`, true);
   }
@@ -626,14 +716,52 @@ async function loadBookings() {
 async function handleAction(id, kind, action) {
   const payload = { action };
   if (kind === "review" && ["reject", "cancel"].includes(action)) {
-    const label = action === "reject" ? "退件原因" : "取消原因";
-    const reason = window.prompt(`請輸入${label}（必填）`);
-    if (reason === null) return;
-    if (!reason.trim()) {
-      setMsg(`${label}不可空白。`, true);
-      return;
-    }
-    payload.admin_comment = reason.trim();
+    const isReject = action === "reject";
+    const label = isReject ? "退件原因" : "取消原因";
+    const result = await window.showConfirmModal({
+      title: isReject ? "確認退件" : "確認取消預約",
+      message: isReject
+        ? `確定要退回預約單 #${id} 的申請嗎？`
+        : `確定要取消預約單 #${id} 嗎？取消後將釋放空間與物品庫存。`,
+      confirmText: isReject ? "確認退件" : "確認取消預約",
+      cancelText: "返回",
+      variant: "danger",
+      requireInput: {
+        label: `${label}（必填）`,
+        placeholder: `請輸入${label}`,
+        requiredMessage: `${label}不可空白。`,
+      },
+    });
+    if (!result?.confirmed) return;
+    payload.admin_comment = result.value;
+  } else {
+    const modalConfig = {
+      approve: {
+        title: "確認核准預約",
+        message: `確定要核准預約單 #${id} 的空間與物品借用嗎？`,
+        confirmText: "確認核准",
+      },
+      checkout: {
+        title: "確認登記領用",
+        message: `確定要為預約單 #${id} 登記領用嗎？`,
+        confirmText: "確認領用",
+      },
+      return: {
+        title: "確認登記歸還",
+        message: `確定要為預約單 #${id} 登記歸還並釋放當日物品庫存嗎？`,
+        confirmText: "確認歸還",
+      },
+    }[action] || {
+      title: "確認操作",
+      message: `確定要執行此項變更嗎？（單號 #${id}）`,
+      confirmText: "確認修改",
+    };
+
+    const confirmed = await window.showConfirmModal({
+      ...modalConfig,
+      cancelText: "取消",
+    });
+    if (!confirmed) return;
   }
 
   try {
@@ -652,6 +780,7 @@ async function handleAction(id, kind, action) {
     }
     await loadBookings();
     await loadWeeklySchedule();
+    await refreshEquipmentAvailability();
   } catch (err) {
     setMsg(`操作失敗：${err.message}`, true);
   }
@@ -730,9 +859,16 @@ window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("bdate").addEventListener("change", () => {
     loadWeeklySchedule();
     refreshRoomAvailability();
+    refreshEquipmentAvailability();
   });
-  document.getElementById("stime").addEventListener("change", refreshRoomAvailability);
-  document.getElementById("etime").addEventListener("change", refreshRoomAvailability);
+  document.getElementById("stime").addEventListener("change", () => {
+    refreshRoomAvailability();
+    refreshEquipmentAvailability();
+  });
+  document.getElementById("etime").addEventListener("change", () => {
+    refreshRoomAvailability();
+    refreshEquipmentAvailability();
+  });
 
   if (currentUser) {
     initBookingData();

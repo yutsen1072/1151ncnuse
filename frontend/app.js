@@ -1,4 +1,49 @@
 const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8000/api/auth" : "/api/auth";
+let sessionAuthToken = null;
+
+function normalizeTokenValue(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "null" || trimmed === "undefined") return null;
+  return trimmed;
+}
+
+function readAuthToken() {
+  if (sessionAuthToken) return sessionAuthToken;
+  try {
+    const stored =
+      normalizeTokenValue(localStorage.getItem("authToken")) ||
+      normalizeTokenValue(localStorage.getItem("token"));
+    if (stored) sessionAuthToken = stored;
+    return stored;
+  } catch (error) {
+    return sessionAuthToken;
+  }
+}
+
+function saveAuthToken(token) {
+  const clean = normalizeTokenValue(token);
+  sessionAuthToken = clean;
+  try {
+    if (clean) {
+      localStorage.setItem("authToken", clean);
+      localStorage.setItem("token", clean);
+    } else {
+      localStorage.removeItem("authToken");
+      localStorage.removeItem("token");
+    }
+  } catch (storageError) {
+    console.warn("本機憑證儲存不可用，改用記憶體憑證", storageError);
+  }
+}
+
+function clearAuthTokens() {
+  sessionAuthToken = null;
+  try {
+    localStorage.removeItem("authToken");
+    localStorage.removeItem("token");
+  } catch (_) {}
+}
 
 function switchTab(mode) {
   const loginForm = document.getElementById("login-form");
@@ -192,20 +237,13 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
       showMessage(data.detail || "登入失敗", false);
       return;
     }
-    // Share auth state when storage is available; postMessage still carries the active user.
-    const token = data.access_token || data.token;
+    const token = normalizeTokenValue(data.access_token || data.token);
     try {
       localStorage.setItem("currentUser", JSON.stringify(data.user));
-      if (token) {
-        localStorage.setItem("authToken", token);
-        localStorage.setItem("token", token);
-      } else {
-        localStorage.removeItem("authToken");
-        localStorage.removeItem("token");
-      }
     } catch (storageError) {
       console.warn("本機儲存不可用，使用目前頁面的登入狀態", storageError);
     }
+    saveAuthToken(token);
     showMessage(`歡迎回來，${data.user.name}（身分：${data.user.role}）！`, true);
     window.dispatchEvent(new CustomEvent("auth-state-changed", { detail: { user: data.user, token } }));
     if (data.user?.role === "admin") {
@@ -234,15 +272,55 @@ function getStoredUser() {
 
 function getAdminHeaders() {
   const headers = { "Content-Type": "application/json" };
-  const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+  const token = readAuthToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
 }
 
+class AuthExpiredError extends Error {
+  constructor(message = "登入憑證無效或已過期，請重新登入。") {
+    super(message);
+    this.name = "AuthExpiredError";
+    this.status = 401;
+  }
+}
+
+function showReauthPrompt(messageEl, detailText = "登入憑證無效或已過期，請重新登入以載入帳號資料。") {
+  if (!messageEl) return;
+  messageEl.replaceChildren();
+  messageEl.className = "admin-message error";
+
+  const textSpan = document.createElement("span");
+  textSpan.textContent = `${detailText} `;
+
+  const reauthBtn = document.createElement("button");
+  reauthBtn.type = "button";
+  reauthBtn.className = "button-primary";
+  reauthBtn.style.marginLeft = "8px";
+  reauthBtn.style.minHeight = "30px";
+  reauthBtn.style.padding = "4px 12px";
+  reauthBtn.style.fontSize = "12px";
+  reauthBtn.textContent = "重新登入";
+  reauthBtn.addEventListener("click", () => {
+    document.getElementById("open-auth")?.click();
+  });
+
+  messageEl.append(textSpan, reauthBtn);
+}
+
+function handleAdminAuthExpired(detailText) {
+  stopAdminPendingPolling();
+  clearAuthTokens();
+  const msg = detailText || "登入憑證無效或已過期，請重新登入以繼續操作。";
+  showReauthPrompt(document.getElementById("admin-message"), msg);
+  showReauthPrompt(document.getElementById("account-manage-message"), msg);
+}
+
 function showAdminMessage(text, isSuccess) {
   const message = document.getElementById("admin-message");
+  if (!message) return;
   message.textContent = text;
-  message.className = `admin-message ${isSuccess ? "success" : "error"}`;
+  message.className = text ? `admin-message ${isSuccess ? "success" : "error"}` : "admin-message";
 }
 
 function addAdminCell(row, value) {
@@ -271,7 +349,12 @@ function showPendingUsers(users) {
   }
 
   const roleLabels = { student: "學生", teacher: "老師", admin: "管理員" };
-  const statusLabels = { pending: "待審核", active: "已啟用", rejected: "已退件" };
+  const statusLabels = {
+    pending: "待審核",
+    active: "已啟用",
+    suspended: "已停用／凍結",
+    rejected: "已退件",
+  };
   users.forEach((user) => {
     const row = document.createElement("tr");
     addAdminCell(row, user.username);
@@ -386,10 +469,16 @@ function startAdminPendingPolling() {
 }
 
 async function fetchPendingUsersList() {
+  if (!readAuthToken()) {
+    throw new AuthExpiredError("尚未取得有效登入憑證或憑證已過期，請重新登入。");
+  }
   const response = await fetch(`${API_BASE}/users?status=pending`, {
     headers: getAdminHeaders(),
   });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    throw new AuthExpiredError(data.detail || "登入憑證無效或已過期，請重新登入。");
+  }
   if (!response.ok) {
     throw new Error(data.detail || `讀取待審核帳號失敗 (${response.status})`);
   }
@@ -400,11 +489,19 @@ async function fetchPendingUsersList() {
 }
 
 async function loadPendingUsers() {
-  const users = await fetchPendingUsersList();
-  showPendingUsers(users);
-  window.dispatchEvent(new CustomEvent("admin-pending-users-updated", { detail: { users } }));
-  seenPendingIds = new Set(users.map((u) => String(u.id)));
-  return users;
+  try {
+    const users = await fetchPendingUsersList();
+    showPendingUsers(users);
+    window.dispatchEvent(new CustomEvent("admin-pending-users-updated", { detail: { users } }));
+    seenPendingIds = new Set(users.map((u) => String(u.id)));
+    return users;
+  } catch (error) {
+    if (error instanceof AuthExpiredError || error?.status === 401) {
+      handleAdminAuthExpired(error.message);
+      return [];
+    }
+    throw error;
+  }
 }
 
 async function checkPendingRegistrationModal({ isInitialLogin = false } = {}) {
@@ -434,11 +531,22 @@ async function checkPendingRegistrationModal({ isInitialLogin = false } = {}) {
       openAdminPendingModal(users, newlyAdded.length);
     }
   } catch (error) {
+    if (error instanceof AuthExpiredError || error?.status === 401) {
+      handleAdminAuthExpired(error.message);
+      return;
+    }
     console.warn("檢查待審核帳號通知失敗:", error);
   }
 }
 
 async function approveUser(userId, button) {
+  const confirmed = await window.showConfirmModal({
+    title: "確認核准帳號",
+    message: "確定要核准並啟用此帳號嗎？",
+    confirmText: "確認核准",
+    cancelText: "取消",
+  });
+  if (!confirmed) return;
   button.disabled = true;
   try {
     const response = await fetch(`${API_BASE}/users/${encodeURIComponent(userId)}/approve`, {
@@ -446,11 +554,15 @@ async function approveUser(userId, button) {
       headers: getAdminHeaders(),
     });
     const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      handleAdminAuthExpired(data.detail || "登入憑證無效或已過期，請重新登入。");
+      return;
+    }
     if (!response.ok) {
       throw new Error(data.detail || `核准失敗 (${response.status})`);
     }
     showAdminMessage(data.message || "帳號已核准。", true);
-    await loadPendingUsers();
+    await Promise.all([loadPendingUsers(), loadAllUsers()]);
   } catch (error) {
     showAdminMessage(error.message || "核准帳號失敗，請稍後再試。", false);
   } finally {
@@ -465,10 +577,17 @@ async function refreshAdminPanel(user) {
     return;
   }
 
+  showAdminMessage("", true);
+  showAccountManageMessage("", true);
+
   try {
-    await loadPendingUsers();
+    await Promise.all([loadPendingUsers(), loadAllUsers()]);
     startAdminPendingPolling();
   } catch (error) {
+    if (error instanceof AuthExpiredError || error?.status === 401) {
+      handleAdminAuthExpired(error.message);
+      return;
+    }
     console.warn("載入待審核帳號失敗:", error);
     showAdminMessage(error.message || "無法載入待審核帳號。", false);
   }
@@ -501,6 +620,14 @@ document.getElementById("admin-pending-goto")?.addEventListener("click", navigat
 window.addEventListener("open-account-review-panel", navigateToAccountReview);
 
 window.addEventListener("auth-state-changed", (event) => {
+  if (!event.detail) {
+    clearAuthTokens();
+    stopAdminPendingPolling();
+    return;
+  }
+  if (typeof event.detail?.token === "string") {
+    saveAuthToken(event.detail.token);
+  }
   const nextUser = event.detail?.user || event.detail || getStoredUser();
   Promise.resolve().then(() => refreshAdminPanel(nextUser));
 });
@@ -561,6 +688,14 @@ function bindChangePasswordForm({ formId, oldId, newId, confirmId, btnId, msgId 
       return;
     }
 
+    const confirmed = await window.showConfirmModal({
+      title: "確認修改密碼",
+      message: "確定要儲存此次密碼修改嗎？",
+      confirmText: "確認修改",
+      cancelText: "取消",
+    });
+    if (!confirmed) return;
+
     const originalLabel = submitBtn.textContent;
     submitBtn.disabled = true;
     submitBtn.textContent = "更新中...";
@@ -580,12 +715,7 @@ function bindChangePasswordForm({ formId, oldId, newId, confirmId, btnId, msgId 
       }
 
       if (data.access_token) {
-        try {
-          localStorage.setItem("authToken", data.access_token);
-          localStorage.setItem("token", data.access_token);
-        } catch (storageError) {
-          console.warn("無法更新本機憑證", storageError);
-        }
+        saveAuthToken(data.access_token);
         window.dispatchEvent(
           new CustomEvent("auth-state-changed", {
             detail: { user: getStoredUser(), token: data.access_token },
@@ -665,6 +795,241 @@ function switchOtherTab(target) {
   document.querySelectorAll(".other-tab-pane").forEach((pane) => {
     pane.hidden = pane.id !== `other-tab-${target}`;
   });
+  if (target === "account-manage") {
+    loadAllUsers();
+  }
+}
+
+let allUsersCache = [];
+
+function showAccountManageMessage(text, isSuccess) {
+  const message = document.getElementById("account-manage-message");
+  if (!message) return;
+  message.textContent = text;
+  message.className = text ? `admin-message ${isSuccess ? "success" : "error"}` : "admin-message";
+}
+
+function renderAccountManageTable() {
+  const tbody = document.getElementById("account-manage-tbody");
+  if (!tbody) return;
+  tbody.replaceChildren();
+
+  const statusFilter = document.getElementById("account-manage-status")?.value || "all";
+  const keyword = (document.getElementById("account-manage-keyword")?.value || "").trim().toLowerCase();
+  const activeAdmin = getStoredUser();
+
+  const filtered = allUsersCache.filter((u) => {
+    if (statusFilter !== "all" && u.status !== statusFilter) return false;
+    if (keyword) {
+      const hay = `${u.username || ""} ${u.name || ""} ${u.email || ""}`.toLowerCase();
+      if (!hay.includes(keyword)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 7;
+    cell.className = "empty-row";
+    cell.textContent = "目前沒有符合條件的帳號資料。";
+    row.appendChild(cell);
+    tbody.appendChild(row);
+    return;
+  }
+
+  const roleLabels = { student: "學生", teacher: "老師", admin: "管理員" };
+  const statusLabels = {
+    pending: "待審核",
+    active: "已啟用",
+    suspended: "已停用／凍結",
+    rejected: "已退件",
+  };
+
+  filtered.forEach((u) => {
+    const row = document.createElement("tr");
+    const isSelf = activeAdmin && Number(activeAdmin.id) === Number(u.id);
+
+    addAdminCell(row, u.username);
+    addAdminCell(row, isSelf ? `${u.name || "-"}（目前登入）` : u.name);
+    addAdminCell(row, u.email);
+    addAdminCell(row, roleLabels[u.role] || u.role);
+    const createdAt = u.created_at ? new Date(u.created_at) : null;
+    addAdminCell(
+      row,
+      createdAt && !Number.isNaN(createdAt.valueOf())
+        ? createdAt.toLocaleString("zh-TW")
+        : "-"
+    );
+
+    const statusCell = document.createElement("td");
+    const statusBadge = document.createElement("span");
+    statusBadge.className = `admin-status admin-status-${u.status || "pending"}`;
+    statusBadge.textContent = statusLabels[u.status] || u.status || "-";
+    statusCell.appendChild(statusBadge);
+    row.appendChild(statusCell);
+
+    const actionCell = document.createElement("td");
+    const group = document.createElement("div");
+    group.className = "admin-action-group";
+
+    if (u.status === "pending") {
+      const approveBtn = document.createElement("button");
+      approveBtn.type = "button";
+      approveBtn.className = "button-primary";
+      approveBtn.textContent = "核准";
+      approveBtn.addEventListener("click", () => approveUser(u.id, approveBtn));
+      group.appendChild(approveBtn);
+    } else if (u.status === "active") {
+      const suspendBtn = document.createElement("button");
+      suspendBtn.type = "button";
+      suspendBtn.className = "admin-action-btn admin-action-btn-suspend";
+      suspendBtn.textContent = "停用／凍結";
+      if (isSelf) {
+        suspendBtn.disabled = true;
+        suspendBtn.title = "無法停用目前登入中的管理員帳號";
+      } else {
+        suspendBtn.addEventListener("click", () => toggleUserStatus(u, "suspended", suspendBtn));
+      }
+      group.appendChild(suspendBtn);
+    } else {
+      const activateBtn = document.createElement("button");
+      activateBtn.type = "button";
+      activateBtn.className = "admin-action-btn admin-action-btn-activate";
+      activateBtn.textContent = "恢復啟用";
+      activateBtn.addEventListener("click", () => toggleUserStatus(u, "active", activateBtn));
+      group.appendChild(activateBtn);
+    }
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "admin-action-btn admin-action-btn-delete";
+    deleteBtn.textContent = "刪除帳號";
+    if (isSelf) {
+      deleteBtn.disabled = true;
+      deleteBtn.title = "無法刪除目前登入中的管理員帳號";
+    } else {
+      deleteBtn.addEventListener("click", () => deleteUserAccount(u, deleteBtn));
+    }
+    group.appendChild(deleteBtn);
+
+    actionCell.appendChild(group);
+    row.appendChild(actionCell);
+    tbody.appendChild(row);
+  });
+}
+
+async function loadAllUsers() {
+  const activeUser = getStoredUser();
+  if (activeUser?.role !== "admin") return;
+
+  if (!readAuthToken()) {
+    handleAdminAuthExpired("尚未取得有效登入憑證或憑證已過期，請重新登入。");
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE}/users?status=all`, {
+      headers: getAdminHeaders(),
+    });
+    const data = await response.json().catch(() => []);
+    if (response.status === 401) {
+      handleAdminAuthExpired(data?.detail || "登入憑證無效或已過期，請重新登入。");
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(data.detail || "無法載入帳號列表");
+    }
+    showAccountManageMessage("", true);
+    allUsersCache = Array.isArray(data) ? data : [];
+    renderAccountManageTable();
+  } catch (error) {
+    showAccountManageMessage(error.message || "無法載入帳號列表。", false);
+  }
+}
+
+async function toggleUserStatus(targetUser, nextStatus, button) {
+  const isSuspend = nextStatus === "suspended";
+  const roleLabels = { student: "學生", teacher: "老師", admin: "管理員" };
+  const confirmed = await window.showConfirmModal({
+    title: isSuspend ? "確認停用／凍結帳號" : "確認恢復啟用帳號",
+    message: isSuspend
+      ? "確定要停用／凍結此帳號嗎？停用後該使用者將無法登入系統。"
+      : "確定要恢復啟用此帳號嗎？恢復後該使用者將可正常登入。",
+    details: [
+      { label: "姓名", value: targetUser.name || "-" },
+      { label: "帳號 / 學號", value: targetUser.username || "-" },
+      { label: "身分角色", value: roleLabels[targetUser.role] || targetUser.role || "-" },
+    ],
+    confirmText: isSuspend ? "確認停用" : "確認恢復啟用",
+    cancelText: "取消",
+    variant: isSuspend ? "danger" : "primary",
+  });
+  if (!confirmed) return;
+
+  button.disabled = true;
+  try {
+    const response = await fetch(`${API_BASE}/users/${encodeURIComponent(targetUser.id)}/status`, {
+      method: "PATCH",
+      headers: getAdminHeaders(),
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      handleAdminAuthExpired(data.detail || "登入憑證無效或已過期，請重新登入。");
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(data.detail || `更新帳號狀態失敗 (${response.status})`);
+    }
+    showAccountManageMessage(data.message || "帳號狀態已更新。", true);
+    await Promise.all([loadAllUsers(), loadPendingUsers()]);
+  } catch (error) {
+    showAccountManageMessage(error.message || "更新帳號狀態失敗。", false);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function deleteUserAccount(targetUser, button) {
+  const roleLabels = { student: "學生", teacher: "老師", admin: "管理員" };
+  const confirmed = await window.showConfirmModal({
+    title: "刪除帳號確認",
+    message: "確定要永久刪除此帳號嗎？",
+    details: [
+      { label: "姓名", value: targetUser.name || "-" },
+      { label: "帳號 / 學號", value: targetUser.username || "-" },
+      { label: "信箱", value: targetUser.email || "-" },
+      { label: "身分角色", value: roleLabels[targetUser.role] || targetUser.role || "-" },
+    ],
+    warningText: "警告：帳號刪除後無法復原！該帳號相關的預約與排課紀錄也將一併移除。",
+    confirmText: "確認刪除",
+    cancelText: "取消",
+    variant: "danger",
+  });
+  if (!confirmed) return;
+
+  button.disabled = true;
+  try {
+    const response = await fetch(`${API_BASE}/users/${encodeURIComponent(targetUser.id)}`, {
+      method: "DELETE",
+      headers: getAdminHeaders(),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      handleAdminAuthExpired(data.detail || "登入憑證無效或已過期，請重新登入。");
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(data.detail || `刪除帳號失敗 (${response.status})`);
+    }
+    showAccountManageMessage(data.message || "帳號已刪除。", true);
+    await Promise.all([loadAllUsers(), loadPendingUsers()]);
+  } catch (error) {
+    showAccountManageMessage(error.message || "刪除帳號失敗。", false);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function renderOtherReportStats(user) {
@@ -748,6 +1113,8 @@ async function refreshOtherPanel(user) {
   } catch (err) {
     if (summary) summary.textContent = err.message || "無法載入借用統計資料。";
   }
+  loadPendingUsers().catch(() => {});
+  loadAllUsers().catch(() => {});
 }
 
 document.querySelectorAll(".other-nav-btn[data-other-tab]").forEach((btn) => {
@@ -759,6 +1126,8 @@ document.querySelectorAll(".other-nav-btn[data-other-tab]").forEach((btn) => {
 
 document.getElementById("other-report-status")?.addEventListener("change", () => renderOtherReportStats(getStoredUser()));
 document.getElementById("other-report-keyword")?.addEventListener("input", () => renderOtherReportStats(getStoredUser()));
+document.getElementById("account-manage-status")?.addEventListener("change", renderAccountManageTable);
+document.getElementById("account-manage-keyword")?.addEventListener("input", renderAccountManageTable);
 
 function buildBookingExportRows(records) {
   const statusLabels = {

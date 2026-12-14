@@ -479,6 +479,52 @@
     .admin-status-pending { color: #7A5C29; background: #F9EED7; }
     .admin-status-active { color: #324A3E; background: #E6F0EB; }
     .admin-status-rejected { color: #8F3D37; background: #F9DFDD; }
+    .admin-status-suspended { color: #6F5233; background: #F3E4D5; }
+    .admin-action-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .admin-action-btn {
+      min-height: 32px;
+      padding: 5px 11px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .admin-action-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .admin-action-btn-suspend {
+      background: #F9EED7;
+      color: #7A5C29;
+      border-color: #E7D2A7;
+    }
+    .admin-action-btn-suspend:hover:not(:disabled) {
+      background: #F3E0BC;
+    }
+    .admin-action-btn-activate {
+      background: #E6F0EB;
+      color: #324A3E;
+      border-color: #C3D8CD;
+    }
+    .admin-action-btn-activate:hover:not(:disabled) {
+      background: #D5E6DD;
+    }
+    .admin-action-btn-delete {
+      background: #F9DFDD;
+      color: #8F3D37;
+      border-color: #EBC0BC;
+    }
+    .admin-action-btn-delete:hover:not(:disabled) {
+      background: #F4CBC7;
+    }
 
     .other-panel {
       max-width: 1240px;
@@ -830,7 +876,7 @@
             <span class="other-nav-badge" id="pending-user-count" hidden>0</span>
           </button>
           <button type="button" class="other-nav-btn" id="other-reports-nav" role="tab" aria-selected="false" data-other-tab="reports" hidden>借用統計與報表匯出</button>
-          <button type="button" class="other-nav-btn" role="tab" aria-selected="false" data-other-tab="info">系統資訊與說明</button>
+          <button type="button" class="other-nav-btn" id="other-account-manage-nav" role="tab" aria-selected="false" data-other-tab="account-manage">帳號管理</button>
         </aside>
         <div class="other-content">
           <section class="other-tab-pane" id="other-tab-account" role="tabpanel">
@@ -915,15 +961,37 @@
             </article>
           </section>
 
-          <section class="other-tab-pane" id="other-tab-info" role="tabpanel" hidden>
-            <article class="other-card">
-              <h2>系統模組與安全說明</h2>
-              <p class="other-card-desc">國立暨南國際大學管理學院空間查詢、借用預約與志願排課整合平台。</p>
-              <dl class="other-info-grid">
-                <div class="other-info-item"><dt>管院空間資料</dt><dd>41 間管理學院空間（B1–5F）</dd></div>
-                <div class="other-info-item"><dt>密碼安全機制</dt><dd>bcrypt 加鹽雜湊（cost=10）</dd></div>
-                <div class="other-info-item"><dt>課表匯出支援</dt><dd>於「志願排課系統」匯出 .xlsx</dd></div>
-              </dl>
+          <section class="other-tab-pane" id="other-tab-account-manage" role="tabpanel" hidden>
+            <article class="other-card" id="admin-account-manage" aria-labelledby="admin-account-manage-title">
+              <h2 id="admin-account-manage-title">帳號管理</h2>
+              <p class="other-card-desc">管理所有系統帳號，可核准待審核帳號、停用／凍結或恢復啟用，以及刪除帳號。</p>
+              <div class="other-filter-bar" style="margin-bottom: 12px;">
+                <select id="account-manage-status" aria-label="依帳號狀態篩選">
+                  <option value="all">全部狀態</option>
+                  <option value="active">已啟用</option>
+                  <option value="pending">待審核</option>
+                  <option value="suspended">已停用／凍結</option>
+                  <option value="rejected">已退件</option>
+                </select>
+                <input type="search" id="account-manage-keyword" placeholder="搜尋姓名、學號／教職員編號或信箱..." />
+              </div>
+              <p class="admin-message" id="account-manage-message" role="status" aria-live="polite"></p>
+              <div class="admin-table-wrap">
+                <table class="admin-table">
+                  <thead>
+                    <tr>
+                      <th>帳號 / 學號</th>
+                      <th>姓名</th>
+                      <th>信箱</th>
+                      <th>身分別</th>
+                      <th>註冊時間</th>
+                      <th>目前狀態</th>
+                      <th>管理操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="account-manage-tbody"></tbody>
+                </table>
+              </div>
             </article>
           </section>
         </div>
@@ -1027,6 +1095,7 @@
     </div>
   </aside>
 
+  <script src="js/confirm-modal.js"></script>
   <script src="app.js"></script>
   <script src="js/integrated-app.js"></script>
 </body>

@@ -1035,6 +1035,16 @@ async function moveCourseToDate(course, date) {
 
 async function saveCourseMove(course, date, startTime, endTime) {
   const courseDate = localDateString(date);
+  const confirmed = await window.showConfirmModal({
+    title: "確認調整課程時段",
+    message: `確定要將「${course.course_name || course.title}」調整至 ${courseDate} ${startTime.slice(0, 5)}-${endTime.slice(0, 5)} 嗎？`,
+    confirmText: "確認修改",
+    cancelText: "取消",
+  });
+  if (!confirmed) {
+    await loadAllScheduleData();
+    return;
+  }
   try {
     const res = await fetch(`${COURSE_API}/${course.id}/move`, {
       method: "PATCH",
@@ -1424,6 +1434,15 @@ async function updateCourse(item, payload) {
     (Date.parse(`${payload.course_date}T00:00:00Z`) - Date.parse(`${anchorDate}T00:00:00Z`)) /
     (24 * 60 * 60 * 1000)
   );
+  const confirmed = await window.showConfirmModal({
+    title: "確認儲存課程修改",
+    message: records.length > 1
+      ? `確定要儲存「${item.course_name || payload.course_name}」共 ${records.length} 週的修改嗎？`
+      : `確定要儲存「${item.course_name || payload.course_name}」的修改嗎？`,
+    confirmText: "確認修改",
+    cancelText: "取消",
+  });
+  if (!confirmed) return;
   let updatedCount = 0;
 
   try {
@@ -1527,6 +1546,15 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
 async function confirmCourse(item) {
   const courseIds = item.ids || [item.id];
   const isBatch = courseIds.length > 1;
+  const confirmed = await window.showConfirmModal({
+    title: "確認核定課程",
+    message: isBatch
+      ? `確定要整批核定「${item.course_name}」共 ${item.grouped_dates.length} 週的排課嗎？`
+      : `確定要核定「${item.course_name}」為正式排課嗎？`,
+    confirmText: "確認核定",
+    cancelText: "取消",
+  });
+  if (!confirmed) return;
   const url = isBatch
     ? `${COURSE_API}/batch/approve?operator_id=${currentUser.id}&operator_role=${currentUser.role}`
     : `${COURSE_API}/${courseIds[0]}?operator_id=${currentUser.id}&operator_role=${currentUser.role}`;
@@ -1564,8 +1592,16 @@ async function deleteCourse(item) {
   const isBatch = courseIds.length > 1;
   const message = isBatch
     ? `確定要整批刪除「${item.course_name}」共 ${item.grouped_dates.length} 週的紀錄嗎？`
-    : "確定要刪除此筆排課紀錄嗎？";
-  if (!confirm(message)) return;
+    : `確定要刪除「${item.course_name || "此筆排課紀錄"}」嗎？`;
+  const confirmed = await window.showConfirmModal({
+    title: "確認刪除課程",
+    message,
+    confirmText: "確認刪除",
+    cancelText: "取消",
+    variant: "danger",
+    warningText: "刪除後無法復原。",
+  });
+  if (!confirmed) return;
 
   try {
     const url = isBatch
