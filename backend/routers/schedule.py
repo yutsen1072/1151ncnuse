@@ -6,8 +6,8 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from backend.database import get_session
-from backend.models import Booking, Course, Classroom, User
-from backend.routers.auth import get_authenticated_user
+from backend.models import Booking, Course, Classroom, SemesterSetting, User, utc_now
+from backend.routers.auth import get_authenticated_user, require_admin_account
 
 router = APIRouter(prefix="/api/courses", tags=["Schedule (志願排課模組)"])
 LUNCH_BREAK_START = time(12, 0)
@@ -15,6 +15,82 @@ LUNCH_BREAK_END = time(13, 30)
 LUNCH_BREAK_ERROR = "12:00 - 13:30 午間時段僅開放借用，不開放排課"
 SEMESTER_START_DATE = date(2026, 9, 7)
 SEMESTER_WEEK_COUNT = 18
+
+
+def get_active_semester_setting(session: Session) -> dict:
+    row = session.exec(select(SemesterSetting).order_by(SemesterSetting.id)).first()
+    if row:
+        return {
+            "semester_name": row.semester_name,
+            "start_date": row.start_date,
+            "total_weeks": row.total_weeks,
+        }
+    return {
+        "semester_name": "115-1 學期",
+        "start_date": SEMESTER_START_DATE,
+        "total_weeks": SEMESTER_WEEK_COUNT,
+    }
+
+
+class SemesterSettingPayload(BaseModel):
+    semester_name: str
+    start_date: date
+    total_weeks: int
+
+
+class CourseBatchMove(BaseModel):
+    ids: List[int]
+    day_shift: int
+    start_time: time
+    end_time: time
+
+
+@router.get("/semester-settings")
+def read_semester_settings(session: Session = Depends(get_session)):
+    setting = get_active_semester_setting(session)
+    return {
+        "semester_name": setting["semester_name"],
+        "start_date": setting["start_date"].isoformat(),
+        "total_weeks": setting["total_weeks"],
+    }
+
+
+@router.put("/semester-settings")
+def update_semester_settings(
+    payload: SemesterSettingPayload,
+    _admin: User = Depends(require_admin_account),
+    session: Session = Depends(get_session),
+):
+    semester_name = payload.semester_name.strip()
+    if not semester_name:
+        raise HTTPException(status_code=400, detail="學期名稱不可空白")
+    if payload.total_weeks < 1 or payload.total_weeks > 30:
+        raise HTTPException(status_code=400, detail="學期總週數須介於 1 至 30 週之間")
+    if payload.start_date.weekday() != 0:
+        raise HTTPException(status_code=400, detail="開學第一週起始日期必須為週一")
+
+    row = session.exec(select(SemesterSetting).order_by(SemesterSetting.id)).first()
+    if row is None:
+        row = SemesterSetting(
+            semester_name=semester_name,
+            start_date=payload.start_date,
+            total_weeks=payload.total_weeks,
+        )
+    else:
+        row.semester_name = semester_name
+        row.start_date = payload.start_date
+        row.total_weeks = payload.total_weeks
+        row.updated_at = utc_now()
+
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return {
+        "message": "學期週次設定已儲存",
+        "semester_name": row.semester_name,
+        "start_date": row.start_date.isoformat(),
+        "total_weeks": row.total_weeks,
+    }
 
 
 def validate_course_time(start_time: time, end_time: time) -> None:
@@ -277,14 +353,22 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
     if len(set(recurring_dates)) != len(recurring_dates):
         raise HTTPException(status_code=400, detail="申請日期重複，請檢查租用週次")
 
+    semester = get_active_semester_setting(session)
+    sem_start: date = semester["start_date"]
+    sem_weeks: int = semester["total_weeks"]
+    sem_name: str = semester["semester_name"]
+
     if recurring_dates:
-        if len(recurring_dates) > SEMESTER_WEEK_COUNT:
-            raise HTTPException(status_code=400, detail="申請週次不可超過 18 週")
+        if len(recurring_dates) > sem_weeks:
+            raise HTTPException(status_code=400, detail=f"申請週次不可超過 {sem_weeks} 週")
         if any(requested_date.weekday() != payload.course_date.weekday() for requested_date in recurring_dates):
             raise HTTPException(status_code=400, detail="各週上課日期必須與所選上課日期為相同星期")
-        semester_end_date = SEMESTER_START_DATE + timedelta(days=SEMESTER_WEEK_COUNT * 7 - 1)
-        if any(not SEMESTER_START_DATE <= requested_date <= semester_end_date for requested_date in recurring_dates):
-            raise HTTPException(status_code=400, detail="申請日期必須位於 115 學年度第 1 學期（第 1～18 週）")
+        semester_end_date = sem_start + timedelta(days=sem_weeks * 7 - 1)
+        if any(not sem_start <= requested_date <= semester_end_date for requested_date in recurring_dates):
+            raise HTTPException(
+                status_code=400,
+                detail=f"申請日期必須位於 {sem_name}（第 1～{sem_weeks} 週，{sem_start} 至 {semester_end_date}）",
+            )
 
     courses_by_date: dict[date, list[Course]] = {}
     if recurring_dates:
@@ -308,7 +392,7 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
 
     schedule_conflicts = []
     for requested_date in requested_dates:
-        week_number = (requested_date - SEMESTER_START_DATE).days // 7 + 1
+        week_number = (requested_date - sem_start).days // 7 + 1
         date_label = (
             f"第 {week_number} 週（{requested_date}）"
             if recurring_dates
@@ -508,6 +592,88 @@ def update_course(
 # ==========================================
 # 5. 管理員滑鼠 Drag & Drop 拖曳更新日期與時間
 # ==========================================
+@router.patch("/batch/move")
+def move_courses_batch(
+    payload: CourseBatchMove,
+    _admin: User = Depends(require_admin_account),
+    session: Session = Depends(get_session),
+):
+    if not payload.ids or len(set(payload.ids)) != len(payload.ids):
+        raise HTTPException(status_code=400, detail="批次課程 ID 不可為空或重複")
+
+    validate_course_time(payload.start_time, payload.end_time)
+
+    courses = session.exec(select(Course).where(Course.id.in_(payload.ids))).all()
+    courses_by_id = {c.id: c for c in courses}
+    missing = [cid for cid in payload.ids if cid not in courses_by_id]
+    if missing:
+        raise HTTPException(status_code=404, detail=f"找不到課程紀錄：{missing}")
+
+    semester = get_active_semester_setting(session)
+    sem_start: date = semester["start_date"]
+    rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
+
+    target_dates = [c.course_date + timedelta(days=payload.day_shift) for c in courses]
+    other_courses = session.exec(
+        select(Course).where(
+            Course.course_date.in_(target_dates),
+            ~Course.id.in_(payload.ids),
+        )
+    ).all()
+    other_by_date: dict[date, list[Course]] = {}
+    for oc in other_courses:
+        other_by_date.setdefault(oc.course_date, []).append(oc)
+
+    conflicts = []
+    for course in courses:
+        new_date = course.course_date + timedelta(days=payload.day_shift)
+        week_num = (new_date - sem_start).days // 7 + 1
+        room_label = rooms_map.get(course.classroom_id, "未定教室") if course.classroom_id else "未定教室"
+
+        if course.classroom_id is not None:
+            booking = find_active_booking_conflict(
+                session,
+                course.classroom_id,
+                new_date,
+                payload.start_time,
+                payload.end_time,
+            )
+            if booking:
+                conflicts.append(
+                    f"第 {week_num} 週（{new_date}）{room_label} 已有已核准空間借用「{booking.purpose or '未命名活動'}」"
+                )
+
+        for oc in other_by_date.get(new_date, []):
+            if payload.start_time < oc.end_time and payload.end_time > oc.start_time:
+                if course.classroom_id is not None and oc.classroom_id == course.classroom_id:
+                    conflicts.append(
+                        f"第 {week_num} 週（{new_date}）{room_label} 與課程「{oc.course_name}」教室衝堂"
+                    )
+                elif oc.teacher_id == course.teacher_id:
+                    conflicts.append(
+                        f"第 {week_num} 週（{new_date}）與課程「{oc.course_name}」教師衝堂"
+                    )
+
+    if conflicts:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "批次調整失敗，偵測到以下週次衝突：",
+                "conflicts": conflicts,
+            },
+        )
+
+    for course in courses:
+        course.course_date = course.course_date + timedelta(days=payload.day_shift)
+        course.start_time = payload.start_time
+        course.end_time = payload.end_time
+        course.status = "confirmed"
+        session.add(course)
+
+    session.commit()
+    return {"message": f"已批次調整全學期共 {len(courses)} 週課程", "count": len(courses)}
+
+
 @router.patch("/{course_id}/move")
 def move_course_schedule(
     course_id: int,

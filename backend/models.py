@@ -67,3 +67,12 @@ class Course(SQLModel, table=True):
     end_time: time
     status: str = Field(default="pending", max_length=20)  # pending / confirmed
     created_at: datetime = Field(default_factory=utc_now)
+
+
+class SemesterSetting(SQLModel, table=True):
+    __tablename__ = "semester_settings"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    semester_name: str = Field(default="115-1 學期", max_length=50)
+    start_date: date = Field(default_factory=lambda: date(2026, 9, 7))
+    total_weeks: int = Field(default=18)
+    updated_at: datetime = Field(default_factory=utc_now)

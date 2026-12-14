@@ -525,6 +525,48 @@
     .admin-action-btn-delete:hover:not(:disabled) {
       background: #F4CBC7;
     }
+    .semester-weeks-list {
+      list-style: none;
+      margin: 14px 0 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+    }
+    .semester-week-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .semester-week-row.is-current-week {
+      background: #EEF3F0;
+      border-color: var(--primary);
+    }
+    .semester-week-num {
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .semester-week-dates {
+      color: var(--muted);
+      font-size: 12.5px;
+      white-space: nowrap;
+    }
+    .semester-week-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
 
     .other-panel {
       max-width: 1240px;
@@ -876,6 +918,7 @@
             <span class="other-nav-badge" id="pending-user-count" hidden>0</span>
           </button>
           <button type="button" class="other-nav-btn" id="other-reports-nav" role="tab" aria-selected="false" data-other-tab="reports" hidden>借用統計與報表匯出</button>
+          <button type="button" class="other-nav-btn" id="other-semester-nav" role="tab" aria-selected="false" data-other-tab="semester">學期週次設定</button>
           <button type="button" class="other-nav-btn" id="other-account-manage-nav" role="tab" aria-selected="false" data-other-tab="account-manage">帳號管理</button>
         </aside>
         <div class="other-content">
@@ -958,6 +1001,34 @@
                 </div>
               </div>
               <p class="other-report-summary" id="other-report-summary">正在讀取借用紀錄...</p>
+            </article>
+          </section>
+
+          <section class="other-tab-pane" id="other-tab-semester" role="tabpanel" hidden>
+            <article class="other-card" aria-labelledby="semester-settings-title">
+              <h2 id="semester-settings-title">學期週次設定</h2>
+              <p class="other-card-desc">設定目前學期名稱、開學第一週起始日期（週一）與學期總週數；志願排課週次選擇與課表週數將依此設定自動換算。</p>
+              <form class="other-password-form" id="semester-settings-form">
+                <div class="form-group">
+                  <label for="semester-name-input">學期名稱</label>
+                  <input type="text" id="semester-name-input" required maxlength="50" placeholder="例如 115-1 學期" value="115-1 學期" />
+                </div>
+                <div class="form-group">
+                  <label for="semester-start-date-input">開學第一週起始日期（週一）</label>
+                  <input type="date" id="semester-start-date-input" required value="2026-09-07" />
+                </div>
+                <div class="form-group">
+                  <label for="semester-total-weeks-input">學期總週數（1～30 週）</label>
+                  <input type="number" id="semester-total-weeks-input" required min="1" max="30" value="18" />
+                </div>
+                <button type="submit" class="button-primary" id="save-semester-settings-btn">儲存學期週次設定</button>
+              </form>
+              <p class="admin-message" id="semester-settings-message" role="status" aria-live="polite" style="margin-top:12px;"></p>
+            </article>
+            <article class="other-card" aria-labelledby="semester-weeks-preview-title">
+              <h2 id="semester-weeks-preview-title">學期週次一覽</h2>
+              <p class="other-card-desc" id="semester-weeks-summary">依據上方開學日與總週數自動推算各週起訖日期。</p>
+              <ul class="semester-weeks-list" id="semester-weeks-list"></ul>
             </article>
           </section>
 

@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import inspect, text
-from sqlmodel import Session, create_engine
+from sqlmodel import Session, SQLModel, create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 env_path = Path(__file__).resolve().parent / ".env"
@@ -41,6 +41,8 @@ def get_db():
 
 def ensure_booking_review_columns(database_engine=None):
     target_engine = database_engine or engine
+    from backend.models import SemesterSetting
+    SQLModel.metadata.create_all(target_engine, tables=[SemesterSetting.__table__])
     inspector = inspect(target_engine)
     if not inspector.has_table("bookings"):
         return

@@ -797,8 +797,187 @@ function switchOtherTab(target) {
   });
   if (target === "account-manage") {
     loadAllUsers();
+  } else if (target === "semester") {
+    loadSemesterSettingsForm();
   }
 }
+
+function showSemesterSettingsMessage(text, isSuccess) {
+  const el = document.getElementById("semester-settings-message");
+  if (!el) return;
+  el.textContent = text;
+  el.className = text ? `admin-message ${isSuccess ? "success" : "error"}` : "admin-message";
+}
+
+function formatSlashDate(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}/${m}/${d}`;
+}
+
+function renderSemesterWeeksList() {
+  const listEl = document.getElementById("semester-weeks-list");
+  const summaryEl = document.getElementById("semester-weeks-summary");
+  if (!listEl) return;
+  listEl.replaceChildren();
+
+  const semesterName = document.getElementById("semester-name-input")?.value.trim() || "115-1 學期";
+  const startDateStr = document.getElementById("semester-start-date-input")?.value || "";
+  const totalWeeks = Number(document.getElementById("semester-total-weeks-input")?.value || 0);
+
+  if (!startDateStr || !Number.isInteger(totalWeeks) || totalWeeks < 1 || totalWeeks > 30) {
+    if (summaryEl) summaryEl.textContent = "請輸入有效的開學第一週起始日期（週一）與學期總週數（1～30 週）。";
+    return;
+  }
+
+  const [sy, sm, sd] = startDateStr.split("-").map(Number);
+  const baseDate = new Date(sy, sm - 1, sd);
+  if (Number.isNaN(baseDate.valueOf())) return;
+
+  const now = new Date();
+  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (summaryEl) {
+    summaryEl.textContent = `${semesterName} · 共 ${totalWeeks} 週（自 ${formatSlashDate(baseDate)} 起）`;
+  }
+
+  for (let w = 1; w <= totalWeeks; w += 1) {
+    const weekStart = new Date(sy, sm - 1, sd + (w - 1) * 7);
+    const weekEnd = new Date(sy, sm - 1, sd + (w - 1) * 7 + 6);
+    const isCurrent = todayMid >= weekStart.getTime() && todayMid <= weekEnd.getTime();
+
+    const li = document.createElement("li");
+    li.className = `semester-week-row${isCurrent ? " is-current-week" : ""}`;
+
+    const left = document.createElement("span");
+    left.className = "semester-week-num";
+    left.textContent = `第 ${w} 週`;
+
+    const right = document.createElement("span");
+    right.style.display = "inline-flex";
+    right.style.alignItems = "center";
+    right.style.gap = "6px";
+
+    const dates = document.createElement("span");
+    dates.className = "semester-week-dates";
+    dates.textContent = `${formatSlashDate(weekStart)} - ${formatSlashDate(weekEnd)}`;
+    right.appendChild(dates);
+
+    if (isCurrent) {
+      const badge = document.createElement("span");
+      badge.className = "semester-week-badge";
+      badge.textContent = "本週";
+      right.appendChild(badge);
+    }
+
+    li.append(left, right);
+    listEl.appendChild(li);
+  }
+}
+
+async function loadSemesterSettingsForm() {
+  const activeUser = getStoredUser();
+  if (activeUser?.role !== "admin") return;
+  try {
+    const courseApiUrl = `${window.location.protocol === "file:" ? "http://127.0.0.1:8000/api" : "/api"}/courses/semester-settings`;
+    const res = await fetch(courseApiUrl, { headers: getAdminHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "無法讀取學期週次設定");
+    const nameEl = document.getElementById("semester-name-input");
+    const dateEl = document.getElementById("semester-start-date-input");
+    const weeksEl = document.getElementById("semester-total-weeks-input");
+    if (nameEl && data.semester_name) nameEl.value = data.semester_name;
+    if (dateEl && data.start_date) dateEl.value = data.start_date;
+    if (weeksEl && data.total_weeks != null) weeksEl.value = String(data.total_weeks);
+    renderSemesterWeeksList();
+  } catch (err) {
+    renderSemesterWeeksList();
+    showSemesterSettingsMessage(err.message || "無法讀取學期週次設定。", false);
+  }
+}
+
+["semester-name-input", "semester-start-date-input", "semester-total-weeks-input"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("input", renderSemesterWeeksList);
+  document.getElementById(id)?.addEventListener("change", renderSemesterWeeksList);
+});
+
+document.getElementById("semester-settings-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const semesterName = document.getElementById("semester-name-input")?.value.trim() || "";
+  const startDate = document.getElementById("semester-start-date-input")?.value || "";
+  const totalWeeks = Number(document.getElementById("semester-total-weeks-input")?.value || 18);
+
+  if (!semesterName) {
+    showSemesterSettingsMessage("請輸入學期名稱。", false);
+    return;
+  }
+  if (!startDate) {
+    showSemesterSettingsMessage("請選擇開學第一週起始日期（週一）。", false);
+    return;
+  }
+  const parsedDate = new Date(`${startDate}T00:00:00`);
+  if (Number.isNaN(parsedDate.valueOf()) || parsedDate.getDay() !== 1) {
+    showSemesterSettingsMessage("開學第一週起始日期必須為星期一。", false);
+    return;
+  }
+  if (!Number.isInteger(totalWeeks) || totalWeeks < 1 || totalWeeks > 30) {
+    showSemesterSettingsMessage("學期總週數須為 1 至 30 之間的整數。", false);
+    return;
+  }
+
+  const confirmed = await window.showConfirmModal({
+    title: "確認儲存學期週次設定",
+    message: `確定要將學期設定更新為「${semesterName}」（${startDate} 起，共 ${totalWeeks} 週）嗎？`,
+    confirmText: "確認儲存",
+    cancelText: "取消",
+  });
+  if (!confirmed) return;
+
+  const btn = document.getElementById("save-semester-settings-btn");
+  if (btn) btn.disabled = true;
+  try {
+    const courseApiUrl = `${window.location.protocol === "file:" ? "http://127.0.0.1:8000/api" : "/api"}/courses/semester-settings`;
+    const res = await fetch(courseApiUrl, {
+      method: "PUT",
+      headers: getAdminHeaders(),
+      body: JSON.stringify({
+        semester_name: semesterName,
+        start_date: startDate,
+        total_weeks: totalWeeks,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      handleAdminAuthExpired(data.detail || "登入憑證無效或已過期，請重新登入。");
+      return;
+    }
+    if (!res.ok) {
+      throw new Error(data.detail || "儲存學期週次設定失敗");
+    }
+    const savedSetting = {
+      semester_name: data.semester_name,
+      start_date: data.start_date,
+      total_weeks: data.total_weeks,
+      updated_at: Date.now(),
+    };
+    try {
+      localStorage.setItem("ncnuSemesterSetting", JSON.stringify(savedSetting));
+    } catch (_) {}
+    const moduleFrame = document.getElementById("module-frame");
+    if (moduleFrame?.contentWindow) {
+      moduleFrame.contentWindow.postMessage(
+        { type: "ncnu:semester-updated", setting: savedSetting },
+        location.origin === "null" ? "*" : location.origin
+      );
+    }
+    renderSemesterWeeksList();
+    showSemesterSettingsMessage(data.message || "學期週次設定已儲存！", true);
+  } catch (err) {
+    showSemesterSettingsMessage(err.message || "儲存學期週次設定失敗。", false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
 
 let allUsersCache = [];
 
@@ -1115,6 +1294,7 @@ async function refreshOtherPanel(user) {
   }
   loadPendingUsers().catch(() => {});
   loadAllUsers().catch(() => {});
+  loadSemesterSettingsForm().catch(() => {});
 }
 
 document.querySelectorAll(".other-nav-btn[data-other-tab]").forEach((btn) => {

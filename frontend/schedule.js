@@ -1,8 +1,10 @@
 const API_ROOT = window.location.protocol === "file:" ? "http://127.0.0.1:8000/api" : "/api";
 const COURSE_API = `${API_ROOT}/courses`;
 const CLASSROOM_OPTIONS_API = `${API_ROOT}/options`;
-const SEMESTER_START_DATE = "2026-09-07";
-const SEMESTER_END_DATE = "2027-01-10";
+let SEMESTER_NAME = "115-1 學期";
+let SEMESTER_START_DATE = "2026-09-07";
+let SEMESTER_WEEK_COUNT = 18;
+let SEMESTER_END_DATE = "2027-01-10";
 const LUNCH_BREAK_MESSAGE = "12:00 - 13:30 午間時段僅開放借用，不開放排課";
 const CLASSROOM_SPECIAL_PURPOSES = ["階梯教室", "電腦教室", "個案教室", "視聽教室", "多媒體教室", "討論室", "研討室", "會議室", "實驗室"];
 const LESSON_PERIODS = [
@@ -54,9 +56,13 @@ document.addEventListener("DOMContentLoaded", () => {
     return;
   }
   applyRoleUI();
+  loadSemesterSettings().then(() => {
+    renderWeekPickerOptions();
+    initRecurringWeekSelection();
+    updateCalendarControls();
+  });
   initPeriodTimeSelects();
   initClassroomAutocomplete();
-  initRecurringWeekSelection();
   document.querySelectorAll("#timeFormatSegmented [data-format]").forEach((button) => {
     button.addEventListener("click", () => setTimeFormat(button.dataset.format));
   });
@@ -387,6 +393,17 @@ function applyRoleUI() {
   document.getElementById("form-card").classList.toggle("hidden", !isAdmin && !isTeacher);
   document.getElementById("conflict-list").classList.toggle("hidden", !isAdmin);
 
+  const dragHint = document.getElementById("drag-hint");
+  if (dragHint) {
+    if (isAdmin) {
+      dragHint.textContent = "（管理員模式：可直接拖曳課表調整時段或點擊編輯）";
+    } else if (isTeacher || currentUser?.role === "faculty") {
+      dragHint.textContent = "（可登記志願排課，已排定課程如需異動請洽管理員）";
+    } else {
+      dragHint.textContent = "（僅供檢視課表與空間使用狀況）";
+    }
+  }
+
   if (isTeacher) {
     document.getElementById("form-title").textContent = "教師登記排課志願";
     document.getElementById("submit-course-btn").textContent = "送出志願登記";
@@ -424,17 +441,77 @@ function resetRecurringWeekSelection() {
   });
 }
 
+function computeSemesterEndDate(startDateStr, totalWeeks) {
+  const [y, m, d] = startDateStr.split("-").map(Number);
+  return localDateString(new Date(y, m - 1, d + totalWeeks * 7 - 1));
+}
+
+function applySemesterSettings(setting) {
+  if (!setting || typeof setting !== "object") return;
+  if (typeof setting.semester_name === "string" && setting.semester_name.trim()) {
+    SEMESTER_NAME = setting.semester_name.trim();
+  }
+  if (typeof setting.start_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(setting.start_date)) {
+    SEMESTER_START_DATE = setting.start_date;
+  }
+  const weeks = Number(setting.total_weeks);
+  if (Number.isInteger(weeks) && weeks >= 1 && weeks <= 30) {
+    SEMESTER_WEEK_COUNT = weeks;
+  }
+  SEMESTER_END_DATE = computeSemesterEndDate(SEMESTER_START_DATE, SEMESTER_WEEK_COUNT);
+}
+
+async function loadSemesterSettings() {
+  try {
+    const res = await fetch(`${COURSE_API}/semester-settings`);
+    if (res.ok) {
+      const data = await res.json();
+      applySemesterSettings(data);
+      return;
+    }
+  } catch (_) {}
+  try {
+    const cached = JSON.parse(localStorage.getItem("ncnuSemesterSetting") || "null");
+    if (cached) applySemesterSettings(cached);
+  } catch (_) {}
+}
+
+function renderWeekPickerOptions() {
+  const picker = document.querySelector(".week-picker");
+  const fullLabel = document.querySelector('label[for="full-semester-checkbox"] span, .semester-toggle span');
+  if (fullLabel) {
+    fullLabel.textContent = `全學期（第 1～${SEMESTER_WEEK_COUNT} 週）`;
+  }
+  if (!picker) return;
+  picker.replaceChildren();
+  for (let w = 1; w <= SEMESTER_WEEK_COUNT; w += 1) {
+    const lbl = document.createElement("label");
+    lbl.className = "week-option";
+    lbl.title = `第 ${w} 週`;
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.name = "schedule-week";
+    input.value = String(w);
+    const span = document.createElement("span");
+    span.textContent = `${w} 週`;
+    lbl.append(input, span);
+    picker.appendChild(lbl);
+  }
+}
+
 function initRecurringWeekSelection() {
   const fullSemester = document.getElementById("full-semester-checkbox");
   const weekInputs = Array.from(document.querySelectorAll('input[name="schedule-week"]'));
-  fullSemester.addEventListener("change", () => {
+  if (!fullSemester) return;
+  fullSemester.checked = false;
+  fullSemester.onchange = () => {
     weekInputs.forEach((input) => {
       input.checked = fullSemester.checked;
     });
-  });
+  };
   weekInputs.forEach((input) => {
     input.addEventListener("change", () => {
-      fullSemester.checked = weekInputs.every((weekInput) => weekInput.checked);
+      fullSemester.checked = weekInputs.length > 0 && weekInputs.every((weekInput) => weekInput.checked);
     });
   });
 }
@@ -739,12 +816,22 @@ function updateCalendarControls() {
   const range = document.getElementById("calendar-range");
   if (!range) return;
   if (activeScheduleView === "month") {
-    range.textContent = `${scheduleMonthDate.getFullYear()}年${scheduleMonthDate.getMonth() + 1}月`;
+    range.textContent = `${SEMESTER_NAME} · ${scheduleMonthDate.getFullYear()}年${scheduleMonthDate.getMonth() + 1}月`;
     return;
   }
   const week = getWeekDates(scheduleWeekDate);
   const formatter = new Intl.DateTimeFormat("zh-TW", { year: "numeric", month: "numeric", day: "numeric" });
-  range.textContent = `${formatter.format(week[0])} – ${formatter.format(week[6])}`;
+  const weekStartStr = localDateString(week[0]);
+  const [sy, sm, sd] = SEMESTER_START_DATE.split("-").map(Number);
+  const [wy, wm, wd] = weekStartStr.split("-").map(Number);
+  const diffDays = Math.round((Date.UTC(wy, wm - 1, wd) - Date.UTC(sy, sm - 1, sd)) / (24 * 60 * 60 * 1000));
+  const weekNum = Math.floor(diffDays / 7) + 1;
+  const rangeText = `${formatter.format(week[0])} – ${formatter.format(week[6])}`;
+  if (weekNum >= 1 && weekNum <= SEMESTER_WEEK_COUNT) {
+    range.textContent = `${SEMESTER_NAME} · 第 ${weekNum} 週（${rangeText}）`;
+  } else {
+    range.textContent = `超出 ${SEMESTER_NAME} 週次範圍（${rangeText}）`;
+  }
 }
 
 function setScheduleView(view) {
@@ -1117,19 +1204,123 @@ async function moveCourseToDate(course, date) {
   await saveCourseMove(course, date, startTime, endTime);
 }
 
+function findMultiWeekCourseSiblings(course) {
+  if (!course || isBookingEvent(course)) return [course].filter(Boolean);
+  const props = course.extendedProps || course;
+  const courseCode = props.course_code || course.course_code;
+  const eventDate = getEventDate(course);
+  if (!courseCode || eventDate < SEMESTER_START_DATE || eventDate > SEMESTER_END_DATE) {
+    return [course];
+  }
+  const weekday = new Date(`${eventDate}T00:00:00`).getDay();
+  const startTime = getEventClock(course, "start");
+  const endTime = getEventClock(course, "end");
+  const teacherId = String(props.teacher_id ?? course.teacher_id ?? "");
+  const classroom = String(props.classroom_id ?? course.classroom_id ?? props.room_code ?? course.room_code ?? "");
+
+  const siblings = scheduleEvents.filter((candidate) => {
+    const cProps = candidate.extendedProps || candidate;
+    const cDate = getEventDate(candidate);
+    if (isBookingEvent(candidate) ||
+        (cProps.course_code || candidate.course_code) !== courseCode ||
+        cDate < SEMESTER_START_DATE || cDate > SEMESTER_END_DATE ||
+        String(cProps.teacher_id ?? candidate.teacher_id ?? "") !== teacherId ||
+        String(cProps.classroom_id ?? candidate.classroom_id ?? cProps.room_code ?? candidate.room_code ?? "") !== classroom ||
+        getEventClock(candidate, "start") !== startTime ||
+        getEventClock(candidate, "end") !== endTime) {
+      return false;
+    }
+    return new Date(`${cDate}T00:00:00`).getDay() === weekday;
+  });
+
+  return siblings.length > 1 ? siblings : [course];
+}
+
 async function saveCourseMove(course, date, startTime, endTime) {
   const courseDate = localDateString(date);
-  const confirmed = await window.showConfirmModal({
-    title: "確認調整課程時段",
-    message: `確定要將「${course.course_name || course.title}」調整至 ${courseDate} ${startTime.slice(0, 5)}-${endTime.slice(0, 5)} 嗎？`,
-    confirmText: "確認修改",
-    cancelText: "取消",
-  });
-  if (!confirmed) {
-    await loadAllScheduleData();
-    return;
+  const siblings = findMultiWeekCourseSiblings(course);
+  const isMultiWeek = siblings.length > 1;
+  const weekdayNames = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
+  const targetWeekday = weekdayNames[date.getDay()] || "";
+  const targetSpan = findPeriodSpanForTimes(startTime, endTime);
+  const targetPeriodText = targetSpan
+    ? `${formatPeriodSpan(targetSpan)} 節（${startTime.slice(0, 5)}-${endTime.slice(0, 5)}）`
+    : `${startTime.slice(0, 5)}-${endTime.slice(0, 5)}`;
+
+  let moveMode = "single";
+  if (isMultiWeek) {
+    moveMode = await window.showChoiceModal({
+      title: "多週課程拖曳調整確認",
+      message: `「${course.course_name || course.title}」屬於多週固定課程（共 ${siblings.length} 週），請選擇調整範圍：`,
+      details: [
+        { label: "目標日期 / 星期", value: `${courseDate}（${targetWeekday}）` },
+        { label: "目標節次 / 時間", value: targetPeriodText },
+      ],
+      choices: [
+        { label: "僅調整此單週（單次調整）", value: "single", variant: "secondary" },
+        { label: "套用至全學期所有週次（批次調整）", value: "batch", variant: "primary" },
+        { label: "取消", value: "cancel", variant: "cancel" },
+      ],
+    });
+    if (moveMode === "cancel") {
+      await loadAllScheduleData();
+      return;
+    }
+  } else {
+    const confirmed = await window.showConfirmModal({
+      title: "確認調整課程時段",
+      message: `確定要調整此課程時間嗎？\n將「${course.course_name || course.title}」調整至 ${courseDate}（${targetWeekday}）${targetPeriodText}`,
+      confirmText: "確認修改",
+      cancelText: "取消",
+    });
+    if (!confirmed) {
+      await loadAllScheduleData();
+      return;
+    }
   }
+
   try {
+    if (moveMode === "batch") {
+      const origDate = getEventDate(course);
+      const dayShift = Math.round(
+        (Date.parse(`${courseDate}T00:00:00Z`) - Date.parse(`${origDate}T00:00:00Z`)) /
+        (24 * 60 * 60 * 1000)
+      );
+      const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const res = await fetch(`${COURSE_API}/batch/move`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          ids: siblings.map((s) => s.id),
+          day_shift: dayShift,
+          start_time: `${startTime}:00`,
+          end_time: `${endTime}:00`,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const conflictList = Array.isArray(data.detail?.conflicts) ? data.detail.conflicts : [];
+        const errMsg = conflictList.length
+          ? `${data.detail.message || "批次調整衝突"}\n${conflictList.slice(0, 5).join("\n")}${conflictList.length > 5 ? `\n...等共 ${conflictList.length} 筆衝突` : ""}`
+          : (typeof data.detail === "string" ? data.detail : data.detail?.message || "批次拖曳更新失敗");
+        await window.showConfirmModal({
+          title: "無法套用至全學期",
+          message: errMsg,
+          confirmText: "我知道了",
+          hideCancel: true,
+          variant: "danger",
+        });
+        await loadAllScheduleData();
+        return;
+      }
+      showToast(data.message || `已將「${course.course_name || course.title}」全學期共 ${siblings.length} 週調整至 ${targetWeekday} ${targetPeriodText}`);
+      await loadAllScheduleData();
+      return;
+    }
+
     const res = await fetch(`${COURSE_API}/${course.id}/move`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -1138,12 +1329,14 @@ async function saveCourseMove(course, date, startTime, endTime) {
     const data = await res.json();
     if (!res.ok) {
       showToast(data.detail || "拖曳更新失敗", true);
+      await loadAllScheduleData();
       return;
     }
     showToast(`已將「${course.course_name || course.title}」調整至 ${courseDate} ${startTime.slice(0, 5)}-${endTime.slice(0, 5)}`);
     await loadAllScheduleData();
   } catch (error) {
     showToast("連線後端失敗，課程時段未更新", true);
+    await loadAllScheduleData();
   }
 }
 
@@ -1466,6 +1659,7 @@ function resetCourseForm() {
   syncEndTimeOptions();
   document.getElementById("classroom-id").value = "";
   document.getElementById("recurring-schedule-section").classList.remove("hidden");
+  document.getElementById("edit-scope-section")?.classList.add("hidden");
   document.getElementById("cancel-course-edit").classList.add("hidden");
   resetRecurringWeekSelection();
   applyRoleUI();
@@ -1498,6 +1692,13 @@ function editCourse(item) {
     : course.room_code || "";
   document.getElementById("classroom-id").value = course.classroom_id == null ? "" : String(course.classroom_id);
   document.getElementById("recurring-schedule-section").classList.add("hidden");
+  const editScopeSection = document.getElementById("edit-scope-section");
+  if (editScopeSection) {
+    const isMulti = (item.ids?.length || 0) > 1;
+    editScopeSection.classList.toggle("hidden", !isMulti);
+    const batchRadio = editScopeSection.querySelector('input[name="edit-course-scope"][value="batch"]');
+    if (batchRadio) batchRadio.checked = true;
+  }
   document.getElementById("form-title").textContent = item.ids?.length > 1
     ? `修改定期課程（${item.ids.length} 筆）`
     : "修改課程排課";
@@ -1508,12 +1709,16 @@ function editCourse(item) {
 
 async function updateCourse(item, payload) {
   const courseIds = item.ids || [item.id];
-  const records = courseIds.map((id) => scheduleEvents.find((event) => String(event.id) === String(id)));
-  if (records.some((record) => !record || isBookingEvent(record))) {
+  const allRecords = courseIds.map((id) => scheduleEvents.find((event) => String(event.id) === String(id)));
+  if (allRecords.some((record) => !record || isBookingEvent(record))) {
     showToast("課程清單已變更，請重新載入後再修改", true);
     await loadAllScheduleData();
     return;
   }
+
+  const scopeValue = document.querySelector('input[name="edit-course-scope"]:checked')?.value || "batch";
+  const isSingleScope = allRecords.length > 1 && scopeValue === "single";
+  const records = isSingleScope ? [allRecords[0]] : allRecords;
 
   const anchorDate = item.grouped_dates?.[0] || records[0].course_date;
   const dayShift = Math.round(
@@ -1522,9 +1727,11 @@ async function updateCourse(item, payload) {
   );
   const confirmed = await window.showConfirmModal({
     title: "確認儲存課程修改",
-    message: records.length > 1
-      ? `確定要儲存「${item.course_name || payload.course_name}」共 ${records.length} 週的修改嗎？`
-      : `確定要儲存「${item.course_name || payload.course_name}」的修改嗎？`,
+    message: isSingleScope
+      ? `確定要僅修改「${item.course_name || payload.course_name}」單週（${payload.course_date}）的課程資料嗎？`
+      : records.length > 1
+        ? `確定要將修改套用至「${item.course_name || payload.course_name}」全學期共 ${records.length} 週課程嗎？`
+        : `確定要儲存「${item.course_name || payload.course_name}」的修改嗎？`,
     confirmText: "確認修改",
     cancelText: "取消",
   });
@@ -1713,7 +1920,26 @@ async function deleteCourse(item) {
   }
 }
 
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent || (location.protocol !== "file:" && event.origin !== location.origin)) return;
+  if (event.data?.type === "ncnu:semester-updated" && event.data.setting) {
+    applySemesterSettings(event.data.setting);
+    renderWeekPickerOptions();
+    initRecurringWeekSelection();
+    updateCalendarControls();
+  }
+});
+
 window.addEventListener("storage", (event) => {
+  if (event.key === "ncnuSemesterSetting" && event.newValue) {
+    try {
+      applySemesterSettings(JSON.parse(event.newValue));
+      renderWeekPickerOptions();
+      initRecurringWeekSelection();
+      updateCalendarControls();
+    } catch (_) {}
+    return;
+  }
   if (event.key !== "currentUser") return;
   const updatedUser = loadStoredUser();
   if (!updatedUser) {

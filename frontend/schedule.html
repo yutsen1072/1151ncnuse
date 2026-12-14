@@ -765,6 +765,19 @@
               <select id="end-time" required></select>
             </div>
           </div>
+          <div class="form-group hidden" id="edit-scope-section">
+            <label>多週課程修改範圍</label>
+            <div style="display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#FAF8F5;">
+              <label style="display:flex;align-items:center;gap:8px;margin:0;font-weight:500;cursor:pointer;">
+                <input type="radio" name="edit-course-scope" value="single" style="width:auto;margin:0;" />
+                <span>僅修改此單週（單次修改）</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;margin:0;font-weight:500;cursor:pointer;">
+                <input type="radio" name="edit-course-scope" value="batch" checked style="width:auto;margin:0;" />
+                <span>套用至全學期所有週次（批量修改）</span>
+              </label>
+            </div>
+          </div>
           <div class="course-form-actions">
             <button type="submit" class="btn-submit" id="submit-course-btn">送出排課志願</button>
             <button type="button" class="btn-cancel hidden" id="cancel-course-edit">取消修改</button>
@@ -786,7 +799,7 @@
         <div class="calendar-heading">
           <div class="calendar-title">
             <h2>排課總覽日曆</h2>
-            <small id="drag-hint">（教師僅可檢視，管理員可拖曳調整時段）</small>
+            <small id="drag-hint">（僅供檢視課表與空間使用狀況）</small>
           </div>
           <div class="legend">
             <span><i class="dot" style="background:#6B8478;"></i>固定課程</span>
