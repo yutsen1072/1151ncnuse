@@ -204,6 +204,8 @@
       confirmText = "確認修改",
       cancelText = "取消",
       variant = "primary",
+      badgeText = "",
+      hideCancel = false,
       details = null,
       warningText = "",
       requireInput = null,
@@ -226,7 +228,7 @@
 
       const badge = document.createElement("span");
       badge.className = "ncnu-confirm-badge";
-      badge.textContent = variant === "danger" ? "!" : "?";
+      badge.textContent = badgeText || (variant === "danger" ? "!" : "?");
 
       const titleEl = document.createElement("h3");
       titleEl.className = "ncnu-confirm-title";
@@ -293,13 +295,18 @@
       cancelBtn.type = "button";
       cancelBtn.className = "ncnu-confirm-btn ncnu-confirm-btn-cancel";
       cancelBtn.textContent = cancelText;
+      if (hideCancel) cancelBtn.hidden = true;
 
       const okBtn = document.createElement("button");
       okBtn.type = "button";
       okBtn.className = "ncnu-confirm-btn ncnu-confirm-btn-ok";
       okBtn.textContent = confirmText;
 
-      actions.append(cancelBtn, okBtn);
+      if (hideCancel) {
+        actions.append(okBtn);
+      } else {
+        actions.append(cancelBtn, okBtn);
+      }
       dialog.appendChild(actions);
       backdrop.appendChild(dialog);
       document.body.appendChild(backdrop);

@@ -176,7 +176,13 @@
       outline: 2px solid rgba(127, 152, 141, 0.2);
       border-color: var(--primary);
     }
-    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .row-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+    .row-2 .form-group { min-width: 0; }
+    .row-2 select {
+      font-size: 0.85rem;
+      padding: 10px 6px;
+      text-overflow: ellipsis;
+    }
     .btn-submit {
       width: 100%; padding: 12px; margin-top: 8px; background: var(--primary);
       color: #fff; border: none; border-radius: 6px; font-size: 0.95rem;
@@ -751,12 +757,12 @@
           </div>
           <div class="row-2">
             <div class="form-group">
-              <label>開始時間</label>
-              <input type="time" id="start-time" required value="09:00" />
+              <label for="start-time">開始時間（節次）</label>
+              <select id="start-time" required></select>
             </div>
             <div class="form-group">
-              <label>結束時間</label>
-              <input type="time" id="end-time" required value="12:00" />
+              <label for="end-time">結束時間（節次）</label>
+              <select id="end-time" required></select>
             </div>
           </div>
           <div class="course-form-actions">

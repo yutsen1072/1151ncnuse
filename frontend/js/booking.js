@@ -141,6 +141,10 @@ function renderAuthUI() {
     logoutBtn.classList.add("hidden");
     if (submitBtn) submitBtn.disabled = true;
     renderBorrowerInfo(null);
+    const weeklyStatus = document.getElementById("weekly-status");
+    const weeklyRange = document.getElementById("weekly-status-range");
+    if (weeklyStatus) weeklyStatus.textContent = "登入並選擇教室後載入。";
+    if (weeklyRange) weeklyRange.textContent = "";
     return;
   }
 
@@ -148,6 +152,11 @@ function renderAuthUI() {
   logoutBtn.classList.remove("hidden");
   if (submitBtn) submitBtn.disabled = false;
   renderBorrowerInfo(currentUser);
+  const weeklyStatus = document.getElementById("weekly-status");
+  const roomSelect = document.getElementById("room");
+  if (weeklyStatus && roomSelect && !roomSelect.value) {
+    weeklyStatus.textContent = "請先選擇上方教室以檢視本週空間使用狀況。";
+  }
 }
 
 function renderBorrowerInfo(user) {
@@ -404,9 +413,15 @@ async function loadWeeklySchedule() {
   const status = document.getElementById("weekly-status");
   const range = document.getElementById("weekly-status-range");
 
-  if (!currentUser || !roomSelect.value) {
+  if (!currentUser) {
     range.textContent = "";
     status.textContent = "登入並選擇教室後載入。";
+    return;
+  }
+
+  if (!roomSelect?.value) {
+    range.textContent = "";
+    status.textContent = "請先選擇上方教室以檢視本週空間使用狀況。";
     return;
   }
 
@@ -637,11 +652,25 @@ async function handleBookingSubmit(e) {
     if (customPurpose) customPurpose.value = "";
     syncCustomPurposeField();
 
-    setMsg("已送出預約！");
-    alert(`預約成功！單號：#${created.id}`);
-    await loadBookings();
-    await loadWeeklySchedule();
-    await refreshEquipmentAvailability();
+    setMsg(`已送出預約！單號：#${created.id}`);
+    await Promise.all([
+      loadBookings(),
+      loadWeeklySchedule(),
+      refreshEquipmentAvailability(),
+    ]);
+    await window.showConfirmModal({
+      title: "預約成功",
+      message: "您的空間／物品預約申請已成功送出，目前為待審核狀態。",
+      badgeText: "✓",
+      details: [
+        { label: "預約單號", value: `#${created.id}` },
+        { label: "借用空間", value: [created.room_code, created.room_name].filter(Boolean).join(" ") || "-" },
+        { label: "借用時段", value: `${created.booking_date || payload.booking_date} ${String(created.start_time || payload.start_time).slice(0, 5)}-${String(created.end_time || payload.end_time).slice(0, 5)}` },
+      ],
+      confirmText: "查看紀錄",
+      hideCancel: true,
+    });
+    document.getElementById("tb")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (err) {
     setMsg(`預約失敗：${err.message}`, true);
   }
@@ -828,7 +857,7 @@ async function refreshRoomAvailability() {
       option.disabled = isOccupied;
       option.textContent = isOccupied
         ? `${baseLabel} (已預約／有課)`
-        : `${baseLabel} (此時段空堂)`;
+        : baseLabel;
       if (isOccupied && option.selected) {
         selectedBecameOccupied = true;
       }

@@ -54,6 +54,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return;
   }
   applyRoleUI();
+  initPeriodTimeSelects();
   initClassroomAutocomplete();
   initRecurringWeekSelection();
   document.querySelectorAll("#timeFormatSegmented [data-format]").forEach((button) => {
@@ -131,6 +132,77 @@ function updateStudentContentObserver() {
 function timeToMinutes(value) {
   const [hours, minutes] = value.split(":").map(Number);
   return hours * 60 + minutes;
+}
+
+function getPeriodLabelText(period, isEnd = false) {
+  return `${period.code} (${isEnd ? period.end : period.start})`;
+}
+
+function setTimeSelectValue(selectEl, timeStr, isEnd = false) {
+  if (!selectEl || !timeStr) return;
+  const normalized = String(timeStr).slice(0, 5);
+  const exact = Array.from(selectEl.options).find((opt) => opt.value === normalized);
+  if (exact) {
+    selectEl.value = normalized;
+    return;
+  }
+
+  const targetMins = timeToMinutes(normalized);
+  const matchedPeriod = isEnd
+    ? LESSON_PERIODS.find((p) => timeToMinutes(p.end) >= targetMins) || LESSON_PERIODS[LESSON_PERIODS.length - 1]
+    : LESSON_PERIODS.find((p) => timeToMinutes(p.start) <= targetMins && timeToMinutes(p.end) >= targetMins) ||
+      LESSON_PERIODS.find((p) => timeToMinutes(p.start) >= targetMins) ||
+      LESSON_PERIODS[0];
+
+  if (matchedPeriod) {
+    selectEl.value = isEnd ? matchedPeriod.end : matchedPeriod.start;
+  }
+}
+
+function syncEndTimeOptions() {
+  const startSelect = document.getElementById("start-time");
+  const endSelect = document.getElementById("end-time");
+  if (!startSelect || !endSelect) return;
+
+  const startMins = timeToMinutes(startSelect.value);
+  let firstValidValue = "";
+  Array.from(endSelect.options).forEach((opt) => {
+    const isValid = timeToMinutes(opt.value) > startMins;
+    opt.disabled = !isValid;
+    if (isValid && !firstValidValue) firstValidValue = opt.value;
+  });
+
+  if (!endSelect.value || timeToMinutes(endSelect.value) <= startMins) {
+    if (firstValidValue) endSelect.value = firstValidValue;
+  }
+}
+
+function initPeriodTimeSelects() {
+  const startSelect = document.getElementById("start-time");
+  const endSelect = document.getElementById("end-time");
+  if (!startSelect || !endSelect) return;
+
+  startSelect.replaceChildren();
+  endSelect.replaceChildren();
+
+  LESSON_PERIODS.forEach((period) => {
+    const startOpt = document.createElement("option");
+    startOpt.value = period.start;
+    startOpt.textContent = getPeriodLabelText(period, false);
+    if (period.code === "B") startOpt.defaultSelected = true;
+    startSelect.appendChild(startOpt);
+
+    const endOpt = document.createElement("option");
+    endOpt.value = period.end;
+    endOpt.textContent = getPeriodLabelText(period, true);
+    if (period.code === "D") endOpt.defaultSelected = true;
+    endSelect.appendChild(endOpt);
+  });
+
+  startSelect.value = "09:10";
+  endSelect.value = "12:00";
+  syncEndTimeOptions();
+  startSelect.addEventListener("change", syncEndTimeOptions);
 }
 
 function overlapsLunchBreak(startTime, endTime) {
@@ -734,8 +806,10 @@ function fillCourseForm(date, period) {
   const dateValue = localDateString(date);
   if (!document.getElementById("form-card").classList.contains("hidden")) {
     document.getElementById("course-date").value = dateValue;
-    document.getElementById("start-time").value = period.start;
-    document.getElementById("end-time").value = period.end;
+    document.getElementById("course-date").value = localDateString(date);
+    setTimeSelectValue(document.getElementById("start-time"), period.start, false);
+    syncEndTimeOptions();
+    setTimeSelectValue(document.getElementById("end-time"), period.end, true);
   }
 }
 
@@ -1379,6 +1453,7 @@ function renderCourseTable(items) {
 function resetCourseForm() {
   editingCourse = null;
   document.getElementById("course-form").reset();
+  syncEndTimeOptions();
   document.getElementById("classroom-id").value = "";
   document.getElementById("recurring-schedule-section").classList.remove("hidden");
   document.getElementById("cancel-course-edit").classList.add("hidden");
@@ -1403,8 +1478,9 @@ function editCourse(item) {
   document.getElementById("course-name").value = course.course_name || "";
   document.getElementById("teacher-id").value = course.teacher_id ?? "";
   document.getElementById("course-date").value = item.grouped_dates?.[0] || course.course_date || "";
-  document.getElementById("start-time").value = (course.start_time || "").slice(0, 5);
-  document.getElementById("end-time").value = (course.end_time || "").slice(0, 5);
+  setTimeSelectValue(document.getElementById("start-time"), (course.start_time || "").slice(0, 5), false);
+  syncEndTimeOptions();
+  setTimeSelectValue(document.getElementById("end-time"), (course.end_time || "").slice(0, 5), true);
 
   const classroom = allClassrooms.find((entry) => String(entry.id) === String(course.classroom_id));
   document.getElementById("classroom-search").value = classroom
