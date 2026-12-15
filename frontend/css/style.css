@@ -16,7 +16,11 @@ html {
 }
 
 body,
-body.font-sans {
+body.font-sans,
+body:hover,
+body.font-sans:hover,
+main,
+main:hover {
   background: var(--space-bg) !important;
   color: var(--space-text) !important;
   font-family: var(--font-body) !important;
@@ -110,19 +114,25 @@ header {
   background-color: #F9EED7 !important;
 }
 
-[class*="bg-blue-600"],
-[class*="bg-indigo-600"],
-[class*="bg-emerald-600"] {
+button.bg-blue-600,
+button.bg-indigo-600,
+button.bg-emerald-600,
+a.bg-blue-600,
+a.bg-indigo-600,
+a.bg-emerald-600 {
   background-color: var(--space-primary) !important;
   border-color: var(--space-primary) !important;
 }
 
-[class*="bg-blue-600"]:hover,
-[class*="bg-indigo-600"]:hover,
-[class*="bg-emerald-600"]:hover,
-[class*="hover:bg-blue-"]:hover,
-[class*="hover:bg-indigo-"]:hover,
-[class*="hover:bg-emerald-"]:hover {
+button.bg-blue-600:hover,
+button.bg-indigo-600:hover,
+button.bg-emerald-600:hover,
+a.bg-blue-600:hover,
+a.bg-indigo-600:hover,
+a.bg-emerald-600:hover,
+button[class*="hover:bg-blue-"]:hover,
+button[class*="hover:bg-indigo-"]:hover,
+button[class*="hover:bg-emerald-"]:hover {
   background-color: var(--space-primary-hover) !important;
 }
 
