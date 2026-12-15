@@ -470,14 +470,14 @@ function applyRoleUI() {
     : isTeacher ? "我的排課與志願紀錄" : "課程清單";
   if (!isTeacher && !isAdmin) resetRecurringWeekSelection();
 
-  // 學生僅能瀏覽日曆，隱藏新增表單與衝突明細；非管理員隱藏圖例「志願待審」
+  // 學生僅能瀏覽日曆，隱藏新增表單與衝突明細；僅學生隱藏圖例「志願待審」
   document.getElementById("form-card").classList.toggle("hidden", !isAdmin && !isTeacher);
   document.getElementById("conflict-list").classList.toggle("hidden", !isAdmin);
   const pendingLegendBtn = document.querySelector('#calendar-legend [data-status-filter="pending"]');
   if (pendingLegendBtn) {
-    pendingLegendBtn.classList.toggle("hidden", !isAdmin);
+    pendingLegendBtn.classList.toggle("hidden", !isAdmin && !isTeacher);
   }
-  if (!isAdmin && activeCalendarStatusFilter === "pending") {
+  if (!isAdmin && !isTeacher && activeCalendarStatusFilter === "pending") {
     activeCalendarStatusFilter = "all";
     isLegendDetailOpen = false;
     syncStatusFilterUI();
@@ -697,10 +697,11 @@ function getNormalizedCourseStatus(event) {
   const raw = String(props.status ?? event?.status ?? "").trim().toLowerCase();
   if (isBookingEvent(event)) {
     if (raw === "checked_out") return "checked_out";
-    if (raw === "approved") return "approved";
+    if (raw === "approved" || raw === "已核准") return "approved";
     return raw || "pending";
   }
-  return raw === "confirmed" ? "confirmed" : "pending";
+  if (raw === "confirmed" || raw === "approved" || raw === "已核定") return "confirmed";
+  return "pending";
 }
 
 function getEventFilterCategory(event) {
@@ -709,8 +710,16 @@ function getEventFilterCategory(event) {
 }
 
 function matchesCalendarStatusFilter(event) {
-  if (currentUser?.role !== "admin" && getEventFilterCategory(event) === "pending") {
-    return false;
+  if (getEventFilterCategory(event) === "pending") {
+    if (currentUser?.role === "admin") {
+      // Admin can see all pending wishes.
+    } else if (currentUser?.role === "teacher") {
+      const props = event?.extendedProps || event || {};
+      const isOwn = String(props.teacher_id ?? event?.teacher_id ?? "") === String(currentUser.id);
+      if (!isOwn) return false;
+    } else {
+      return false;
+    }
   }
   if (activeCalendarStatusFilter === "all") return true;
   return getEventFilterCategory(event) === activeCalendarStatusFilter;
@@ -1925,12 +1934,12 @@ async function loadAllScheduleData() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "無法讀取排課資料");
     scheduleEvents = data.filter((event) => {
-      if (isBookingEvent(event)) return event.status === "approved";
+      if (isBookingEvent(event)) return getNormalizedCourseStatus(event) === "approved";
       if (currentUser?.role === "teacher") {
-        return String(event.teacher_id) === String(currentUser.id) || event.status === "confirmed";
+        return String(event.teacher_id) === String(currentUser.id) || getNormalizedCourseStatus(event) === "confirmed";
       }
       if (currentUser?.role === "student") {
-        return event.status === "confirmed";
+        return getNormalizedCourseStatus(event) === "confirmed";
       }
       return true;
     });
@@ -2131,8 +2140,8 @@ function renderCourseTable(items) {
     if (currentUser.role === "teacher" && String(item.teacher_id) !== String(currentUser.id)) {
       return false;
     }
-    if (activeTableStatusFilter === "confirmed") return item.status === "confirmed";
-    if (activeTableStatusFilter === "pending") return item.status !== "confirmed";
+    if (activeTableStatusFilter === "confirmed") return getNormalizedCourseStatus(item) === "confirmed";
+    if (activeTableStatusFilter === "pending") return getNormalizedCourseStatus(item) !== "confirmed";
     return true;
   });
 

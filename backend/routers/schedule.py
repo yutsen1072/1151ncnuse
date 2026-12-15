@@ -282,13 +282,15 @@ def get_courses(
     usernames_map = {u.id: u.username for u in users}
     rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
 
+    CONFIRMED_STATUSES = {"confirmed", "approved", "已核定"}
     result = []
     for c in courses:
         is_own_course = viewer is not None and c.teacher_id == viewer.id
+        is_confirmed = c.status in CONFIRMED_STATUSES
         if is_restricted_viewer:
-            if viewer.role == "teacher" and not is_own_course and c.status != "confirmed":
+            if viewer.role == "teacher" and not is_own_course and not is_confirmed:
                 continue
-            if viewer.role == "student" and c.status != "confirmed":
+            if viewer.role == "student" and not is_confirmed:
                 continue
 
         raw_teacher_name = users_map.get(c.teacher_id, "未指派")
@@ -317,9 +319,9 @@ def get_courses(
             "title": display_title,
             "start": f"{c.course_date}T{c.start_time}",
             "end": f"{c.course_date}T{c.end_time}",
-            "backgroundColor": "#E4EEF3" if c.status == "confirmed" else "#F8E7DD",
-            "borderColor": "#9BB3CD" if c.status == "confirmed" else "#E09A78",
-            "textColor": "#34475C" if c.status == "confirmed" else "#663B26",
+            "backgroundColor": "#E4EEF3" if is_confirmed else "#F8E7DD",
+            "borderColor": "#9BB3CD" if is_confirmed else "#E09A78",
+            "textColor": "#34475C" if is_confirmed else "#663B26",
         })
 
     # Only approved bookings are shown; booking records remain read-only in this module.
