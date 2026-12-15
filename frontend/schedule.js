@@ -39,6 +39,9 @@ let conflictingEventIds = new Set();
 let scheduleWeekDate = new Date();
 let scheduleMonthDate = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let activeScheduleView = "week";
+let activeCalendarStatusFilter = "all";
+let activeTableStatusFilter = "all";
+let isLegendDetailOpen = false;
 let editingCourse = null;
 let allClassrooms = [];
 let classroomLoadState = "loading";
@@ -72,6 +75,38 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("cancel-course-edit").addEventListener("click", resetCourseForm);
   document.querySelectorAll(".calendar-view-btn").forEach((button) => {
     button.addEventListener("click", () => setScheduleView(button.dataset.view));
+  });
+  document.querySelectorAll("#calendar-legend [data-status-filter]").forEach((button) => {
+    button.addEventListener("click", () => toggleLegendStatusFilter(button.dataset.statusFilter));
+  });
+  document.getElementById("table-status-trigger")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleTableStatusMenu();
+  });
+  document.querySelectorAll("#table-status-menu [data-table-status]").forEach((button) => {
+    button.addEventListener("click", () => {
+      setTableStatusFilter(button.dataset.tableStatus || "all");
+      closeTableStatusMenu();
+    });
+  });
+  document.addEventListener("click", (event) => {
+    const menu = document.getElementById("table-status-menu");
+    const trigger = document.getElementById("table-status-trigger");
+    if (!menu || menu.classList.contains("hidden")) return;
+    if (!menu.contains(event.target) && !trigger?.contains(event.target)) {
+      closeTableStatusMenu();
+    }
+  });
+  window.addEventListener("resize", closeTableStatusMenu);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeTableStatusMenu();
+  });
+  document.getElementById("legend-show-all-btn")?.addEventListener("click", () => {
+    setCalendarStatusFilter("all", { openPanel: false });
+  });
+  document.getElementById("legend-close-btn")?.addEventListener("click", () => {
+    isLegendDetailOpen = false;
+    renderLegendDetailPanel();
   });
   document.getElementById("export-schedule-xlsx")?.addEventListener("click", handleExportButtonClick);
   document.querySelectorAll("#exportScopeModal [data-export-scope]").forEach((button) => {
@@ -577,7 +612,177 @@ function getEventClock(event, key) {
 
 function isBookingEvent(event) {
   const props = event.extendedProps || event;
-  return Boolean(event.is_booking || props.is_booking);
+  const title = String(props.course_name || event.course_name || event.title || props.title || "");
+  return Boolean(
+    event.is_booking ||
+    props.is_booking ||
+    event.booking_id !== undefined ||
+    props.booking_id !== undefined ||
+    String(event.id || "").startsWith("booking-") ||
+    title.includes("[空間借用]")
+  );
+}
+
+function getEventFilterCategory(event) {
+  if (isBookingEvent(event)) return "booking";
+  const props = event.extendedProps || event;
+  return (props.status ?? event.status) === "confirmed" ? "confirmed" : "pending";
+}
+
+function matchesCalendarStatusFilter(event) {
+  if (activeCalendarStatusFilter === "all") return true;
+  return getEventFilterCategory(event) === activeCalendarStatusFilter;
+}
+
+const STATUS_FILTER_LABELS = {
+  all: "全部狀態",
+  confirmed: "已核定／已排定課程",
+  pending: "志願待審（待審核）",
+  booking: "已核准空間借用",
+};
+
+function syncStatusFilterUI() {
+  document.querySelectorAll("#calendar-legend [data-status-filter]").forEach((button) => {
+    const active = button.dataset.statusFilter === activeCalendarStatusFilter;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
+const TABLE_STATUS_LABELS = {
+  all: "狀態",
+  confirmed: "狀態（已核定）",
+  pending: "狀態（志願待審）",
+  booking: "狀態（空間借用）",
+};
+
+function positionTableStatusMenu() {
+  const trigger = document.getElementById("table-status-trigger");
+  const menu = document.getElementById("table-status-menu");
+  if (!trigger || !menu) return;
+  const anchorRect = (trigger.closest("th") || trigger).getBoundingClientRect();
+  const triggerRect = trigger.getBoundingClientRect();
+  const menuWidth = menu.offsetWidth || 276;
+  const edge = 12;
+  let left = anchorRect.left;
+  if (left + menuWidth > window.innerWidth - edge) {
+    left = Math.max(edge, anchorRect.right - menuWidth);
+  }
+  const top = Math.min(window.innerHeight - (menu.offsetHeight || 220) - edge, triggerRect.bottom + 8);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${Math.max(edge, top)}px`;
+}
+
+function openTableStatusMenu() {
+  const trigger = document.getElementById("table-status-trigger");
+  const menu = document.getElementById("table-status-menu");
+  if (!trigger || !menu) return;
+  menu.classList.remove("hidden");
+  trigger.setAttribute("aria-expanded", "true");
+  positionTableStatusMenu();
+}
+
+function closeTableStatusMenu() {
+  const trigger = document.getElementById("table-status-trigger");
+  const menu = document.getElementById("table-status-menu");
+  if (!trigger || !menu) return;
+  menu.classList.add("hidden");
+  trigger.setAttribute("aria-expanded", "false");
+}
+
+function toggleTableStatusMenu() {
+  const menu = document.getElementById("table-status-menu");
+  if (!menu) return;
+  if (menu.classList.contains("hidden")) openTableStatusMenu();
+  else closeTableStatusMenu();
+}
+
+function setTableStatusFilter(filter) {
+  activeTableStatusFilter = filter || "all";
+  const trigger = document.getElementById("table-status-trigger");
+  const label = document.getElementById("table-status-trigger-label");
+  if (label) label.textContent = TABLE_STATUS_LABELS[activeTableStatusFilter] || "全部";
+  if (trigger) trigger.classList.toggle("is-filtered", activeTableStatusFilter !== "all");
+  document.querySelectorAll("#table-status-menu [data-table-status]").forEach((option) => {
+    const active = option.dataset.tableStatus === activeTableStatusFilter;
+    option.classList.toggle("active", active);
+    option.setAttribute("aria-selected", String(active));
+  });
+  renderCourseTable(scheduleEvents);
+}
+
+function renderLegendDetailPanel() {
+  const panel = document.getElementById("legend-detail-panel");
+  const titleEl = document.getElementById("legend-detail-title");
+  const listEl = document.getElementById("legend-detail-list");
+  if (!panel || !titleEl || !listEl) return;
+
+  if (!isLegendDetailOpen || activeCalendarStatusFilter === "all") {
+    panel.classList.add("hidden");
+    listEl.replaceChildren();
+    return;
+  }
+
+  panel.classList.remove("hidden");
+  const visibleEvents = scheduleEvents
+    .filter((event) => getEventFilterCategory(event) === activeCalendarStatusFilter)
+    .sort((a, b) => String(getEventDate(a)).localeCompare(String(getEventDate(b))));
+
+  const label = STATUS_FILTER_LABELS[activeCalendarStatusFilter] || "課程清單";
+  titleEl.textContent = `${label}（共 ${visibleEvents.length} 筆）`;
+  listEl.replaceChildren();
+
+  if (visibleEvents.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "legend-detail-empty";
+    empty.textContent = "目前沒有符合此狀態的排課或空間借用紀錄。";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  visibleEvents.forEach((event) => {
+    const isBooking = isBookingEvent(event);
+    const { name: eventName, room, teacher } = getEventText(event);
+    const bookingDetails = isBooking ? getBookingCardDetails(event) : null;
+    const isMasked = currentUser?.role !== "admin" && (isBooking || isOtherOccupiedEvent(event));
+    const displayName = bookingDetails
+      ? bookingDetails.name
+      : (!isBooking && isMasked ? `${eventName} [已借用]` : eventName);
+    const dateStr = getEventDate(event) || "未定日期";
+    const span = getEventPeriodSpan(event);
+    const periodText = span ? formatPeriodSpan(span) : `${getEventClock(event, "start")}-${getEventClock(event, "end")}`;
+    const statusInfo = getCourseStatus(event, isBooking);
+
+    const card = document.createElement("div");
+    card.className = "legend-detail-item";
+    const title = document.createElement("div");
+    title.className = "legend-detail-item-title";
+    title.textContent = displayName;
+    const meta = document.createElement("div");
+    meta.className = "legend-detail-item-meta";
+    meta.textContent = [dateStr, periodText, room, !isMasked && teacher ? teacher : "", statusInfo.label]
+      .filter(Boolean)
+      .join(" · ");
+    card.append(title, meta);
+    listEl.appendChild(card);
+  });
+}
+
+function setCalendarStatusFilter(filter, { openPanel = false } = {}) {
+  activeCalendarStatusFilter = filter || "all";
+  isLegendDetailOpen = activeCalendarStatusFilter !== "all" ? openPanel : false;
+  syncStatusFilterUI();
+  renderWeekGrid();
+  renderMonthGrid();
+  renderLegendDetailPanel();
+}
+
+function toggleLegendStatusFilter(filter) {
+  if (activeCalendarStatusFilter === filter && isLegendDetailOpen) {
+    setCalendarStatusFilter("all", { openPanel: false });
+  } else {
+    setCalendarStatusFilter(filter, { openPanel: true });
+  }
 }
 
 function getEventDate(event) {
@@ -698,12 +903,79 @@ function isSemesterCourse(event) {
   return recurringDates.size > 1;
 }
 
-function applyCalendarEventClasses(card, event) {
+const CONFIRMED_COURSE_PALETTE = [
+  { bg: "#DCEAF2", accent: "#87AFC7", text: "#244254" }, // 淺霧藍
+  { bg: "#DFECE5", accent: "#89A898", text: "#294537" }, // 淺鼠尾草綠
+  { bg: "#ECE4D8", accent: "#B5A186", text: "#4A3B28" }, // 淺燕麥棕
+  { bg: "#CBDCE8", accent: "#6F95B0", text: "#1F3A4D" }, // 灰藍調
+  { bg: "#CBE0D3", accent: "#6B947C", text: "#1F3D2B" }, // 苔蘚綠
+  { bg: "#DFD2C0", accent: "#9E8768", text: "#3E301E" }, // 暖卡其棕
+  { bg: "#B6CEDE", accent: "#557F9C", text: "#182E3D" }, // 深海藍
+  { bg: "#B7D1C0", accent: "#537D63", text: "#173021" }, // 橄欖森林綠
+  { bg: "#CEB99E", accent: "#876D4D", text: "#332514" }, // 焦糖可可棕
+  { bg: "#D4E8EA", accent: "#74A3A8", text: "#22474B" }, // 青瓷藍
+  { bg: "#D8E5DC", accent: "#7D9C87", text: "#284231" }, // 灰豆綠
+  { bg: "#E2DDD5", accent: "#9C9182", text: "#3D362D" }, // 暖岩灰棕
+];
+
+function getCourseColorKey(event) {
+  const props = event.extendedProps || event;
+  return String(
+    props.course_code || props.courseCode || props.course_name || props.title || event.title || event.id || ""
+  ).trim();
+}
+
+function hashCourseKey(key) {
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash);
+}
+
+function getConfirmedCourseColors(event, colorMap = null) {
+  const key = getCourseColorKey(event);
+  if (colorMap && colorMap.has(key)) return colorMap.get(key);
+  return CONFIRMED_COURSE_PALETTE[hashCourseKey(key) % CONFIRMED_COURSE_PALETTE.length];
+}
+
+function buildCourseColorMap(events) {
+  const colorMap = new Map();
+  let usedIndices = new Set();
+
+  events.forEach((event) => {
+    const props = event.extendedProps || event;
+    if (getEventText(event).isBooking || (props.status ?? event.status) !== "confirmed") return;
+    const key = getCourseColorKey(event);
+    if (!key || colorMap.has(key)) return;
+
+    if (usedIndices.size >= CONFIRMED_COURSE_PALETTE.length) {
+      usedIndices = new Set();
+    }
+
+    let index = hashCourseKey(key) % CONFIRMED_COURSE_PALETTE.length;
+    for (let step = 0; step < CONFIRMED_COURSE_PALETTE.length; step += 1) {
+      if (!usedIndices.has(index)) break;
+      index = (index + 1) % CONFIRMED_COURSE_PALETTE.length;
+    }
+
+    usedIndices.add(index);
+    colorMap.set(key, CONFIRMED_COURSE_PALETTE[index]);
+  });
+
+  return colorMap;
+}
+
+function applyCalendarEventClasses(card, event, colorMap = null) {
   const props = event.extendedProps || event;
   const isBooking = getEventText(event).isBooking;
   if (isBooking) card.classList.add("schedule-booking");
   else if ((props.status ?? event.status) === "confirmed") {
     card.classList.add(isSemesterCourse(event) ? "event-semester" : "status-confirmed");
+    const colors = getConfirmedCourseColors(event, colorMap);
+    card.style.setProperty("--course-bg", colors.bg);
+    card.style.setProperty("--course-accent", colors.accent);
+    card.style.setProperty("--course-text", colors.text);
   } else card.classList.add("status-pending");
 
   if (conflictingEventIds.has(String(event.id))) card.classList.add("schedule-conflict");
@@ -912,7 +1184,9 @@ function fillCourseForm(date, period) {
 
 function getGridEventItems(dates) {
   const dateIndexes = new Map(dates.map((date, index) => [localDateString(date), index]));
-  const items = scheduleEvents.map((event) => {
+  const items = scheduleEvents
+    .filter(matchesCalendarStatusFilter)
+    .map((event) => {
     const dayIndex = dateIndexes.get(getEventDate(event));
     if (dayIndex === undefined) return null;
     const span = getEventPeriodSpan(event);
@@ -971,7 +1245,7 @@ function getGridEventItems(dates) {
   return items;
 }
 
-function createPeriodEventCard(item) {
+function createPeriodEventCard(item, colorMap = null) {
   const event = item.event;
   const { isBooking, name: eventName, room, teacher } = getEventText(event);
   const isMasked = currentUser?.role !== "admin" && (isBooking || isOtherOccupiedEvent(event));
@@ -982,7 +1256,7 @@ function createPeriodEventCard(item) {
   const card = document.createElement("article");
   card.className = "period-event";
   if (item.overlapCount >= 2) card.classList.add("compact-card");
-  applyCalendarEventClasses(card, event);
+  applyCalendarEventClasses(card, event, colorMap);
   card.style.gridColumn = String(item.dayIndex + 2);
   card.style.gridRow = `${span.first + 2} / ${span.last + 3}`;
   const laneCount = item.laneCount || 1;
@@ -1071,11 +1345,17 @@ function renderWeekGrid() {
     dates.forEach((date, dayIndex) => grid.appendChild(createPeriodGridCell(date, period, dayIndex)));
   });
 
-  getGridEventItems(dates).forEach((item) => grid.appendChild(createPeriodEventCard(item)));
+  const weekDateSet = new Set(dates.map((date) => localDateString(date)));
+  const weekColorMap = buildCourseColorMap(
+    scheduleEvents.filter((event) => weekDateSet.has(getEventDate(event)))
+  );
+  const weekItems = getGridEventItems(dates);
+  weekItems.forEach((item) => grid.appendChild(createPeriodEventCard(item, weekColorMap)));
   updateCalendarControls();
+  renderLegendDetailPanel();
 }
 
-function createMonthEventCard(event) {
+function createMonthEventCard(event, colorMap = null) {
   const { isBooking, name: eventName, room, teacher } = getEventText(event);
   const isMasked = currentUser?.role !== "admin" && (isBooking || isOtherOccupiedEvent(event));
   const bookingDetails = isBooking ? getBookingCardDetails(event) : null;
@@ -1083,7 +1363,7 @@ function createMonthEventCard(event) {
   const name = !isBooking && isMasked ? `${baseName} [已借用]` : baseName;
   const card = document.createElement("div");
   card.className = "month-event";
-  applyCalendarEventClasses(card, event);
+  applyCalendarEventClasses(card, event, colorMap);
 
   const span = getEventPeriodSpan(event);
   if (span) {
@@ -1132,6 +1412,11 @@ function renderMonthGrid() {
     grid.appendChild(heading);
   });
 
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, "0")}-`;
+  const monthColorMap = buildCourseColorMap(
+    scheduleEvents.filter((event) => String(getEventDate(event) || "").startsWith(monthPrefix))
+  );
+
   for (let slot = 0; slot < weekCount * 7; slot += 1) {
     const dayNumber = slot - firstWeekday + 1;
     const cell = document.createElement("div");
@@ -1156,8 +1441,8 @@ function renderMonthGrid() {
     const eventList = document.createElement("div");
     eventList.className = "month-events";
     scheduleEvents
-      .filter((event) => getEventDate(event) === localDateString(date))
-      .forEach((event) => eventList.appendChild(createMonthEventCard(event)));
+      .filter((event) => getEventDate(event) === localDateString(date) && matchesCalendarStatusFilter(event))
+      .forEach((event) => eventList.appendChild(createMonthEventCard(event, monthColorMap)));
     cell.appendChild(eventList);
 
     cell.addEventListener("dragover", (dragEvent) => {
@@ -1561,18 +1846,36 @@ function renderCourseTable(items) {
   const tbody = document.getElementById("course-table-body");
   hideCourseDatesTooltip();
   tbody.replaceChildren();
-  const visibleCourses = (items || []).filter((item) =>
-    !isBookingEvent(item) &&
-    (currentUser.role !== "teacher" || String(item.teacher_id) === String(currentUser.id)));
-  const tableItems = groupCourseTableItems(visibleCourses).sort((left, right) =>
-    (left.course_date || "").localeCompare(right.course_date || "") ||
-    (left.start_time || "").localeCompare(right.start_time || "") ||
-    (left.course_code || "").localeCompare(right.course_code || ""));
+  const isBookingFilter = activeTableStatusFilter === "booking";
+  const visibleItems = (items || []).filter((item) => {
+    const isBooking = isBookingEvent(item);
+    if (isBookingFilter) {
+      if (!isBooking) return false;
+      return currentUser.role === "admin" || !isOtherOccupiedEvent(item);
+    }
+    if (isBooking) return false;
+    if (currentUser.role === "teacher" && String(item.teacher_id) !== String(currentUser.id)) {
+      return false;
+    }
+    if (activeTableStatusFilter === "confirmed") return item.status === "confirmed";
+    if (activeTableStatusFilter === "pending") return item.status !== "confirmed";
+    return true;
+  });
+
+  const tableItems = isBookingFilter
+    ? [...visibleItems].sort((left, right) =>
+      String(getEventDate(left)).localeCompare(String(getEventDate(right))) ||
+      String(getEventClock(left, "start")).localeCompare(String(getEventClock(right, "start"))))
+    : groupCourseTableItems(visibleItems).sort((left, right) =>
+      (left.course_date || "").localeCompare(right.course_date || "") ||
+      (left.start_time || "").localeCompare(right.start_time || "") ||
+      (left.course_code || "").localeCompare(right.course_code || ""));
+
   if (tableItems.length === 0) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = 7;
-    cell.textContent = "目前尚無課程";
+    cell.textContent = activeTableStatusFilter === "all" ? "目前尚無課程" : "沒有符合此狀態的紀錄";
     cell.style.textAlign = "center";
     row.appendChild(cell);
     tbody.appendChild(row);
@@ -1582,6 +1885,39 @@ function renderCourseTable(items) {
   tableItems.forEach((item) => {
     const row = document.createElement("tr");
     row.className = "row-course";
+
+    if (isBookingEvent(item)) {
+      const bookingDetails = getBookingCardDetails(item);
+      const typeCell = document.createElement("td");
+      typeCell.textContent = item.booking_code || "空間借用";
+
+      const nameCell = document.createElement("td");
+      const nameLabel = document.createElement("strong");
+      nameLabel.textContent = bookingDetails.name;
+      nameCell.appendChild(nameLabel);
+
+      const personCell = document.createElement("td");
+      personCell.textContent = bookingDetails.applicantName || "借用人";
+
+      const roomCell = document.createElement("td");
+      roomCell.textContent = item.room_code || "未定教室";
+
+      const dateCell = document.createElement("td");
+      dateCell.textContent = `${getEventDate(item)} ${getEventClock(item, "start")}-${getEventClock(item, "end")}`;
+
+      const statusCell = document.createElement("td");
+      const statusTag = document.createElement("span");
+      statusTag.className = "status-tag status-booking";
+      statusTag.textContent = "已核准空間借用";
+      statusCell.appendChild(statusTag);
+
+      const actionCell = document.createElement("td");
+      actionCell.textContent = "-";
+
+      row.append(typeCell, nameCell, personCell, roomCell, dateCell, statusCell, actionCell);
+      tbody.appendChild(row);
+      return;
+    }
 
     const typeCell = document.createElement("td");
     typeCell.textContent = item.course_code || "";

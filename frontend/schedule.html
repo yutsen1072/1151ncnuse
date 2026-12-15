@@ -29,9 +29,9 @@
       --course-bg: #E6F0EB;
       --course-accent: #7F988D;
       --course-text: #324A3E;
-      --booking-bg: #E4EEF3;
-      --booking-accent: #7897A5;
-      --booking-text: #34475C;
+      --booking-bg: #ECE7F5;
+      --booking-accent: #8E7AB5;
+      --booking-text: #3D2E5C;
       --text: #3F3C3A;
       --muted: #88827D;
       --border: #EAE7E1;
@@ -304,9 +304,98 @@
     }
     .legend {
       display: flex; flex-wrap: nowrap; justify-content: flex-end;
-      gap: 8px 14px; font-size: 0.82rem; white-space: nowrap;
+      gap: 6px 10px; font-size: 0.82rem; white-space: nowrap;
     }
-    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; flex-shrink: 0; }
+    .legend-btn {
+      display: inline-flex; align-items: center;
+      padding: 3px 8px; border: 1px solid transparent; border-radius: 999px;
+      background: transparent; color: inherit; font: inherit; cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .legend-btn:hover { background: #F3F1EC; border-color: var(--border); }
+    .legend-btn.active { background: #EFECE6; border-color: #C7C1B7; font-weight: 600; }
+
+    .legend-detail-panel {
+      margin-top: 14px; padding: 14px 16px;
+      background: #FAF9F6; border: 1px solid var(--border); border-radius: 8px;
+    }
+    .legend-detail-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 10px;
+    }
+    .legend-detail-header strong { font-size: 0.92rem; color: var(--text); }
+    .legend-detail-actions { display: flex; align-items: center; gap: 6px; }
+    .status-reset-btn {
+      padding: 4px 10px; border: 1px solid #C9C3B8; border-radius: 6px;
+      background: #F8F7F4; color: var(--text); font-size: 0.78rem; font-weight: 600;
+      cursor: pointer;
+    }
+    .status-reset-btn:hover { background: #ECE9E2; }
+    .status-close-btn {
+      width: 26px; height: 26px; border: 1px solid var(--border); border-radius: 6px;
+      background: var(--surface); color: var(--muted); cursor: pointer; font-size: 0.85rem;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .status-close-btn:hover { background: #EFECE6; color: var(--text); }
+    .legend-detail-list {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 8px; max-height: 260px; overflow-y: auto;
+    }
+    .legend-detail-item {
+      padding: 9px 11px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--surface); font-size: 0.8rem; line-height: 1.45;
+    }
+    .legend-detail-item-title { font-weight: 700; color: var(--text); margin-bottom: 2px; }
+    .legend-detail-item-meta { color: var(--muted); font-size: 0.76rem; }
+    .legend-detail-empty {
+      grid-column: 1 / -1; padding: 10px 4px; color: var(--muted); font-size: 0.82rem;
+    }
+
+    .status-dropdown-trigger {
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      padding: 0; margin: 0; border: none; background: transparent;
+      color: inherit; font: inherit; line-height: 1; vertical-align: middle;
+      cursor: pointer; white-space: nowrap;
+      transition: color 0.15s ease;
+    }
+    .status-dropdown-trigger:hover { color: var(--primary-hover); }
+    .status-dropdown-trigger.is-filtered { color: #3F5B4F; }
+    .status-dropdown-caret {
+      display: block; flex-shrink: 0; opacity: 0.78;
+      transition: transform 0.15s ease;
+    }
+    .status-dropdown-trigger[aria-expanded="true"] .status-dropdown-caret {
+      transform: rotate(180deg);
+    }
+    .status-dropdown-menu {
+      position: fixed; z-index: 9800; width: 276px; max-width: calc(100vw - 24px);
+      padding: 6px; border-radius: 14px; background: #FFFFFF;
+      border: 1px solid #DDD6CA; box-shadow: 0 12px 32px rgba(63, 60, 58, 0.14);
+    }
+    .status-dropdown-option {
+      display: flex; align-items: flex-start; gap: 8px; width: 100%;
+      padding: 9px 10px; border: 0; border-radius: 10px; background: transparent;
+      text-align: left; cursor: pointer; transition: background-color 0.15s ease;
+    }
+    .status-dropdown-option:hover { background: #F6F4EF; }
+    .status-dropdown-option.active { background: #EDF3EF; }
+    .status-option-check {
+      width: 16px; flex-shrink: 0; font-size: 0.85rem; font-weight: 700;
+      color: #5D7E6E; opacity: 0; line-height: 1.35;
+    }
+    .status-dropdown-option.active .status-option-check { opacity: 1; }
+    .status-option-body { min-width: 0; flex: 1; }
+    .status-option-title {
+      display: block; font-size: 0.84rem; font-weight: 700; color: var(--text); line-height: 1.3;
+    }
+    .status-option-desc {
+      display: block; font-size: 0.74rem; color: var(--muted); margin-top: 2px;
+      line-height: 1.35; white-space: normal;
+    }
+    .status-tag.status-booking {
+      background: var(--booking-bg); color: var(--booking-text);
+    }
 
     .calendar-controls {
       display: grid; grid-template-columns: 1fr auto 1fr;
@@ -397,11 +486,11 @@
       overflow: hidden; font-size: 0.78rem; line-height: 1.2;
       overflow-wrap: anywhere;
     }
-    .period-event.status-confirmed {
-      background: #E4EEF3; border-color: #6A8D9D; color: #34475C;
-    }
+    .period-event.status-confirmed,
     .period-event.event-semester {
-      background: #E6F0EB; border-color: #7F988D; color: #324A3E;
+      background: var(--course-bg, #E5EDF2);
+      border-color: var(--course-accent, #7A9BB0);
+      color: var(--course-text, #2E4A5C);
     }
     .period-event.status-pending {
       background: #F9EED7; border-color: #D9B96E; color: #7A5C29;
@@ -556,11 +645,11 @@
     }
     .month-event-name { font-weight: 600; }
     .month-event-meta { margin-top: 2px; font-size: 0.72rem; }
-    .month-event.status-confirmed {
-      background: #E6F0EB; border-left: 4px solid #7F988D; color: #324A3E;
-    }
+    .month-event.status-confirmed,
     .month-event.event-semester {
-      background: #E6F0EB; border-left: 4px solid #7F988D; color: #324A3E;
+      background: var(--course-bg, #E5EDF2);
+      border-left: 4px solid var(--course-accent, #7A9BB0);
+      color: var(--course-text, #2E4A5C);
     }
     .month-event.status-pending {
       background: #F9EED7; border-left: 4px solid #D9B96E; color: #7A5C29;
@@ -806,11 +895,10 @@
             <h2>排課總覽日曆</h2>
             <small id="drag-hint">（僅供檢視課表與空間使用狀況）</small>
           </div>
-          <div class="legend">
-            <span><i class="dot" style="background:#6B8478;"></i>固定課程</span>
-            <span><i class="dot" style="background:#7F988D;"></i>單次課程</span>
-            <span><i class="dot" style="background:#D9B96E;"></i>志願待審</span>
-            <span><i class="dot" style="background:#8E7FA1;"></i>已核准空間借用</span>
+          <div class="legend" id="calendar-legend" role="group" aria-label="課程狀態圖例與篩選">
+            <button type="button" class="legend-btn" data-status-filter="confirmed" aria-pressed="false"><i class="dot" style="background:#6F95B0;"></i>已排定課程</button>
+            <button type="button" class="legend-btn" data-status-filter="pending" aria-pressed="false"><i class="dot" style="background:#D9B96E;"></i>志願待審</button>
+            <button type="button" class="legend-btn" data-status-filter="booking" aria-pressed="false"><i class="dot" style="background:#8E7AB5;"></i>已核准空間借用</button>
           </div>
         </div>
         <div class="calendar-controls">
@@ -844,6 +932,16 @@
         <div id="calendar-month" class="hidden">
           <div class="month-grid" id="month-grid"></div>
         </div>
+        <div class="legend-detail-panel hidden" id="legend-detail-panel" aria-live="polite">
+          <div class="legend-detail-header">
+            <strong id="legend-detail-title">課程清單</strong>
+            <div class="legend-detail-actions">
+              <button type="button" class="status-reset-btn" id="legend-show-all-btn">切回全部檢視</button>
+              <button type="button" class="status-close-btn" id="legend-close-btn" aria-label="關閉清單">✕</button>
+            </div>
+          </div>
+          <div class="legend-detail-list" id="legend-detail-list"></div>
+        </div>
       </div>
 
     </div>
@@ -872,7 +970,12 @@
             <th>授課教師</th>
             <th>教室</th>
             <th>日期與時段</th>
-            <th>狀態</th>
+            <th>
+              <button type="button" class="status-dropdown-trigger" id="table-status-trigger" aria-haspopup="listbox" aria-expanded="false">
+                <span id="table-status-trigger-label">狀態</span>
+                <svg class="status-dropdown-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+            </th>
             <th>操作</th>
           </tr>
         </thead>
@@ -881,6 +984,37 @@
         </tbody>
       </table>
     </div>
+  </div>
+
+  <div class="status-dropdown-menu hidden" id="table-status-menu" role="listbox" aria-label="篩選全院課程狀態">
+    <button type="button" class="status-dropdown-option active" role="option" aria-selected="true" data-table-status="all">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">全部狀態</span>
+        <span class="status-option-desc">顯示全院所有課程與申請紀錄</span>
+      </span>
+    </button>
+    <button type="button" class="status-dropdown-option" role="option" aria-selected="false" data-table-status="confirmed">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">已核定</span>
+        <span class="status-option-desc">已完成審核並排入課表的課程</span>
+      </span>
+    </button>
+    <button type="button" class="status-dropdown-option" role="option" aria-selected="false" data-table-status="pending">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">志願待審</span>
+        <span class="status-option-desc">教師登記中、等待管理員核准</span>
+      </span>
+    </button>
+    <button type="button" class="status-dropdown-option" role="option" aria-selected="false" data-table-status="booking">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">已核准空間借用</span>
+        <span class="status-option-desc">通過審核的空間預約借用項目</span>
+      </span>
+    </button>
   </div>
 
   <div id="courseHoverTooltip" role="tooltip" aria-hidden="true"></div>
