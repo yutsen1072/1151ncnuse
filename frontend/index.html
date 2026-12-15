@@ -321,9 +321,10 @@
     .auth-modal[hidden] { display: none; }
     .auth-card {
       width: min(100%, 440px);
-      max-height: min(92vh, 760px);
-      overflow: auto;
-      padding: 26px;
+      max-height: calc(100vh - 48px);
+      overflow-y: auto;
+      box-sizing: border-box;
+      padding: 22px 24px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 16px;
@@ -423,11 +424,21 @@
       background: #E6F0EB;
       border-color: #7F988D;
     }
+    #register-form .form-group { margin: 0 0 10px; }
+    #register-form .form-group label { margin-bottom: 4px; font-size: 12.5px; }
+    #register-form .form-group input,
+    #register-form .form-group select {
+      min-height: 38px;
+      padding: 7px 10px;
+    }
+    #register-form .submit-btn { margin-top: 4px; }
     #message {
-      margin: 14px 0 0;
+      margin: 12px 0 0;
       padding: 10px 12px;
       border-radius: 8px;
       font-size: 13px;
+      line-height: 1.45;
+      word-break: break-word;
     }
     #message:empty { display: none; }
     .msg-ok { display: block !important; color: #324A3E; background: #E6F0EB; }
@@ -1248,7 +1259,7 @@
       <form id="register-form" class="hidden">
         <div class="form-group">
           <label for="reg-username">學號 / 教職員編號</label>
-          <input type="text" id="reg-username" required autocomplete="username" placeholder="例如：113213022" />
+          <input type="text" id="reg-username" required autocomplete="off" placeholder="例如：115281001 或 T001" />
         </div>
         <div class="form-group">
           <label for="reg-name">姓名</label>
@@ -1256,12 +1267,12 @@
         </div>
         <div class="form-group">
           <label for="reg-email">電子信箱</label>
-          <input type="email" id="reg-email" required autocomplete="email" placeholder="example@gmail.com 或 s113213022@mail1.ncnu.edu.tw" />
+          <input type="email" id="reg-email" required autocomplete="email" placeholder="例如：s115281001@mail1.ncnu.edu.tw" />
           <p id="reg-email-hint" class="field-hint-error" role="status" aria-live="polite" hidden></p>
         </div>
         <div class="form-group">
           <label for="reg-password">密碼</label>
-          <input type="password" id="reg-password" required minlength="8" autocomplete="new-password" placeholder="至少 8 個字元" />
+          <input type="password" id="reg-password" required minlength="8" autocomplete="new-password" placeholder="請設定至少 8 碼密碼" />
         </div>
         <div class="form-group">
           <label for="reg-password-confirm">確認密碼</label>

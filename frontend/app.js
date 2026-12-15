@@ -70,8 +70,11 @@ function switchTab(mode) {
 
 function showMessage(text, isSuccess) {
   const msgBox = document.getElementById("message");
+  if (!msgBox) return;
+  msgBox.style.display = "";
   msgBox.textContent = text;
   msgBox.className = isSuccess ? "msg-ok" : "msg-err";
+  msgBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function clearMessage() {
