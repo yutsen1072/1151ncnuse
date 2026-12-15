@@ -200,15 +200,16 @@
 
     /* 衝突警告區塊 */
     .conflict-box {
-      background: #F9DFDD; border: 1px solid #E9C0BC; border-radius: 8px;
-      padding: 14px 16px; margin-bottom: 18px;
+      background: #F7E8E8; border: 1px solid #DFB4B4; border-radius: 8px;
+      color: #8E3B3B; padding: 14px 16px; margin-bottom: 18px;
+      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
     }
-    .conflict-box.clean { background: #E6F0EB; border-color: #94B4A4; color: #324A3E; }
-    .conflict-title { font-weight: 700; color: #8F3D37; margin-bottom: 8px; font-size: 0.95rem; }
-    .conflict-box.clean .conflict-title { color: #324A3E; margin-bottom: 0; }
-    .conflict-box.checking { background: #E6F0EB; border-color: #94B4A4; color: #324A3E; }
-    .conflict-box.checking .conflict-title { color: #324A3E; margin-bottom: 0; }
-    .conflict-list { margin: 0; padding-left: 18px; font-size: 0.9rem; color: #8F3D37; }
+    .conflict-box.clean { background: #E6EDE9; border-color: #B7C9C0; color: #3F5B4F; }
+    .conflict-title { font-weight: 700; color: #8E3B3B; margin-bottom: 8px; font-size: 0.95rem; }
+    .conflict-box.clean .conflict-title { color: #3F5B4F; margin-bottom: 0; }
+    .conflict-box.checking { background: #E8EFF5; border-color: #B8CADB; color: #3E5C76; }
+    .conflict-box.checking .conflict-title { color: #3E5C76; margin-bottom: 0; }
+    .conflict-list { margin: 0; padding-left: 18px; font-size: 0.9rem; color: #8E3B3B; }
     .conflict-list li { margin-bottom: 4px; }
 
     /* 課程清單表格 */
@@ -313,7 +314,7 @@
     }
     .calendar-nav, .calendar-views { display: flex; align-items: center; gap: 4px; }
     .calendar-views { justify-content: flex-end; }
-    .calendar-range { text-align: center; font-weight: 700; color: var(--text); }
+    .calendar-range { text-align: center; font-weight: 700; color: var(--text); white-space: nowrap; }
     .calendar-control-btn, .calendar-view-btn {
       padding: 7px 11px; border: 1px solid var(--border);
       background: var(--surface); color: var(--text); cursor: pointer;
@@ -610,9 +611,13 @@
         max-width: 100%; overflow: visible; flex-wrap: wrap; justify-content: flex-start;
         margin: 0; font-size: 0.72rem;
       }
-      .calendar-controls { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; }
+      .calendar-controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
       .calendar-control-btn, .calendar-view-btn { padding: 6px 8px; font-size: 0.78rem; }
-      .calendar-range { font-size: 0.8rem; }
+      .calendar-range {
+        order: -1; flex: 1 1 100%; text-align: center;
+        font-size: 0.84rem; white-space: nowrap; overflow-x: auto;
+      }
+      .calendar-nav, .calendar-actions { justify-content: center; flex-wrap: wrap; }
       #toast { right: 12px; bottom: 12px; left: 12px; text-align: center; }
     }
     .embedded header {

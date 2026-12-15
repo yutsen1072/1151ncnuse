@@ -1340,13 +1340,32 @@ async function saveCourseMove(course, date, startTime, endTime) {
   }
 }
 
+function setConflictPanelState(state, summaryText) {
+  const panel = document.getElementById("conflict-panel");
+  const summary = document.getElementById("conflict-summary");
+  const list = document.getElementById("conflict-list");
+  if (!panel || !summary) return;
+
+  panel.classList.remove("checking", "clean");
+  if (state === "checking") {
+    panel.classList.add("checking");
+    if (list) list.innerHTML = "";
+  } else if (state === "clean") {
+    panel.classList.add("clean");
+    if (list) list.innerHTML = "";
+  }
+  summary.textContent = summaryText;
+}
+
 // 載入課程與已核准空間借用日曆資料
 async function loadAllScheduleData() {
+  setConflictPanelState("checking", "正在檢查排課與空間借用衝突...");
   try {
     const token = localStorage.getItem("authToken") || localStorage.getItem("token");
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const res = await fetch(COURSE_API, { headers });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "無法讀取排課資料");
     scheduleEvents = data.filter((event) => {
       if (isBookingEvent(event)) return event.status === "approved";
       if (currentUser?.role === "teacher") {
@@ -1364,23 +1383,19 @@ async function loadAllScheduleData() {
     renderCourseTable(scheduleEvents);
     await loadConflicts();
   } catch (err) {
+    setConflictPanelState("error", "衝突偵測載入失敗");
     showToast("無法讀取排課資料，請確認 FastAPI 後端是否啟動", true);
   }
 }
 
 // 取得並渲染時間衝突警告 (GET /api/courses/conflicts)
 async function loadConflicts() {
-  const panel = document.getElementById("conflict-panel");
-  const summary = document.getElementById("conflict-summary");
   const list = document.getElementById("conflict-list");
-
-  panel.classList.remove("clean");
-  panel.classList.add("checking");
-  summary.textContent = "正在檢查排課與空間借用衝突...";
-  list.innerHTML = "";
+  setConflictPanelState("checking", "正在檢查排課與空間借用衝突...");
   try {
     const res = await fetch(`${COURSE_API}/conflicts`);
     const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "衝突偵測載入失敗");
     const visibleBookingIds = new Set(scheduleEvents
       .filter(isBookingEvent)
       .map((event) => String(event.booking_id ?? String(event.id).replace(/^booking-/, ""))));
@@ -1398,29 +1413,24 @@ async function loadConflicts() {
     renderMonthGrid();
 
     if (conflicts.length === 0) {
-      panel.classList.remove("checking");
-      panel.classList.add("clean");
-      summary.textContent = "目前排課與空間借用均無任何時間衝突";
+      setConflictPanelState("clean", "目前排課與空間借用均無任何時間衝突");
     } else {
-      panel.classList.remove("checking");
-      panel.classList.remove("clean");
       if (currentUser.role === "admin") {
-        summary.textContent = `偵測到 ${conflicts.length} 筆排課／空間衝堂，請拖曳課表或調整時段：`;
+        setConflictPanelState("error", `偵測到 ${conflicts.length} 筆排課／空間衝堂，請拖曳課表或調整時段：`);
         conflicts.forEach((c) => {
           const li = document.createElement("li");
           li.textContent = `【${c.type}】(${c.date}) ${c.detail}`;
           list.appendChild(li);
         });
       } else {
-        summary.textContent = `偵測到 ${conflicts.length} 筆排課／空間衝堂，管理員正在確認。`;
+        setConflictPanelState("error", `偵測到 ${conflicts.length} 筆排課／空間衝堂，管理員正在確認。`);
       }
     }
   } catch (err) {
-    panel.classList.remove("checking", "clean");
+    setConflictPanelState("error", "衝突偵測載入失敗");
     conflictingEventIds = new Set();
     renderWeekGrid();
     renderMonthGrid();
-    summary.textContent = "衝突偵測載入失敗";
   }
 }
 
