@@ -1,29 +1,81 @@
 import os
+import threading
 from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import inspect, text
+from sqlalchemy.pool import NullPool
 from sqlmodel import Session, SQLModel, create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 env_path = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=env_path)
 
-DATABASE_URL = os.getenv("DATABASE_URL")
-if not DATABASE_URL:
-    raise RuntimeError("找不到環境變數 DATABASE_URL，請確認 backend/.env 是否已設定。")
+RAW_DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
+if not RAW_DATABASE_URL:
+    raise RuntimeError("找不到環境變數 DATABASE_URL，請確認環境變數或 backend/.env 是否已設定。")
 
-engine = create_engine(
-    DATABASE_URL,
-    echo=False,
-    pool_pre_ping=True,
-    pool_size=5,
-    max_overflow=10,
-    pool_recycle=300,
-    pool_timeout=30,
+DATABASE_URL = (
+    "postgresql://" + RAW_DATABASE_URL[len("postgres://"):]
+    if RAW_DATABASE_URL.startswith("postgres://")
+    else RAW_DATABASE_URL
 )
+
+def _is_psycopg3_driver(url: str) -> bool:
+    try:
+        from sqlalchemy.engine.url import make_url
+        return make_url(url).get_dialect().driver == "psycopg"
+    except Exception:
+        return url.startswith("postgresql+psycopg://")
+
+
+is_postgres = DATABASE_URL.startswith("postgresql")
+is_local_db = any(host in DATABASE_URL for host in ("localhost", "127.0.0.1"))
+is_supabase = "supabase" in DATABASE_URL.lower()
+connect_args = {}
+if is_postgres and not is_local_db:
+    if "sslmode=" not in DATABASE_URL:
+        connect_args["sslmode"] = "require"
+    if _is_psycopg3_driver(DATABASE_URL):
+        connect_args["prepare_threshold"] = None
+
+if os.getenv("VERCEL") or is_supabase:
+    engine = create_engine(
+        DATABASE_URL,
+        echo=False,
+        pool_pre_ping=True,
+        poolclass=NullPool,
+        connect_args=connect_args,
+    )
+else:
+    engine = create_engine(
+        DATABASE_URL,
+        echo=False,
+        pool_pre_ping=True,
+        pool_size=5,
+        max_overflow=10,
+        pool_recycle=300,
+        pool_timeout=30,
+        connect_args=connect_args,
+    )
+
+_schema_lock = threading.Lock()
+_schema_initialized = False
+
+
+def ensure_schema_initialized():
+    global _schema_initialized
+    if _schema_initialized:
+        return
+    with _schema_lock:
+        if _schema_initialized:
+            return
+        ensure_booking_review_columns()
+        _schema_initialized = True
+
 
 # 供 schedule 模組 (SQLModel) 使用
 def get_session():
+    ensure_schema_initialized()
     with Session(engine) as session:
         yield session
 
@@ -32,6 +84,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 def get_db():
+    ensure_schema_initialized()
     db = SessionLocal()
     try:
         yield db
@@ -60,6 +113,14 @@ def ensure_booking_review_columns(database_engine=None):
     }
     with target_engine.begin() as connection:
         if target_engine.dialect.name == "postgresql":
+            if inspector.has_table("users"):
+                connection.execute(
+                    text("ALTER TABLE users ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'active'")
+                )
+            if inspector.has_table("courses"):
+                connection.execute(
+                    text("ALTER TABLE courses ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'confirmed'")
+                )
             for name, column_type in columns.items():
                 connection.execute(
                     text(f"ALTER TABLE bookings ADD COLUMN IF NOT EXISTS {name} {column_type}")

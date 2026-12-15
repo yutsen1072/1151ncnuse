@@ -6,10 +6,12 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from contextlib import asynccontextmanager
+import logging
+import traceback
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
@@ -19,14 +21,31 @@ from backend.models import Classroom, User
 from backend.routers import auth, booking, bookings, schedule
 
 
+logger = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    ensure_booking_review_columns()
-    sync_official_classrooms()
+    try:
+        ensure_booking_review_columns()
+        sync_official_classrooms()
+    except Exception as e:
+        logger.exception("Startup DB initialization failed (non-fatal): %s", e)
+        print(f"[startup] DB initialization failed (non-fatal): {e}")
+        traceback.print_exc()
     yield
 
 
 app = FastAPI(title="管院空間與排課整合系統 API", lifespan=lifespan)
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(_request: Request, exc: Exception):
+    traceback.print_exception(type(exc), exc, exc.__traceback__)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"{type(exc).__name__}: {exc}"},
+    )
 
 app.add_middleware(
     CORSMiddleware,
