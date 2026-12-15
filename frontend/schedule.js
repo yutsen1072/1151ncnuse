@@ -424,9 +424,18 @@ function applyRoleUI() {
     : isTeacher ? "我的課程" : "課程清單";
   if (!isTeacher && !isAdmin) resetRecurringWeekSelection();
 
-  // 學生僅能瀏覽日曆，隱藏新增表單與衝突明細
+  // 學生僅能瀏覽日曆，隱藏新增表單與衝突明細；非管理員隱藏圖例「志願待審」
   document.getElementById("form-card").classList.toggle("hidden", !isAdmin && !isTeacher);
   document.getElementById("conflict-list").classList.toggle("hidden", !isAdmin);
+  const pendingLegendBtn = document.querySelector('#calendar-legend [data-status-filter="pending"]');
+  if (pendingLegendBtn) {
+    pendingLegendBtn.classList.toggle("hidden", !isAdmin);
+  }
+  if (!isAdmin && activeCalendarStatusFilter === "pending") {
+    activeCalendarStatusFilter = "all";
+    isLegendDetailOpen = false;
+    syncStatusFilterUI();
+  }
 
   const dragHint = document.getElementById("drag-hint");
   if (dragHint) {
@@ -630,6 +639,9 @@ function getEventFilterCategory(event) {
 }
 
 function matchesCalendarStatusFilter(event) {
+  if (currentUser?.role === "teacher" && getEventFilterCategory(event) === "pending") {
+    return false;
+  }
   if (activeCalendarStatusFilter === "all") return true;
   return getEventFilterCategory(event) === activeCalendarStatusFilter;
 }
@@ -2155,15 +2167,52 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
   if (recurringDates) payload.dates = recurringDates;
 
   try {
-    const res = await fetch(COURSE_API, {
+    let res = await fetch(COURSE_API, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
+    let data = await res.json();
+
+    if (res.status === 409 && data.detail && Array.isArray(data.detail.conflicts)) {
+      const conflicts = data.detail.conflicts;
+      const details = conflicts.slice(0, 6).map((c) => ({
+        label: [c.week_label || c.date, c.time_range].filter(Boolean).join(" · "),
+        value: `【${c.type || "時段衝突"}】${c.name || ""}${c.reason ? `（${c.reason}）` : ""}`,
+      }));
+      if (conflicts.length > 6) {
+        details.push({
+          label: "其餘衝突",
+          value: `另有 ${conflicts.length - 6} 筆時段重疊`,
+        });
+      }
+      const forceSubmit = await window.showConfirmModal({
+        title: "偵測到排課時段衝突",
+        message: currentUser.role === "admin"
+          ? "所選時段與現有課程或空間借用重疊，仍要直接排入課表嗎？"
+          : "所選時段與已核定課程／已核准空間借用重疊，仍要送出志願或選擇其他時間？",
+        details,
+        warningText: "選擇「仍要排入」將送出並保留為待審或衝突項目；若要避開重疊，請選「選擇其他時間」修改表單。",
+        confirmText: "仍要排入",
+        cancelText: "選擇其他時間",
+        variant: "danger",
+        badgeText: "!",
+      });
+      if (!forceSubmit) return;
+
+      res = await fetch(COURSE_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, allow_conflict: true }),
+      });
+      data = await res.json();
+    }
 
     if (!res.ok) {
-      showToast(data.detail || "新增失敗", true);
+      const errMsg = typeof data.detail === "string"
+        ? data.detail
+        : (data.detail?.summary || data.detail?.message || "新增失敗");
+      showToast(errMsg, true);
       return;
     }
 

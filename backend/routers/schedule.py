@@ -137,6 +137,7 @@ class CourseCreate(BaseModel):
     start_time: time
     end_time: time
     status: str = "pending"  # 老師登記預設 'pending'，管理員指派可傳 'confirmed'
+    allow_conflict: bool = False
 
 
 class CourseUpdate(BaseModel):
@@ -371,12 +372,12 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
             )
 
     courses_by_date: dict[date, list[Course]] = {}
-    if recurring_dates:
-        existing_courses = session.exec(
-            select(Course).where(Course.course_date.in_(requested_dates))
-        ).all()
-        for existing_course in existing_courses:
-            courses_by_date.setdefault(existing_course.course_date, []).append(existing_course)
+    course_query = select(Course).where(Course.course_date.in_(requested_dates))
+    if payload.status == "pending":
+        course_query = course_query.where(Course.status == "confirmed")
+    existing_courses = session.exec(course_query).all()
+    for existing_course in existing_courses:
+        courses_by_date.setdefault(existing_course.course_date, []).append(existing_course)
 
     bookings_by_date: dict[date, list[Booking]] = {}
     if payload.classroom_id is not None:
@@ -391,6 +392,7 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
             bookings_by_date.setdefault(booking.booking_date, []).append(booking)
 
     schedule_conflicts = []
+    conflict_details = []
     for requested_date in requested_dates:
         week_number = (requested_date - sem_start).days // 7 + 1
         date_label = (
@@ -398,33 +400,56 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
             if recurring_dates
             else str(requested_date)
         )
-        if recurring_dates:
-            for existing_course in courses_by_date.get(requested_date, []):
-                if payload.start_time < existing_course.end_time and payload.end_time > existing_course.start_time:
-                    conflict_reasons = []
-                    if existing_course.teacher_id == payload.teacher_id:
-                        conflict_reasons.append("授課教師時段重疊")
-                    if payload.classroom_id is not None and existing_course.classroom_id == payload.classroom_id:
-                        conflict_reasons.append("教室時段重疊")
-                    if conflict_reasons:
-                        reason = "、".join(conflict_reasons)
-                        schedule_conflicts.append(
-                            f"{date_label}與現有課程「{existing_course.course_name}」衝突（{reason}）"
-                        )
+        for existing_course in courses_by_date.get(requested_date, []):
+            if payload.start_time < existing_course.end_time and payload.end_time > existing_course.start_time:
+                conflict_reasons = []
+                if existing_course.teacher_id == payload.teacher_id:
+                    conflict_reasons.append("授課教師時段重疊")
+                if payload.classroom_id is not None and existing_course.classroom_id == payload.classroom_id:
+                    conflict_reasons.append("教室時段重疊")
+                if conflict_reasons:
+                    reason = "、".join(conflict_reasons)
+                    course_status_label = "已排定課程" if existing_course.status == "confirmed" else "志願待審"
+                    time_range = f"{existing_course.start_time.strftime('%H:%M')}-{existing_course.end_time.strftime('%H:%M')}"
+                    schedule_conflicts.append(
+                        f"{date_label}與{course_status_label}「{existing_course.course_name}」衝突（{reason}）"
+                    )
+                    conflict_details.append({
+                        "date": str(requested_date),
+                        "week_label": date_label,
+                        "type": course_status_label,
+                        "name": existing_course.course_name,
+                        "time_range": time_range,
+                        "reason": reason,
+                    })
 
         for booking in bookings_by_date.get(requested_date, []):
             if payload.start_time < booking.end_time and payload.end_time > booking.start_time:
+                booking_name = strip_booking_applicant_suffix(booking.purpose) or "未命名活動"
+                time_range = f"{booking.start_time.strftime('%H:%M')}-{booking.end_time.strftime('%H:%M')}"
                 schedule_conflicts.append(
-                    f"{date_label}與已核准空間借用「{booking.purpose or '未命名活動'}」衝突"
+                    f"{date_label}與已核准空間借用「{booking_name}」衝突"
                 )
+                conflict_details.append({
+                    "date": str(requested_date),
+                    "week_label": date_label,
+                    "type": "已核准空間借用",
+                    "name": booking_name,
+                    "time_range": time_range,
+                    "reason": "教室時段重疊",
+                })
 
-    if schedule_conflicts:
+    if schedule_conflicts and not payload.allow_conflict:
         raise HTTPException(
-            status_code=400,
-            detail="以下週次無法排課：" + "；".join(schedule_conflicts),
+            status_code=409,
+            detail={
+                "message": "偵測到排課或空間借用時段重疊",
+                "conflicts": conflict_details,
+                "summary": "；".join(schedule_conflicts),
+            },
         )
 
-    course_data = payload.model_dump(exclude={"dates"})
+    course_data = payload.model_dump(exclude={"dates", "allow_conflict"})
     new_courses = [
         Course(
             **{
