@@ -797,8 +797,9 @@
             <input type="text" id="course-name" required placeholder="例如：軟體工程" />
           </div>
           <div class="form-group" id="teacher-id-group">
-            <label>授課教師編號 (teacher_id)</label>
-            <input type="number" id="teacher-id" required placeholder="輸入教師的 user_id" />
+            <label for="teacher-id">授課教師</label>
+            <select id="teacher-select" class="hidden" aria-label="選擇授課教師" style="margin-bottom: 6px;"></select>
+            <input type="text" id="teacher-id" required placeholder="輸入教師編號或帳號" />
           </div>
           <div class="form-group">
             <label for="classroom-search">希望教室 (可留空待定)</label>

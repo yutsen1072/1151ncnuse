@@ -72,7 +72,7 @@ def get_form_options(session: Session = Depends(get_session)):
     ]
     classrooms.sort(key=lambda c: classroom_sort_key(c.room_code, c.floor))
     return {
-        "teachers": [{"id": t.id, "name": t.name} for t in teachers],
+        "teachers": [{"id": t.id, "name": t.name, "username": t.username} for t in teachers],
         "classrooms": [
             {
                 "id": c.id,

@@ -43,6 +43,7 @@ let activeCalendarStatusFilter = "all";
 let activeTableStatusFilter = "all";
 let isLegendDetailOpen = false;
 let editingCourse = null;
+let allTeachers = [];
 let allClassrooms = [];
 let classroomLoadState = "loading";
 let studentContentObserver = null;
@@ -72,6 +73,18 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("calendar-prev").addEventListener("click", () => navigateCalendar(-1));
   document.getElementById("calendar-next").addEventListener("click", () => navigateCalendar(1));
   document.getElementById("calendar-today").addEventListener("click", goToToday);
+  document.getElementById("teacher-select")?.addEventListener("change", (event) => {
+    const teacherInput = document.getElementById("teacher-id");
+    if (teacherInput && event.target.value) {
+      teacherInput.value = event.target.value;
+    }
+  });
+  document.getElementById("teacher-id")?.addEventListener("input", (event) => {
+    const teacherSelect = document.getElementById("teacher-select");
+    if (!teacherSelect) return;
+    const val = event.target.value.trim();
+    teacherSelect.value = Array.from(teacherSelect.options).some((opt) => opt.value === val) ? val : "";
+  });
   document.getElementById("cancel-course-edit").addEventListener("click", resetCourseForm);
   document.querySelectorAll(".calendar-view-btn").forEach((button) => {
     button.addEventListener("click", () => setScheduleView(button.dataset.view));
@@ -388,6 +401,8 @@ async function loadClassrooms() {
       const parsed = Number.parseInt(normalized.replace(/F$/i, ""), 10);
       return Number.isNaN(parsed) ? 99 : parsed;
     };
+    allTeachers = Array.isArray(data.teachers) ? data.teachers.slice() : [];
+    renderTeacherSelectOptions();
     allClassrooms = data.classrooms.slice().sort((left, right) =>
       floorRank(left.floor) - floorRank(right.floor) ||
       String(left.room_code).localeCompare(String(right.room_code), "zh-Hant", { numeric: true, sensitivity: "base" }));
@@ -401,6 +416,30 @@ async function loadClassrooms() {
       if (document.activeElement.id === field.inputId) renderClassroomSuggestions(field);
     });
     showToast(error.message || "無法載入教室清單，請確認後端伺服器", true);
+  }
+}
+
+function renderTeacherSelectOptions() {
+  const select = document.getElementById("teacher-select");
+  if (!select) return;
+  const currentValue = document.getElementById("teacher-id")?.value.trim() || "";
+  select.replaceChildren();
+
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = allTeachers.length ? "請選擇授課教師（或下方手動輸入編號）" : "載入教師清單中...";
+  select.appendChild(placeholder);
+
+  allTeachers.forEach((teacher) => {
+    const option = document.createElement("option");
+    option.value = String(teacher.id);
+    const codePart = teacher.username ? `${teacher.username} / ` : "";
+    option.textContent = `${teacher.name}（${codePart}ID: ${teacher.id}）`;
+    select.appendChild(option);
+  });
+
+  if (currentValue && Array.from(select.options).some((opt) => opt.value === currentValue)) {
+    select.value = currentValue;
   }
 }
 
@@ -421,7 +460,7 @@ function applyRoleUI() {
   document.getElementById("recurring-schedule-section").classList.toggle("hidden", !isTeacher && !isAdmin);
   document.getElementById("course-list-title").textContent = isAdmin
     ? "全院課程"
-    : isTeacher ? "我的課程" : "課程清單";
+    : isTeacher ? "我的排課與志願紀錄" : "課程清單";
   if (!isTeacher && !isAdmin) resetRecurringWeekSelection();
 
   // 學生僅能瀏覽日曆，隱藏新增表單與衝突明細；非管理員隱藏圖例「志願待審」
@@ -448,15 +487,18 @@ function applyRoleUI() {
     }
   }
 
+  const teacherSelect = document.getElementById("teacher-select");
   if (isTeacher) {
     document.getElementById("form-title").textContent = "教師登記排課志願";
     document.getElementById("submit-course-btn").textContent = "送出志願登記";
     document.getElementById("teacher-id").value = currentUser.id;
     document.getElementById("teacher-id").readOnly = true;
+    teacherSelect?.classList.add("hidden");
   } else if (isAdmin) {
     document.getElementById("form-title").textContent = "管理員直接指派排課";
     document.getElementById("submit-course-btn").textContent = "確認並排入課表";
     document.getElementById("teacher-id").readOnly = false;
+    teacherSelect?.classList.remove("hidden");
   }
 }
 
@@ -632,14 +674,24 @@ function isBookingEvent(event) {
   );
 }
 
+function getNormalizedCourseStatus(event) {
+  const props = event?.extendedProps || event || {};
+  const raw = String(props.status ?? event?.status ?? "").trim().toLowerCase();
+  if (isBookingEvent(event)) {
+    if (raw === "checked_out") return "checked_out";
+    if (raw === "approved") return "approved";
+    return raw || "pending";
+  }
+  return raw === "confirmed" ? "confirmed" : "pending";
+}
+
 function getEventFilterCategory(event) {
   if (isBookingEvent(event)) return "booking";
-  const props = event.extendedProps || event;
-  return (props.status ?? event.status) === "confirmed" ? "confirmed" : "pending";
+  return getNormalizedCourseStatus(event) === "confirmed" ? "confirmed" : "pending";
 }
 
 function matchesCalendarStatusFilter(event) {
-  if (currentUser?.role === "teacher" && getEventFilterCategory(event) === "pending") {
+  if (currentUser?.role !== "admin" && getEventFilterCategory(event) === "pending") {
     return false;
   }
   if (activeCalendarStatusFilter === "all") return true;
@@ -876,8 +928,8 @@ function getBookingCardDetails(event) {
 }
 
 function isSemesterCourse(event) {
+  if (getEventText(event).isBooking || getNormalizedCourseStatus(event) !== "confirmed") return false;
   const props = event.extendedProps || event;
-  if (getEventText(event).isBooking || (props.status ?? event.status) !== "confirmed") return false;
 
   const semesterWeeks = props.semester_weeks ?? event.semester_weeks;
   if (props.is_semester === true || event.is_semester === true ||
@@ -956,8 +1008,7 @@ function buildCourseColorMap(events) {
   let usedIndices = new Set();
 
   events.forEach((event) => {
-    const props = event.extendedProps || event;
-    if (getEventText(event).isBooking || (props.status ?? event.status) !== "confirmed") return;
+    if (getEventText(event).isBooking || getNormalizedCourseStatus(event) !== "confirmed") return;
     const key = getCourseColorKey(event);
     if (!key || colorMap.has(key)) return;
 
@@ -979,10 +1030,9 @@ function buildCourseColorMap(events) {
 }
 
 function applyCalendarEventClasses(card, event, colorMap = null) {
-  const props = event.extendedProps || event;
   const isBooking = getEventText(event).isBooking;
   if (isBooking) card.classList.add("schedule-booking");
-  else if ((props.status ?? event.status) === "confirmed") {
+  else if (getNormalizedCourseStatus(event) === "confirmed") {
     card.classList.add(isSemesterCourse(event) ? "event-semester" : "status-confirmed");
     const colors = getConfirmedCourseColors(event, colorMap);
     card.style.setProperty("--course-bg", colors.bg);
@@ -995,20 +1045,19 @@ function applyCalendarEventClasses(card, event, colorMap = null) {
 }
 
 function getCourseStatus(event, isBooking) {
-  const props = event.extendedProps || event;
+  const normalizedStatus = getNormalizedCourseStatus(event);
   if (conflictingEventIds.has(String(event.id))) {
     return { label: "衝堂警示", className: "status-conflict" };
   }
   if (isBooking) {
-    const status = props.status ?? event.status;
-    const label = status === "checked_out" ? "使用中" : "已核准借用";
+    const label = normalizedStatus === "checked_out" ? "使用中" : "已核准借用";
     return { label, className: "status-booking" };
   }
-  if ((props.status ?? event.status) === "confirmed") {
+  if (normalizedStatus === "confirmed") {
     if (isSemesterCourse(event)) return { label: "固定課程", className: "status-semester" };
     return { label: "已核定", className: "status-confirmed" };
   }
-  return { label: "志願待審", className: "status-pending" };
+  return { label: "待審核", className: "status-pending" };
 }
 
 function positionCourseTooltip(pointerEvent) {
@@ -1690,7 +1739,8 @@ async function loadConflicts() {
   const list = document.getElementById("conflict-list");
   setConflictPanelState("checking", "正在檢查排課與空間借用衝突...");
   try {
-    const res = await fetch(`${COURSE_API}/conflicts`);
+    const isAdmin = currentUser?.role === "admin";
+    const res = await fetch(`${COURSE_API}/conflicts${isAdmin ? "" : "?confirmed_only=true"}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "衝突偵測載入失敗");
     const visibleBookingIds = new Set(scheduleEvents
@@ -1966,13 +2016,13 @@ function renderCourseTable(items) {
     const statusCell = document.createElement("td");
     const statusTag = document.createElement("span");
     statusTag.className = "status-tag";
-    const isConfirmed = item.status === "confirmed";
+    const isConfirmed = getNormalizedCourseStatus(item) === "confirmed";
     statusTag.classList.add(isConfirmed ? "status-confirmed" : "status-pending");
-    statusTag.textContent = isConfirmed ? "已核定" : "志願待審";
+    statusTag.textContent = isConfirmed ? "已核定" : "待審核";
     statusCell.appendChild(statusTag);
 
     const actionCell = document.createElement("td");
-    const canApprove = currentUser.role === "admin" && item.status === "pending";
+    const canApprove = currentUser.role === "admin" && !isConfirmed;
     const canManage = currentUser.role === "admin" ||
       (currentUser.role === "teacher" && String(item.teacher_id) === String(currentUser.id));
     if (canApprove || canManage) {
@@ -2149,10 +2199,20 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
     ? getSemesterDates(selectedWeeks, document.getElementById("course-date").value)
     : null;
 
+  const rawTeacherVal = (
+    document.getElementById("teacher-id").value.trim() ||
+    document.getElementById("teacher-select")?.value.trim() ||
+    ""
+  );
+  if (!rawTeacherVal) {
+    showToast("請選擇或輸入授課教師編號", true);
+    return;
+  }
+
   const payload = {
     course_code: document.getElementById("course-code").value.trim(),
     course_name: document.getElementById("course-name").value.trim(),
-    teacher_id: parseInt(document.getElementById("teacher-id").value, 10),
+    teacher_id: /^\d+$/.test(rawTeacherVal) ? parseInt(rawTeacherVal, 10) : rawTeacherVal,
     classroom_id: roomVal ? parseInt(roomVal, 10) : null,
     course_date: document.getElementById("course-date").value,
     start_time: startTime + ":00",
@@ -2166,10 +2226,16 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
   payload.status = currentUser.role === "admin" ? "confirmed" : "pending";
   if (recurringDates) payload.dates = recurringDates;
 
+  const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+  const authHeaders = {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+
   try {
     let res = await fetch(COURSE_API, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders,
       body: JSON.stringify(payload),
     });
     let data = await res.json();
@@ -2202,7 +2268,7 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
 
       res = await fetch(COURSE_API, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({ ...payload, allow_conflict: true }),
       });
       data = await res.json();

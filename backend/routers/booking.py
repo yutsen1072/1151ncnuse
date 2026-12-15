@@ -114,6 +114,21 @@ class HandoverRequest(BaseModel):
     action: str = Field(..., pattern="^(checkout|return)$")
 
 
+TAIWAN_TZ = timezone(timedelta(hours=8))
+
+
+def current_taiwan_naive() -> datetime:
+    return datetime.now(TAIWAN_TZ).replace(tzinfo=None)
+
+
+def is_booking_no_show(booking_date: date, end_time: time, status: str) -> bool:
+    if str(status or "").lower() != "approved":
+        return False
+    if booking_date is None or end_time is None:
+        return False
+    return datetime.combine(booking_date, end_time) <= current_taiwan_naive()
+
+
 def has_time_overlap(s1: time, e1: time, s2: time, e2: time) -> bool:
     return s1 < e2 and e1 > s2
 
@@ -133,7 +148,7 @@ def check_classroom_conflicts(
         FROM bookings
         WHERE classroom_id = :cid
           AND booking_date = :bdate
-          AND status IN ('approved', 'checked_out')
+          AND status IN ('approved', 'borrowed', 'checked_out')
     """
     params: dict = {"cid": classroom_id, "bdate": target_date}
     if exclude_booking_id is not None:
@@ -182,11 +197,11 @@ def check_equipment_availability(
         return
 
     sql = """
-        SELECT b.id, b.start_time, b.end_time, bi.item_id, bi.quantity
+        SELECT b.id, b.booking_date, b.start_time, b.end_time, b.status, bi.item_id, bi.quantity
         FROM bookings b
         JOIN booking_items bi ON bi.booking_id = b.id
         WHERE b.booking_date = :bdate
-          AND b.status IN ('approved', 'checked_out')
+          AND b.status IN ('approved', 'borrowed', 'checked_out')
           AND b.returned_at IS NULL
           AND bi.item_id = ANY(:item_ids)
     """
@@ -202,6 +217,8 @@ def check_equipment_availability(
 
     reserved_qty: dict[int, int] = {}
     for row in overlapping_rows:
+        if is_booking_no_show(row["booking_date"], row["end_time"], row["status"]):
+            continue
         if has_time_overlap(start_t, end_t, row["start_time"], row["end_time"]):
             iid = row["item_id"]
             reserved_qty[iid] = reserved_qty.get(iid, 0) + row["quantity"]
@@ -270,7 +287,7 @@ def get_classroom_availability(
             SELECT DISTINCT classroom_id
             FROM bookings
             WHERE booking_date = :bdate
-              AND status IN ('pending', 'approved', 'checked_out')
+              AND status IN ('pending', 'approved', 'borrowed', 'checked_out')
               AND start_time < :etime
               AND end_time > :stime
             """
@@ -337,11 +354,11 @@ def list_equipment_items(
     booking_rows = db.execute(
         text(
             """
-            SELECT b.start_time, b.end_time, bi.item_id, bi.quantity
+            SELECT b.booking_date, b.start_time, b.end_time, b.status, bi.item_id, bi.quantity
             FROM bookings b
             JOIN booking_items bi ON bi.booking_id = b.id
             WHERE b.booking_date = :bdate
-              AND b.status IN ('approved', 'checked_out')
+              AND b.status IN ('approved', 'borrowed', 'checked_out')
               AND b.returned_at IS NULL
             """
         ),
@@ -351,6 +368,8 @@ def list_equipment_items(
     filter_by_time = start_time is not None and end_time is not None and start_time < end_time
     occupied_map: dict[int, int] = {}
     for row in booking_rows:
+        if is_booking_no_show(row["booking_date"], row["end_time"], row["status"]):
+            continue
         if filter_by_time and not has_time_overlap(start_time, end_time, row["start_time"], row["end_time"]):
             continue
         iid = row["item_id"]
@@ -400,6 +419,7 @@ def list_courses_for_booking(
 def get_weekly_schedule(
     classroom_id: int = Query(..., description="空間/教室 ID"),
     week_start: date = Query(..., description="該週週一日期 (YYYY-MM-DD)"),
+    approved_only: bool = Query(default=False, description="僅回傳已核准空間借用與已核定課程"),
     _user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -413,16 +433,21 @@ def get_weekly_schedule(
     monday = week_start - timedelta(days=week_start.weekday())
     sunday = monday + timedelta(days=6)
 
+    booking_status_clause = (
+        "AND b.status = 'approved'"
+        if approved_only
+        else "AND b.status NOT IN ('rejected', 'cancelled')"
+    )
     booking_rows = db.execute(
         text(
-            """
-            SELECT b.id, b.booking_date, b.start_time, b.end_time, b.purpose,
+            f"""
+            SELECT b.id, b.user_id, b.booking_date, b.start_time, b.end_time, b.purpose,
                    b.status, b.admin_comment, u.name AS borrower_name, u.username AS borrower_no
             FROM bookings b
             JOIN users u ON u.id = b.user_id
             WHERE b.classroom_id = :cid
               AND b.booking_date BETWEEN :start_d AND :end_d
-              AND b.status NOT IN ('rejected', 'cancelled')
+              {booking_status_clause}
             ORDER BY b.booking_date ASC, b.start_time ASC
             """
         ),
@@ -432,16 +457,18 @@ def get_weekly_schedule(
     items_map = attach_items_to_bookings(db, [r["id"] for r in booking_rows])
 
     course_rows = []
+    course_status_clause = "AND c.status = 'confirmed'" if approved_only else ""
     try:
         course_rows = db.execute(
             text(
-                """
-                SELECT c.id, c.course_code, c.course_name, c.course_date,
+                f"""
+                SELECT c.id, c.teacher_id, c.course_code, c.course_name, c.course_date,
                        c.start_time, c.end_time, c.status, u.name AS teacher_name
                 FROM courses c
                 LEFT JOIN users u ON u.id = c.teacher_id
                 WHERE c.classroom_id = :cid
                   AND c.course_date BETWEEN :start_d AND :end_d
+                  {course_status_clause}
                 ORDER BY c.course_date ASC, c.start_time ASC
                 """
             ),
@@ -450,12 +477,15 @@ def get_weekly_schedule(
     except Exception:
         db.rollback()
 
+    is_admin = _user.role == "admin"
     days = []
     for i in range(7):
         day_date = monday + timedelta(days=i)
         day_bookings = []
         for b in booking_rows:
             if b["booking_date"] == day_date:
+                is_own_booking = b["user_id"] == _user.id
+                can_view_details = is_admin or is_own_booking
                 day_bookings.append(
                     {
                         "id": b["id"],
@@ -463,16 +493,19 @@ def get_weekly_schedule(
                         "start_time": str(b["start_time"])[:5],
                         "end_time": str(b["end_time"])[:5],
                         "status": b["status"],
-                        "borrower_name": b["borrower_name"],
-                        "borrower_no": b["borrower_no"],
-                        "purpose": b["purpose"],
-                        "items": items_map.get(b["id"], []),
+                        "borrower_name": b["borrower_name"] if can_view_details else "",
+                        "borrower_no": b["borrower_no"] if can_view_details else "",
+                        "purpose": b["purpose"] if can_view_details else "",
+                        "items": items_map.get(b["id"], []) if can_view_details else [],
                     }
                 )
 
         day_courses = []
         for c in course_rows:
             if c["course_date"] == day_date:
+                is_own_course = c["teacher_id"] == _user.id
+                if not is_admin and c["status"] != "confirmed" and not is_own_course:
+                    continue
                 day_courses.append(
                     {
                         "id": c["id"],
@@ -481,7 +514,7 @@ def get_weekly_schedule(
                         "end_time": str(c["end_time"])[:5],
                         "course_code": c["course_code"],
                         "course_name": c["course_name"],
-                        "teacher_name": c["teacher_name"] or "未指派",
+                        "teacher_name": (c["teacher_name"] or "未指派") if (is_admin or is_own_course) else "",
                         "status": c["status"],
                     }
                 )
@@ -666,6 +699,10 @@ def list_bookings(
             bdate = d.get("booking_date")
             date_part = bdate.strftime("%Y%m%d") if hasattr(bdate, "strftime") else str(bdate or "").replace("-", "")[:8]
             d["booking_code"] = f"BK-{date_part or '00000000'}-{int(d['id']):04d}"
+        if is_booking_no_show(d.get("booking_date"), d.get("end_time"), d.get("status")):
+            d["status"] = "no_show"
+        elif str(d.get("status") or "").lower() == "checked_out":
+            d["status"] = "borrowed"
         d["items"] = items_map.get(r["id"], [])
         output.append(d)
     return output
@@ -784,13 +821,18 @@ def handover_booking(
         if booking["status"] != "approved":
             raise HTTPException(
                 status_code=400,
-                detail="僅「已核准（approved）」的借用單可註記領用",
+                detail="僅「已核准・待領用（approved）」的借用單可確認領出",
+            )
+        if is_booking_no_show(booking["booking_date"], booking["end_time"], booking["status"]):
+            raise HTTPException(
+                status_code=400,
+                detail="此預約已超過結束時間（逾期未領用），無法再辦理領出",
             )
         updated = db.execute(
             text(
                 """
                 UPDATE bookings
-                SET status = 'checked_out',
+                SET status = 'borrowed',
                     checked_out_at = :now_ts
                 WHERE id = :bid
                 RETURNING *
@@ -799,10 +841,10 @@ def handover_booking(
             {"now_ts": now_ts, "bid": booking_id},
         ).mappings().first()
     else:
-        if booking["status"] != "checked_out":
+        if booking["status"] not in ("borrowed", "checked_out"):
             raise HTTPException(
                 status_code=400,
-                detail="僅「已領用（checked_out）」的借用單可註記歸還",
+                detail="僅「借用中（borrowed）」的借用單可確認歸還",
             )
         updated = db.execute(
             text(
@@ -819,4 +861,28 @@ def handover_booking(
         ).mappings().first()
 
     db.commit()
+    return dict(updated)
+
+
+@router.delete("/{booking_id}")
+def delete_booking(
+    booking_id: int,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    booking = db.execute(
+        text("SELECT id, user_id, status FROM bookings WHERE id = :bid"),
+        {"bid": booking_id},
+    ).mappings().first()
+    if not booking:
+        raise HTTPException(status_code=404, detail="找不到該筆借用紀錄")
+
+    if user.role != "admin":
+        if booking["user_id"] != user.id or booking["status"] != "pending":
+            raise HTTPException(status_code=403, detail="僅能刪除本人尚未審核的借用申請")
+
+    db.execute(text("DELETE FROM booking_items WHERE booking_id = :bid"), {"bid": booking_id})
+    db.execute(text("DELETE FROM bookings WHERE id = :bid"), {"bid": booking_id})
+    db.commit()
+    return {"message": "已刪除待審核借用申請", "id": booking_id}
     return dict(updated)

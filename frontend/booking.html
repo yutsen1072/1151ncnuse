@@ -68,11 +68,11 @@
 
           <section class="weekly-status-card" aria-labelledby="weekly-status-title">
             <div class="weekly-status-heading">
-              <h3 id="weekly-status-title">本週空間使用狀況</h3>
+              <h3 id="weekly-status-title">當日空間使用狀況</h3>
               <span id="weekly-status-range"></span>
             </div>
             <div id="weekly-status" class="weekly-status-content" role="status" aria-live="polite">
-              登入並選擇教室後載入。
+              請先選擇教室與預約日期以檢視當日使用狀況。
             </div>
           </section>
 
@@ -136,7 +136,12 @@
                 <th>時段</th>
                 <th>物品</th>
                 <th>事由</th>
-                <th>狀態</th>
+                <th>
+                  <button type="button" class="status-dropdown-trigger" id="booking-status-trigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span id="booking-status-trigger-label">狀態</span>
+                    <svg class="status-dropdown-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </button>
+                </th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -145,6 +150,58 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <div class="status-dropdown-menu hidden" id="booking-status-menu" role="listbox" aria-label="篩選借用紀錄狀態">
+    <button type="button" class="status-dropdown-option active" role="option" aria-selected="true" data-booking-status="all">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">全部狀態</span>
+        <span class="status-option-desc">顯示所有借用申請與歷史紀錄</span>
+      </span>
+    </button>
+    <button type="button" class="status-dropdown-option" role="option" aria-selected="false" data-booking-status="pending">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">待審核</span>
+        <span class="status-option-desc">已送出預約、等待管理員審核</span>
+      </span>
+    </button>
+    <button type="button" class="status-dropdown-option" role="option" aria-selected="false" data-booking-status="approved">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">已核准／待領用</span>
+        <span class="status-option-desc">審核通過、尚未領取鑰匙或物品</span>
+      </span>
+    </button>
+    <button type="button" class="status-dropdown-option" role="option" aria-selected="false" data-booking-status="borrowed">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">借用中</span>
+        <span class="status-option-desc">已確認領出、尚未歸還</span>
+      </span>
+    </button>
+    <button type="button" class="status-dropdown-option" role="option" aria-selected="false" data-booking-status="returned">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">已歸還</span>
+        <span class="status-option-desc">已完成歸還並結案</span>
+      </span>
+    </button>
+    <button type="button" class="status-dropdown-option" role="option" aria-selected="false" data-booking-status="no_show">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">逾期未領用／已過期</span>
+        <span class="status-option-desc">超過預約時間未審核或未領用</span>
+      </span>
+    </button>
+    <button type="button" class="status-dropdown-option" role="option" aria-selected="false" data-booking-status="rejected">
+      <span class="status-option-check" aria-hidden="true">✓</span>
+      <span class="status-option-body">
+        <span class="status-option-title">已退件</span>
+        <span class="status-option-desc">未通過審核的申請</span>
+      </span>
+    </button>
   </div>
 
   <script src="js/confirm-modal.js"></script>

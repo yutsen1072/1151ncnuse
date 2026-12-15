@@ -8,6 +8,7 @@ let currentUser = null;
 let currentToken = null;
 let pendingRoomSelection = null;
 let weeklyRequestSequence = 0;
+let activeBookingStatusFilter = "all";
 let availabilityRequestSequence = 0;
 let equipmentRequestSequence = 0;
 let allBookingsCache = [];
@@ -54,28 +55,32 @@ function isCompletedStatus(status) {
   return ["returned", "completed"].includes(String(status || "").toLowerCase());
 }
 
+function getEffectiveBookingStatus(booking, nowMs = Date.now()) {
+  const raw = String(booking?.status || "").toLowerCase();
+  if (raw === "checked_out") return "borrowed";
+  if (raw === "approved" && booking?.booking_date && booking?.end_time) {
+    const endDate = parseTimestamp(`${booking.booking_date}T${String(booking.end_time).slice(0, 8)}`);
+    if (endDate && nowMs > endDate.getTime()) {
+      return "no_show";
+    }
+  }
+  return raw;
+}
+
 function isBookingOverdue24h(booking, nowMs = Date.now()) {
   if (!booking) return false;
-  const items = Array.isArray(booking.items) ? booking.items : [];
-  if (items.length === 0) return false;
-
   if (getBookingReturnedAt(booking)) return false;
-  const status = String(booking.status || "").toLowerCase();
-  if (["rejected", "cancelled", "returned", "completed"].includes(status)) {
+
+  const status = getEffectiveBookingStatus(booking, nowMs);
+  if (status !== "borrowed") {
     return false;
   }
 
-  const bookingStartIso =
-    booking.booking_date && booking.start_time
-      ? `${booking.booking_date}T${String(booking.start_time).slice(0, 8)}`
+  const bookingEndIso =
+    booking.booking_date && booking.end_time
+      ? `${booking.booking_date}T${String(booking.end_time).slice(0, 8)}`
       : null;
-
-  const candidates = [
-    getBookingBorrowedAt(booking),
-    bookingStartIso,
-    booking.created_at,
-  ];
-  const referenceDate = candidates.map(parseTimestamp).find(Boolean);
+  const referenceDate = parseTimestamp(bookingEndIso);
   if (!referenceDate) return false;
 
   return nowMs - referenceDate.getTime() >= OVERDUE_THRESHOLD_MS;
@@ -128,8 +133,16 @@ function clearPendingBookingRoom() {
 
 function setMsg(text, isError = false) {
   const el = document.getElementById("msg");
-  el.textContent = text;
-  el.style.color = isError ? "#8F3D37" : "#637E72";
+  if (!el) return;
+  const cleanText = String(text || "").trim();
+  el.style.color = "";
+  if (!cleanText) {
+    el.className = "";
+    el.textContent = "";
+    return;
+  }
+  el.className = `msg-banner ${isError ? "is-error" : "is-success"}`;
+  el.textContent = `${isError ? "⚠" : "✓"} ${cleanText}`;
 }
 
 function renderAuthUI() {
@@ -194,6 +207,50 @@ function buildHeaders(extra = {}) {
   return headers;
 }
 
+function extractApiErrorMessage(data, status) {
+  const cleanDetailText = (value) => String(value || "").replace(/^Value error,\s*/i, "").trim();
+
+  if (typeof data?.detail === "string") {
+    return cleanDetailText(data.detail) || `請求失敗（${status}）`;
+  }
+  if (Array.isArray(data?.detail)) {
+    const messages = data.detail
+      .map((item) => cleanDetailText(item?.msg || item?.message || ""))
+      .filter(Boolean);
+    if (messages.length > 0) {
+      return [...new Set(messages)].join("；");
+    }
+  }
+  if (data?.detail && typeof data.detail === "object") {
+    const nested = data.detail.message || data.detail.summary || data.detail.detail;
+    if (nested) return cleanDetailText(nested);
+  }
+  if (typeof data?.message === "string" && data.message.trim()) {
+    return cleanDetailText(data.message);
+  }
+  return `請求失敗（${status}）`;
+}
+
+function normalizeTimeTo24Hour(rawValue) {
+  const value = String(rawValue || "").trim();
+  if (!value) return "";
+
+  const isPm = /下午|pm/i.test(value);
+  const isAm = /上午|am/i.test(value);
+  const match = value.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!match) return "";
+
+  let hours = Number.parseInt(match[1], 10);
+  const minutes = match[2];
+  if (Number.isNaN(hours)) return "";
+  if (isPm && hours >= 1 && hours <= 11) {
+    hours += 12;
+  } else if (isAm && hours === 12) {
+    hours = 0;
+  }
+  return `${String(hours).padStart(2, "0")}:${minutes}:00`;
+}
+
 async function apiFetch(url, options = {}) {
   const res = await fetch(url, {
     ...options,
@@ -201,9 +258,7 @@ async function apiFetch(url, options = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(
-      `[${res.status}] ` + (typeof data.detail === "string" ? data.detail : JSON.stringify(data))
-    );
+    throw new Error(extractApiErrorMessage(data, res.status));
   }
   return data;
 }
@@ -230,8 +285,10 @@ function formatStatusBadge(status) {
   const normalized = String(status || "").toLowerCase();
   const map = {
     pending: "待審核",
-    approved: "已核准",
-    checked_out: "已領用",
+    approved: "已核准・待領用",
+    borrowed: "借用中",
+    checked_out: "借用中",
+    no_show: "逾期未領用",
     returned: "已歸還",
     completed: "已完成",
     rejected: "已退件",
@@ -350,65 +407,61 @@ function applyPendingBookingAndUser() {
   return selectRoomByCode(pendingRoomSelection);
 }
 
-function renderWeeklySchedule(schedule) {
+function renderWeeklySchedule(schedule, selectedDate) {
   const status = document.getElementById("weekly-status");
   const range = document.getElementById("weekly-status-range");
-  range.textContent = `${schedule.week_start} – ${schedule.week_end}`;
+  const targetDate = selectedDate || document.getElementById("bdate")?.value || "";
+  range.textContent = targetDate ? `(${targetDate})` : "";
   status.replaceChildren();
 
-  const bookingLabels = {
-    pending: "借用待審",
-    approved: "借用已核准",
-    checked_out: "借用中",
-    returned: "已歸還",
-  };
-  const courseLabels = { confirmed: "已排定課程", pending: "課程志願" };
-  let eventCount = 0;
+  const targetDay = (schedule.days || []).find((day) => day.date === targetDate);
+  const entries = targetDay
+    ? [
+        ...(targetDay.bookings || [])
+          .filter((booking) => booking.status === "approved")
+          .map((booking) => ({
+            type: "booking",
+            start: booking.start_time,
+            end: booking.end_time,
+            label: `空間借用（已核准）${booking.purpose ? `：${booking.purpose}` : ""}`,
+          })),
+        ...(targetDay.courses || [])
+          .filter((course) => course.status === "confirmed")
+          .map((course) => ({
+            type: "course",
+            start: course.start_time,
+            end: course.end_time,
+            label: `已核定課程：${course.course_name || course.course_code || ""}`,
+          })),
+      ].sort((a, b) => String(a.start).localeCompare(String(b.start)))
+    : [];
 
-  (schedule.days || []).forEach((day) => {
-    const entries = [
-      ...(day.bookings || []).map((booking) => ({
-        type: "booking",
-        start: booking.start_time,
-        end: booking.end_time,
-        label: `${bookingLabels[booking.status] || "借用"}${booking.purpose ? `：${booking.purpose}` : ""}`,
-      })),
-      ...(day.courses || []).map((course) => ({
-        type: "course",
-        start: course.start_time,
-        end: course.end_time,
-        label: `${courseLabels[course.status] || "課程"}：${course.course_name || course.course_code || ""}`,
-      })),
-    ];
-    if (!entries.length) return;
-    eventCount += entries.length;
-
-    const dayRow = document.createElement("div");
-    dayRow.className = "weekly-status-day";
-    const dayLabel = document.createElement("strong");
-    const date = new Date(`${day.date}T00:00:00`);
-    dayLabel.textContent = Number.isNaN(date.valueOf())
-      ? day.date
-      : date.toLocaleDateString("zh-TW", { month: "numeric", day: "numeric", weekday: "short" });
-    const list = document.createElement("ul");
-
-    entries.forEach((entry) => {
-      const item = document.createElement("li");
-      item.className = `weekly-status-${entry.type}`;
-      item.textContent = `${entry.start}-${entry.end} ${entry.label}`;
-      list.appendChild(item);
-    });
-
-    dayRow.append(dayLabel, list);
-    status.appendChild(dayRow);
-  });
-
-  if (!eventCount) {
+  if (!entries.length) {
     const empty = document.createElement("span");
     empty.className = "weekly-status-empty";
-    empty.textContent = "本週尚無借用或排課紀錄。";
+    empty.textContent = "當日尚無已核定的課程或空間借用紀錄。";
     status.appendChild(empty);
+    return;
   }
+
+  const dayRow = document.createElement("div");
+  dayRow.className = "weekly-status-day";
+  const dayLabel = document.createElement("strong");
+  const date = new Date(`${targetDate}T00:00:00`);
+  dayLabel.textContent = Number.isNaN(date.valueOf())
+    ? targetDate
+    : date.toLocaleDateString("zh-TW", { month: "numeric", day: "numeric", weekday: "short" });
+  const list = document.createElement("ul");
+
+  entries.forEach((entry) => {
+    const item = document.createElement("li");
+    item.className = `weekly-status-${entry.type}`;
+    item.textContent = `${entry.start}-${entry.end} ${entry.label}`;
+    list.appendChild(item);
+  });
+
+  dayRow.append(dayLabel, list);
+  status.appendChild(dayRow);
 }
 
 async function loadWeeklySchedule() {
@@ -420,30 +473,32 @@ async function loadWeeklySchedule() {
 
   if (!currentUser) {
     range.textContent = "";
-    status.textContent = "登入並選擇教室後載入。";
+    status.textContent = "請先選擇教室與預約日期以檢視當日使用狀況。";
     return;
   }
 
-  if (!roomSelect?.value) {
+  const selectedDate = dateInput?.value || "";
+  if (!roomSelect?.value || !selectedDate) {
     range.textContent = "";
-    status.textContent = "請先選擇上方教室以檢視本週空間使用狀況。";
+    status.textContent = "請先選擇教室與預約日期以檢視當日使用狀況。";
     return;
   }
 
-  const weekStart = dateInput.value || new Date().toISOString().slice(0, 10);
-  status.textContent = "正在載入本週空間狀況…";
+  range.textContent = `(${selectedDate})`;
+  status.textContent = "正在載入當日空間狀況…";
   try {
     const params = new URLSearchParams({
       classroom_id: roomSelect.value,
-      week_start: weekStart,
+      week_start: selectedDate,
+      approved_only: "true",
     });
     const schedule = await apiFetch(`${BOOKING_API}/weekly?${params}`);
     if (requestSequence !== weeklyRequestSequence) return;
-    renderWeeklySchedule(schedule);
+    renderWeeklySchedule(schedule, selectedDate);
   } catch (error) {
     if (requestSequence !== weeklyRequestSequence) return;
     range.textContent = "";
-    status.textContent = `無法載入本週空間狀況：${error.message}`;
+    status.textContent = `無法載入當日空間狀況：${error.message}`;
   }
 }
 
@@ -516,13 +571,13 @@ async function refreshEquipmentAvailability() {
   if (!container || !currentUser) return;
 
   const bdate = document.getElementById("bdate")?.value || new Date().toISOString().slice(0, 10);
-  const stime = document.getElementById("stime")?.value;
-  const etime = document.getElementById("etime")?.value;
+  const stime = normalizeTimeTo24Hour(document.getElementById("stime")?.value);
+  const etime = normalizeTimeTo24Hour(document.getElementById("etime")?.value);
 
   const params = new URLSearchParams({ booking_date: bdate });
   if (stime && etime && stime < etime) {
-    params.set("start_time", `${stime}:00`);
-    params.set("end_time", `${etime}:00`);
+    params.set("start_time", stime);
+    params.set("end_time", etime);
   }
 
   const requestSeq = ++equipmentRequestSequence;
@@ -637,11 +692,18 @@ async function handleBookingSubmit(e) {
     });
   }
 
+  const startTime = normalizeTimeTo24Hour(document.getElementById("stime")?.value);
+  const endTime = normalizeTimeTo24Hour(document.getElementById("etime")?.value);
+  if (!startTime || !endTime || startTime >= endTime) {
+    setMsg("結束時間必須晚於開始時間", true);
+    return;
+  }
+
   const payload = {
     classroom_id: Number(document.getElementById("room").value),
     booking_date: document.getElementById("bdate").value,
-    start_time: `${document.getElementById("stime").value}:00`,
-    end_time: `${document.getElementById("etime").value}:00`,
+    start_time: startTime,
+    end_time: endTime,
     purpose,
     items,
   };
@@ -683,38 +745,132 @@ async function handleBookingSubmit(e) {
   }
 }
 
+const BOOKING_STATUS_FILTER_LABELS = {
+  all: "狀態",
+  pending: "狀態（待審核）",
+  approved: "狀態（已核准）",
+  borrowed: "狀態（借用中）",
+  returned: "狀態（已歸還）",
+  no_show: "狀態（逾期未領用）",
+  rejected: "狀態（已退件）",
+};
+
+function matchesBookingStatusFilter(booking, filter) {
+  if (!filter || filter === "all") return true;
+  const effectiveStatus = getEffectiveBookingStatus(booking);
+  if (filter === "no_show") {
+    if (effectiveStatus === "no_show") return true;
+    if (effectiveStatus === "pending" && booking?.booking_date && booking?.end_time) {
+      const endDate = parseTimestamp(`${booking.booking_date}T${String(booking.end_time).slice(0, 8)}`);
+      return Boolean(endDate && Date.now() > endDate.getTime());
+    }
+    return false;
+  }
+  if (filter === "returned") {
+    return effectiveStatus === "returned" || effectiveStatus === "completed";
+  }
+  return effectiveStatus === filter;
+}
+
+function positionBookingStatusMenu() {
+  const trigger = document.getElementById("booking-status-trigger");
+  const menu = document.getElementById("booking-status-menu");
+  if (!trigger || !menu) return;
+  const anchorRect = (trigger.closest("th") || trigger).getBoundingClientRect();
+  const triggerRect = trigger.getBoundingClientRect();
+  const menuWidth = menu.offsetWidth || 280;
+  const edge = 12;
+  let left = anchorRect.left;
+  if (left + menuWidth > window.innerWidth - edge) {
+    left = Math.max(edge, anchorRect.right - menuWidth);
+  }
+  const menuHeight = menu.offsetHeight || 320;
+  const top = Math.min(window.innerHeight - menuHeight - edge, triggerRect.bottom + 8);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${Math.max(edge, top)}px`;
+}
+
+function openBookingStatusMenu() {
+  const trigger = document.getElementById("booking-status-trigger");
+  const menu = document.getElementById("booking-status-menu");
+  if (!trigger || !menu) return;
+  menu.classList.remove("hidden");
+  trigger.setAttribute("aria-expanded", "true");
+  positionBookingStatusMenu();
+}
+
+function closeBookingStatusMenu() {
+  const trigger = document.getElementById("booking-status-trigger");
+  const menu = document.getElementById("booking-status-menu");
+  if (!trigger || !menu) return;
+  menu.classList.add("hidden");
+  trigger.setAttribute("aria-expanded", "false");
+}
+
+function toggleBookingStatusMenu() {
+  const menu = document.getElementById("booking-status-menu");
+  if (!menu) return;
+  if (menu.classList.contains("hidden")) openBookingStatusMenu();
+  else closeBookingStatusMenu();
+}
+
+function setBookingStatusFilter(filter) {
+  activeBookingStatusFilter = filter || "all";
+  const trigger = document.getElementById("booking-status-trigger");
+  const label = document.getElementById("booking-status-trigger-label");
+  if (label) label.textContent = BOOKING_STATUS_FILTER_LABELS[activeBookingStatusFilter] || "狀態";
+  if (trigger) trigger.classList.toggle("is-filtered", activeBookingStatusFilter !== "all");
+  document.querySelectorAll("#booking-status-menu [data-booking-status]").forEach((option) => {
+    const active = option.dataset.bookingStatus === activeBookingStatusFilter;
+    option.classList.toggle("active", active);
+    option.setAttribute("aria-selected", String(active));
+  });
+  renderBookingsTable();
+}
+
 function renderBookingsTable() {
   const tbody = document.getElementById("tb");
   if (!tbody) return;
   const isAdmin = currentUser?.role === "admin";
   const keyword = (document.getElementById("booking-code-search")?.value || "").trim().toLowerCase();
 
-  const filtered = keyword
-    ? allBookingsCache.filter((b) => {
-        const code = String(b.booking_code || "").toLowerCase();
-        const idStr = String(b.id || "");
-        return code.includes(keyword) || `#${idStr}`.includes(keyword) || idStr === keyword;
-      })
+  const scopedBookings = !isAdmin && currentUser?.id != null
+    ? allBookingsCache.filter((b) => b.user_id === undefined || String(b.user_id) === String(currentUser.id))
     : allBookingsCache;
 
+  const filtered = scopedBookings.filter((b) => {
+    if (keyword) {
+      const code = String(b.booking_code || "").toLowerCase();
+      const idStr = String(b.id || "");
+      const matchesKeyword = code.includes(keyword) || `#${idStr}`.includes(keyword) || idStr === keyword;
+      if (!matchesKeyword) return false;
+    }
+    return matchesBookingStatusFilter(b, activeBookingStatusFilter);
+  });
+
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:18px;">${
-      keyword ? "查無符合此借用代碼的紀錄。" : "目前尚無借用紀錄。"
-    }</td></tr>`;
+    const emptyText = keyword || activeBookingStatusFilter !== "all"
+      ? "查無符合篩選條件的借用紀錄。"
+      : "目前尚無借用紀錄。";
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:18px;">${emptyText}</td></tr>`;
     return;
   }
 
   tbody.innerHTML = filtered
     .map((b) => {
+      const effectiveStatus = getEffectiveBookingStatus(b);
       let actions = "-";
+      const isOwner = currentUser?.id != null && (b.user_id === undefined || String(b.user_id) === String(currentUser.id));
       if (isAdmin) {
-        if (b.status === "pending") {
+        if (effectiveStatus === "pending") {
           actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'review', 'approve')">通過</button><button type="button" class="btn-secondary" onclick="handleAction(${b.id}, 'review', 'reject')">退件</button></div>`;
-        } else if (b.status === "approved") {
-          actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'handover', 'checkout')">領用</button><button type="button" class="btn-secondary" onclick="handleAction(${b.id}, 'review', 'cancel')">取消</button></div>`;
-        } else if (b.status === "checked_out") {
-          actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'handover', 'return')">歸還</button></div>`;
+        } else if (effectiveStatus === "approved") {
+          actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'handover', 'checkout')">確認領出</button><button type="button" class="btn-secondary" onclick="handleAction(${b.id}, 'review', 'cancel')">取消</button></div>`;
+        } else if (effectiveStatus === "borrowed") {
+          actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'handover', 'return')">確認歸還</button></div>`;
         }
+      } else if (isOwner && effectiveStatus === "pending") {
+        actions = `<div class="action-group"><button type="button" class="btn-delete-outline" onclick="handleDeleteBooking(${b.id})">刪除</button></div>`;
       }
 
       const itemsMarkup =
@@ -741,7 +897,7 @@ function renderBookingsTable() {
         ? `<div class="booking-handover-meta">${handoverParts.join("")}</div>`
         : "";
 
-      const statusCellHtml = `<div class="status-cell-group">${formatStatusBadge(b.status)}${
+      const statusCellHtml = `<div class="status-cell-group">${formatStatusBadge(effectiveStatus)}${
         isOverdue
           ? `<span class="overdue-badge" title="借用物品已超過 24 小時尚未歸還">逾 24h 未歸還</span>`
           : ""
@@ -774,6 +930,31 @@ async function loadBookings() {
   const res = await apiFetch(BOOKING_API);
   allBookingsCache = Array.isArray(res) ? res : res.data || res.bookings || [];
   renderBookingsTable();
+}
+
+async function handleDeleteBooking(bookingId) {
+  const confirmed = await window.showConfirmModal({
+    title: "確認刪除借用申請",
+    message: "確定要刪除此筆待審核的借用申請嗎？刪除後將釋出所預約的空間與物品庫存。",
+    confirmText: "確認刪除",
+    cancelText: "取消",
+    variant: "danger",
+    badgeText: "!",
+  });
+  if (!confirmed) return;
+
+  try {
+    await apiFetch(`${BOOKING_API}/${bookingId}`, { method: "DELETE" });
+    setMsg("已刪除待審核借用申請");
+    await Promise.all([
+      loadBookings(),
+      loadWeeklySchedule(),
+      refreshRoomAvailability(),
+      refreshEquipmentAvailability(),
+    ]);
+  } catch (err) {
+    setMsg(err.message || "刪除失敗", true);
+  }
 }
 
 async function handleAction(id, kind, action) {
@@ -834,10 +1015,10 @@ async function handleAction(id, kind, action) {
     });
     if (kind === "handover" && action === "checkout") {
       const t = formatDateTimeFull(getBookingBorrowedAt(updated));
-      setMsg(t ? `已完成領用登記（借出時間：${t}）。` : "已完成領用登記！");
+      setMsg(t ? `已確認領出（借出時間：${t}）。` : "已確認領出（借用中）！");
     } else if (kind === "handover" && action === "return") {
       const t = formatDateTimeFull(getBookingReturnedAt(updated));
-      setMsg(t ? `已完成歸還登記（歸還時間：${t}）。` : "已完成歸還登記！");
+      setMsg(t ? `已確認歸還（歸還時間：${t}）。` : "已確認歸還！");
     } else {
       setMsg("操作成功！");
     }
@@ -852,8 +1033,8 @@ async function handleAction(id, kind, action) {
 async function refreshRoomAvailability() {
   const roomSelect = document.getElementById("room");
   const bdate = document.getElementById("bdate")?.value;
-  const stime = document.getElementById("stime")?.value;
-  const etime = document.getElementById("etime")?.value;
+  const stime = normalizeTimeTo24Hour(document.getElementById("stime")?.value);
+  const etime = normalizeTimeTo24Hour(document.getElementById("etime")?.value);
   if (!roomSelect) return;
 
   const restoreDefaultOptions = () => {
@@ -873,8 +1054,8 @@ async function refreshRoomAvailability() {
   try {
     const params = new URLSearchParams({
       booking_date: bdate,
-      start_time: `${stime}:00`,
-      end_time: `${etime}:00`,
+      start_time: stime,
+      end_time: etime,
     });
     const data = await apiFetch(`${BOOKING_API}/availability?${params}`);
     if (requestSeq !== availabilityRequestSequence) return;
@@ -936,7 +1117,29 @@ window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("booking-code-clear")?.addEventListener("click", () => {
     const input = document.getElementById("booking-code-search");
     if (input) input.value = "";
-    renderBookingsTable();
+    setBookingStatusFilter("all");
+  });
+  document.getElementById("booking-status-trigger")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleBookingStatusMenu();
+  });
+  document.querySelectorAll("#booking-status-menu [data-booking-status]").forEach((button) => {
+    button.addEventListener("click", () => {
+      setBookingStatusFilter(button.dataset.bookingStatus || "all");
+      closeBookingStatusMenu();
+    });
+  });
+  document.addEventListener("click", (event) => {
+    const menu = document.getElementById("booking-status-menu");
+    const trigger = document.getElementById("booking-status-trigger");
+    if (!menu || menu.classList.contains("hidden")) return;
+    if (!menu.contains(event.target) && !trigger?.contains(event.target)) {
+      closeBookingStatusMenu();
+    }
+  });
+  window.addEventListener("resize", closeBookingStatusMenu);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeBookingStatusMenu();
   });
 
   if (currentUser) {
@@ -990,7 +1193,7 @@ window.addEventListener("storage", (event) => {
     } else {
       document.getElementById("tb").replaceChildren();
       setMsg("登入後即可查看借用紀錄。", true);
-      document.getElementById("weekly-status").textContent = "登入並選擇教室後載入。";
+      document.getElementById("weekly-status").textContent = "請先選擇教室與預約日期以檢視當日使用狀況。";
       document.getElementById("weekly-status-range").textContent = "";
     }
   }

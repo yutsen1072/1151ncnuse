@@ -1,6 +1,6 @@
 import re
 from datetime import date, time, timedelta
-from typing import List, Optional
+from typing import List, Optional, Union
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
 from sqlmodel import Session, select
@@ -111,7 +111,7 @@ def find_active_booking_conflict(
         select(Booking).where(
             Booking.classroom_id == classroom_id,
             Booking.booking_date == target_date,
-            Booking.status.in_(["approved", "checked_out"]),
+            Booking.status.in_(["approved", "borrowed", "checked_out"]),
         )
     ).all()
     return next(
@@ -130,7 +130,7 @@ def find_active_booking_conflict(
 class CourseCreate(BaseModel):
     course_code: str
     course_name: str
-    teacher_id: int
+    teacher_id: Union[int, str, None] = None
     classroom_id: Optional[int] = None
     course_date: date
     dates: Optional[List[date]] = None
@@ -283,8 +283,14 @@ def get_courses(
 # 2. 時間衝突偵測 API (管理員專用：檢查老師衝堂、教室衝堂、空間借用衝堂)
 # ==========================================
 @router.get("/conflicts")
-def get_schedule_conflicts(session: Session = Depends(get_session)):
-    courses = session.exec(select(Course)).all()
+def get_schedule_conflicts(
+    confirmed_only: bool = False,
+    session: Session = Depends(get_session),
+):
+    course_stmt = select(Course)
+    if confirmed_only:
+        course_stmt = course_stmt.where(Course.status == "confirmed")
+    courses = session.exec(course_stmt).all()
     bookings = session.exec(
         select(Booking).where(Booking.status == "approved")
     ).all()
@@ -345,9 +351,39 @@ def get_schedule_conflicts(session: Session = Depends(get_session)):
 # ==========================================
 # 3. 老師登記志願 / 管理員新增課程
 # ==========================================
+def resolve_target_teacher_id(
+    raw_teacher_id: Union[int, str, None],
+    viewer: Optional[User],
+    session: Session,
+) -> int:
+    if viewer is not None and viewer.role == "teacher":
+        return viewer.id
+
+    if raw_teacher_id is None or str(raw_teacher_id).strip() == "":
+        if viewer is not None:
+            return viewer.id
+        raise HTTPException(status_code=400, detail="請指定授課教師編號")
+
+    raw_text = str(raw_teacher_id).strip()
+    target_user: Optional[User] = None
+    if raw_text.isdigit():
+        target_user = session.get(User, int(raw_text))
+    if target_user is None:
+        target_user = session.exec(select(User).where(User.username == raw_text)).first()
+
+    if target_user is None:
+        raise HTTPException(status_code=400, detail="查無此授課教師編號，請確認後再試")
+    return target_user.id
+
+
 @router.post("")
-def create_course(payload: CourseCreate, session: Session = Depends(get_session)):
+def create_course(
+    payload: CourseCreate,
+    viewer: Optional[User] = Depends(get_optional_viewer),
+    session: Session = Depends(get_session),
+):
     validate_course_time(payload.start_time, payload.end_time)
+    resolved_teacher_id = resolve_target_teacher_id(payload.teacher_id, viewer, session)
 
     recurring_dates = payload.dates or []
     requested_dates = recurring_dates or [payload.course_date]
@@ -385,7 +421,7 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
             select(Booking).where(
                 Booking.booking_date.in_(requested_dates),
                 Booking.classroom_id == payload.classroom_id,
-                Booking.status.in_(["approved", "checked_out"]),
+                Booking.status.in_(["approved", "borrowed", "checked_out"]),
             )
         ).all()
         for booking in existing_bookings:
@@ -403,7 +439,7 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
         for existing_course in courses_by_date.get(requested_date, []):
             if payload.start_time < existing_course.end_time and payload.end_time > existing_course.start_time:
                 conflict_reasons = []
-                if existing_course.teacher_id == payload.teacher_id:
+                if existing_course.teacher_id == resolved_teacher_id:
                     conflict_reasons.append("授課教師時段重疊")
                 if payload.classroom_id is not None and existing_course.classroom_id == payload.classroom_id:
                     conflict_reasons.append("教室時段重疊")
@@ -449,7 +485,8 @@ def create_course(payload: CourseCreate, session: Session = Depends(get_session)
             },
         )
 
-    course_data = payload.model_dump(exclude={"dates", "allow_conflict"})
+    course_data = payload.model_dump(exclude={"dates", "allow_conflict", "teacher_id"})
+    course_data["teacher_id"] = resolved_teacher_id
     new_courses = [
         Course(
             **{
@@ -516,7 +553,7 @@ def approve_courses_batch(
             select(Booking).where(
                 Booking.booking_date == course.course_date,
                 Booking.classroom_id == course.classroom_id,
-                Booking.status.in_(["approved", "checked_out"]),
+                Booking.status.in_(["approved", "borrowed", "checked_out"]),
             )
         ).all()
         for booking in approved_bookings:

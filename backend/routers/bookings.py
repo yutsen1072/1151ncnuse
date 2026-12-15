@@ -113,12 +113,18 @@ def delete_booking(
     operator_role: str = Query(...),
     session: Session = Depends(get_session),
 ):
-    if operator_role != "admin" or session.get(User, operator_id) is None:
-        raise HTTPException(status_code=403, detail="只有管理員可以刪除空間借用")
+    operator = session.get(User, operator_id)
+    if operator is None:
+        raise HTTPException(status_code=403, detail="找不到操作者帳號")
 
     booking = session.get(Booking, booking_id)
     if booking is None:
         raise HTTPException(status_code=404, detail="找不到該空間借用紀錄")
+
+    if operator_role != "admin":
+        if booking.user_id != operator_id or booking.status != "pending":
+            raise HTTPException(status_code=403, detail="僅能刪除本人尚未審核的借用申請")
+
     session.delete(booking)
     session.commit()
-    return {"message": "空間借用紀錄已刪除"}
+    return {"message": "已刪除待審核借用申請"}

@@ -1,94 +1,112 @@
-# 國立暨南國際大學 管理學院空間查詢模組 (NCNU College of Management Space Query Module)
+# 國立暨南國際大學管理學院空間與排課整合系統
 
-本專案為**軟體工程（Software Engineering）專題實作**，針對「國立暨南國際大學管理學院空間查詢模組」之需求所規劃並實現的完整系統架構與前後端應用原型。
-
----
-
-## 📌 系統功能亮點與需求達成
-
-依據規格要求，本系統完整實現以下核心功能：
-
-1. **訪客免登入空間查詢與導覽**
-   - **多維度空間篩選**：支援樓層（1F、2F、3F 等）、空間型態（一般教室、個案教室、階梯教室、會議廳、研討室）、容納人數門檻與關鍵字快速搜尋。
-   - **真實教室資訊整合**：教室欄位與設備規格完整對照 [暨大國企系教室資源](https://www.ibs.ncnu.edu.tw/index.php/resources/space-classroom)（包含管112、管113、管115、管206、管213哈佛個案、管226個案階梯、管268演講廳、管329智慧教室等），呈現容納人數、投影、智慧講桌、麥克風、空調及借用注意事項。
-2. **360° 沉浸式全景照片瀏覽 (Pannellum 整合)**
-   - 整合開源 WebGL 360 度環景引擎 [Pannellum 2.5.6](https://pannellum.org/)。
-   - 支援自動環繞慢速旋轉漫遊、手勢/滑鼠 360 度自由旋轉、視角縮放 (Zoom In/Out)、羅盤方位指針與全螢幕沉浸體驗。
-3. **管院互動式向量平面圖 (Interactive Floor Plan)**
-   - 向量 SVG 樓層配置（精確呈現暨大管院中庭、東西翼長廊、出入口與電梯位置）。
-   - **教室位置動態標記 (Pins/Hotspots)**：點擊列表教室即可聯動在平面圖上高亮標註點並發出脈衝波紋；反向點擊平面圖標註即可查看教室詳情與載入對應 360 度全景。
-4. **管理員維護管理機制 (增、刪、改、查 CRUD)**
-   - **權限隔離保護**：管理員登入（預設帳號: `admin`，密碼: `admin123`），支援 JWT 鑑權機制。
-   - **教室資訊維護**：可新增教室空間、修改名稱/容納人數/設備項目/借用規範、刪除教室。
-   - **平面圖座標互動拾取器**：管理員可直接在平面圖上點選任意位置，系統自動捕獲精準百分比座標（X%, Y%）並帶入表單。
+本專案為 **1151 軟體工程學期專案**，旨在為國立暨南國際大學管理學院打造一套整合「空間查詢與 360° 導覽」、「空間與物品預約借用」及「教師志願排課」的 Web 系統。全系統共用單一帳號驗證機制與 PostgreSQL 關聯式資料庫，並支援本機開發執行與 Vercel 雲端部署。
 
 ---
 
-## 📂 專案目錄結構 (Project Architecture)
+## 主要功能
 
-```
+- **帳號與權限管理**
+  - 支援使用者註冊、登入與修改密碼，新註冊帳號需經管理員審核通過後方可啟用。
+  - 依角色（訪客、學生／一般使用者、教師、管理員）提供對應的操作權限。
+
+- **空間查詢與導覽（`frontend/space-query.html`）**
+  - 支援依樓層、空間類型與容納人數篩選管院教室。
+  - 整合 1F–3F 互動式 SVG 平面圖與 Pannellum 2.5.6 360° 全景檢視，並提供一鍵跳轉至該教室預約頁面的功能。
+
+- **空間與物品預約借用（`frontend/booking.html`）**
+  - 提供教室週借用表與可用時段查詢，並自動整合已確認的課表資料，避免與正式課程衝突。
+  - 支援同時申請借用教室與多項器材；管理員可進行審核（通過／退件）與領用、歸還紀錄管理。
+
+- **志願排課與課表管理（`frontend/schedule.html`）**
+  - 教師可登記授課志願並管理個人課程。
+  - 管理員可於週曆介面調整課表、進行批次審核與移動，系統會自動偵測教師衝堂、教室衝堂與借用衝突，並支援將課表匯出為 Excel（`.xlsx`）。
+
+- **整合首頁（`frontend/index.html`）**
+  - 提供統一登入入口、各功能模組快速切換介面及資料匯出功能。
+
+---
+
+## 技術架構
+
+- **後端**：Python、FastAPI、SQLModel / SQLAlchemy、PostgreSQL（`psycopg`）、`passlib[bcrypt]`、`python-dotenv`
+- **前端**：HTML5 / CSS3 / JavaScript、Pannellum 2.5.6（360° 全景）、SVG 互動平面圖（1F–3F）、SheetJS（`xlsx.full.min.js`，Excel 匯出）
+- **部署**：本機透過 Uvicorn 啟動；雲端支援 Vercel 部署（設定於 `vercel.json`）
+
+---
+
+## 專案目錄結構
+
+```text
 1151ncnuse/
-├── README.md                      # 專案總覽與使用說明
-├── docs/                          # 軟工系統架構與設計文件庫
-│   ├── SYSTEM_ARCHITECTURE.md     # 系統整體架構設計書 (架構圖/模組設計/資料流/軟工規格)
-│   ├── DATABASE_SCHEMA.sql        # 資料庫結構腳本 (3NF DDL 與暨大管院真實 Seed Data)
-│   └── API_SPECIFICATION.md       # RESTful API 詳細介面規格書
-├── backend/                       # 後端 RESTful API 服務 (Node.js/Express)
-│   ├── package.json               # 後端依賴配置
-│   ├── server.js                  # 後端入口伺服器 (公開與管理員端點)
-│   ├── controllers/
-│   │   ├── classroomController.js # 教室 CRUD 與檢索過濾業務邏輯
-│   │   └── authController.js      # JWT 認證與登入邏輯
-│   └── middleware/
-│       └── authGuard.js           # 管理員 JWT 權限檢查中間件
-├── frontend/                      # 前端展示層 (單頁 SPA 應用)
-│   ├── index.html                 # 主介面入口 (整合 Pannellum 與互動平面圖)
-│   ├── css/
-│   │   └── style.css              # 自訂視覺動效與深色主題樣式
-│   └── js/
-│       ├── app.js                 # 主調度器與事件控制中心
-│       ├── mock-data.js           # 暨大管院真實教室種子資料庫 (支援 LocalStorage 持久化)
-│       ├── pannellum-viewer.js    # Pannellum 360° 全景控制器
-│       ├── floor-map.js           # 向量平面圖引擎與標記點聯動
-│       └── admin.js               # 管理員權限與 CRUD 操作模組
-└── assets/                        # 靜態多媒體資源庫
-    ├── maps/                      # 管院各樓層互動向量平面圖 (SVG)
-    └── panoramas/                 # 360° 全景等距長方投影影像資源
+├── main.py                        # FastAPI 主程式入口（掛載 API 路由與前端靜態頁面）
+├── requirements.txt               # Python 相依套件清單
+├── vercel.json                    # Vercel 部署與路由設定
+├── backend/
+│   ├── main.py                    # 後端獨立啟動入口（Auth / Booking）
+│   ├── database.py                # 讀取 DATABASE_URL 與資料庫連線／欄位檢查
+│   ├── models.py                  # 資料表模型（User, Classroom, Booking, Course, SemesterSetting）
+│   ├── classrooms_seed.py         # 管院官方教室種子資料同步
+│   └── routers/
+│       ├── auth.py                # 帳號註冊、登入、密碼修改與審核 API
+│       ├── booking.py             # 空間與器材預約、週借用表、審核與領還 API
+│       ├── bookings.py            # 空間預約補充端點
+│       └── schedule.py            # 學期設定、志願排課、調課與衝突偵測 API
+├── frontend/
+│   ├── index.html                 # 系統整合首頁與管理儀表板
+│   ├── space-query.html           # 空間查詢、平面圖與 360° 全景導覽頁
+│   ├── booking.html               # 空間與物品預約借用頁
+│   ├── schedule.html              # 教師志願排課與週曆管理頁
+│   ├── app.js / schedule.js       # 前端主邏輯腳本
+│   ├── css/                       # 樣式表
+│   └── js/                        # 各模組與共用前端腳本
+├── assets/
+│   └── maps/                      # 管院 1F–3F 向量平面圖（floor-1f.svg ~ floor-3f.svg）
+├── docs/
+│   ├── SYSTEM_ARCHITECTURE.md     # 系統整體架構設計文件
+│   ├── DATABASE_SCHEMA.sql        # 資料庫 DDL 與初始資料腳本
+│   └── API_SPECIFICATION.md       # RESTful API 規格說明
+├── system.md                      # 三模組整合系統架構規劃書
+└── 資料庫＆後端.md                # 團隊協作與雲端資料庫設定指南
 ```
 
 ---
 
-## 🚀 快速啟動與體驗方式 (Quick Start)
+## 本機啟動與部署方式
 
-本系統採漸進式架構設計，支援 **「零安裝本機即開即用」** 與 **「全端 RESTful API 模式」** 兩種運行方式：
+### 1. 本機啟動（Quick Start）
 
-### 方式一：本機前端直接啟動 (推薦快速檢視與測試)
-1. 直接使用現代瀏覽器（Chrome、Edge、Safari 或 Firefox）打開：
+1. **安裝相依套件**
+   ```bash
+   pip install -r requirements.txt
    ```
-   frontend/index.html
+
+2. **設定資料庫連線**
+   在 `backend/.env` 中新增環境變數 `DATABASE_URL`（PostgreSQL 連線字串）：
+   ```env
+   DATABASE_URL="postgresql://username:password@host:5432/dbname"
    ```
-2. 系統會自動以內建 LocalStorage 與 CDN 載入真實的暨大管院空間資料、SVG 平面圖與 Pannellum 360 全景視角！
-3. 您可以：
-   - 點擊左側列表的任一教室（例如「管 213 哈佛式個案討論教室」），中間平面圖將自動高亮其定位點，右側立即切換 360 度全景影像。
-   - 點擊右上角「**管理員登入**」（帳號 `admin`，密碼 `admin123`），進入管理員維護模式，即可進行新增教室、修改教室與刪除教室。
+   > 註：若連線至非本機資料庫，系統會自動套用 `sslmode=require`；啟動時亦會自動檢查相關欄位並同步管院教室資料。
 
-### 方式二：全端 Node.js + Express RESTful API 模式
-若要在本地以獨立後端伺服器運行：
-```bash
-# 1. 進入後端目錄並安裝依賴
-cd backend
-npm install
+3. **啟動伺服器**
+   ```bash
+   uvicorn main:app --reload
+   ```
 
-# 2. 啟動後端 API 服務
-npm start
-```
-伺服器將在 `http://localhost:3000` 運行，提供完整的 `/api/v1/classrooms`、`/api/v1/auth/login` 等 RESTful 端點。
+4. **開啟系統**
+   - 系統首頁：`http://127.0.0.1:8000`
+   - FastAPI 互動式 API 文件：`http://127.0.0.1:8000/docs`
+
+### 2. 雲端部署（Vercel）
+
+專案已包含 `vercel.json`，部署至 Vercel 時會自動將 `/api/*` 與 `/docs`、`/redoc`、`/openapi.json` 導向 `main.py`（Python Serverless Function），其餘頁面與資源則由 `frontend/` 與 `assets/` 提供靜態服務。請記得於 Vercel 專案設定中配置 `DATABASE_URL` 環境變數。
 
 ---
 
-## 📑 系統設計規格文檔
+## 相關設計文件
 
-詳細設計資料請參見 `docs/` 資料夾：
-- [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md)：包含完整系統架構圖 (Mermaid)、三層式架構設計、非功能性需求與安全性說明。
-- [docs/DATABASE_SCHEMA.sql](docs/DATABASE_SCHEMA.sql)：提供 PostgreSQL / SQLite / MySQL 通用的 DDL 建表腳本、索引、外鍵與完整管院教室初始資料。
-- [docs/API_SPECIFICATION.md](docs/API_SPECIFICATION.md)：提供標準 OpenAPI / RESTful JSON 格式的 Request 與 Response 規格。
+- [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md)：系統整體架構設計書
+- [docs/DATABASE_SCHEMA.sql](docs/DATABASE_SCHEMA.sql)：資料庫建表與初始資料腳本
+- [docs/API_SPECIFICATION.md](docs/API_SPECIFICATION.md)：API 介面規格書
+- [system.md](system.md)：三模組整合架構與分工規劃
+- [資料庫＆後端.md](資料庫＆後端.md)：多人協作與雲端 PostgreSQL 設定指南
