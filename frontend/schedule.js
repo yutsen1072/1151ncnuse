@@ -5,6 +5,7 @@ let SEMESTER_NAME = "115-1 學期";
 let SEMESTER_START_DATE = "2026-09-06";
 let SEMESTER_WEEK_COUNT = 18;
 let SEMESTER_END_DATE = "2027-01-09";
+let ALL_SEMESTER_SETTINGS = [];
 const LUNCH_BREAK_MESSAGE = "12:00 - 13:30 午間時段僅開放借用，不開放排課";
 const CLASSROOM_SPECIAL_PURPOSES = ["階梯教室", "電腦教室", "個案教室", "視聽教室", "多媒體教室", "討論室", "研討室", "會議室", "實驗室"];
 const LESSON_PERIODS = [
@@ -432,9 +433,8 @@ function renderTeacherSelectOptions() {
 
   allTeachers.forEach((teacher) => {
     const option = document.createElement("option");
-    option.value = String(teacher.id);
-    const codePart = teacher.username ? `${teacher.username} / ` : "";
-    option.textContent = `${teacher.name}（${codePart}ID: ${teacher.id}）`;
+    option.value = teacher.username || String(teacher.id);
+    option.textContent = teacher.username ? `${teacher.name} (${teacher.username})` : teacher.name;
     select.appendChild(option);
   });
 
@@ -545,6 +545,17 @@ function applySemesterSettings(setting) {
     SEMESTER_WEEK_COUNT = weeks;
   }
   SEMESTER_END_DATE = computeSemesterEndDate(SEMESTER_START_DATE, SEMESTER_WEEK_COUNT);
+  if (Array.isArray(setting.semesters)) {
+    ALL_SEMESTER_SETTINGS = setting.semesters.filter(
+      (item) => item && typeof item.semester_name === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.start_date || "")
+    );
+  } else if (ALL_SEMESTER_SETTINGS.length === 0) {
+    ALL_SEMESTER_SETTINGS = [{
+      semester_name: SEMESTER_NAME,
+      start_date: SEMESTER_START_DATE,
+      total_weeks: SEMESTER_WEEK_COUNT,
+    }];
+  }
 }
 
 async function loadSemesterSettings() {
@@ -1145,26 +1156,72 @@ function setTimeFormat(format) {
   renderWeekGrid();
 }
 
+function findMatchingSemesterForWeek(weekStartStr) {
+  const candidates = ALL_SEMESTER_SETTINGS.length > 0
+    ? ALL_SEMESTER_SETTINGS
+    : [{
+        semester_name: SEMESTER_NAME,
+        start_date: SEMESTER_START_DATE,
+        total_weeks: SEMESTER_WEEK_COUNT,
+      }];
+  const [wy, wm, wd] = weekStartStr.split("-").map(Number);
+  if (!wy || !wm || !wd) return null;
+  const weekUtc = Date.UTC(wy, wm - 1, wd);
+
+  for (const sem of candidates) {
+    const [sy, sm, sd] = String(sem.start_date || "").split("-").map(Number);
+    const totalWeeks = Number(sem.total_weeks);
+    if (!sy || !sm || !sd || !Number.isInteger(totalWeeks) || totalWeeks < 1) continue;
+    const diffDays = Math.round((weekUtc - Date.UTC(sy, sm - 1, sd)) / (24 * 60 * 60 * 1000));
+    const weekNum = Math.floor(diffDays / 7) + 1;
+    if (weekNum >= 1 && weekNum <= totalWeeks) {
+      return { semester: sem, weekNum };
+    }
+  }
+  return null;
+}
+
+function findMatchingSemesterForMonth(year, monthIndex) {
+  const monthStart = `${year}-${String(monthIndex + 1).padStart(2, "0")}-01`;
+  const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+  const monthEnd = `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+  const candidates = ALL_SEMESTER_SETTINGS.length > 0
+    ? ALL_SEMESTER_SETTINGS
+    : [{
+        semester_name: SEMESTER_NAME,
+        start_date: SEMESTER_START_DATE,
+        total_weeks: SEMESTER_WEEK_COUNT,
+      }];
+
+  for (const sem of candidates) {
+    const semEnd = computeSemesterEndDate(sem.start_date, Number(sem.total_weeks) || 18);
+    if (sem.start_date <= monthEnd && semEnd >= monthStart) {
+      return sem;
+    }
+  }
+  return null;
+}
+
 function updateCalendarControls() {
   const range = document.getElementById("calendar-range");
   if (!range) return;
   if (activeScheduleView === "month") {
-    range.textContent = `${SEMESTER_NAME} · ${scheduleMonthDate.getFullYear()}年${scheduleMonthDate.getMonth() + 1}月`;
+    const year = scheduleMonthDate.getFullYear();
+    const monthIndex = scheduleMonthDate.getMonth();
+    const matchedMonthSem = findMatchingSemesterForMonth(year, monthIndex);
+    range.textContent = matchedMonthSem
+      ? `${matchedMonthSem.semester_name} · ${year}年${monthIndex + 1}月`
+      : `${year}年${monthIndex + 1}月`;
     return;
   }
   const week = getWeekDates(scheduleWeekDate);
   const formatter = new Intl.DateTimeFormat("zh-TW", { year: "numeric", month: "numeric", day: "numeric" });
   const weekStartStr = localDateString(week[0]);
-  const [sy, sm, sd] = SEMESTER_START_DATE.split("-").map(Number);
-  const [wy, wm, wd] = weekStartStr.split("-").map(Number);
-  const diffDays = Math.round((Date.UTC(wy, wm - 1, wd) - Date.UTC(sy, sm - 1, sd)) / (24 * 60 * 60 * 1000));
-  const weekNum = Math.floor(diffDays / 7) + 1;
   const rangeText = `${formatter.format(week[0])} – ${formatter.format(week[6])}`;
-  if (weekNum >= 1 && weekNum <= SEMESTER_WEEK_COUNT) {
-    range.textContent = `${SEMESTER_NAME} · 第 ${weekNum} 週（${rangeText}）`;
-  } else {
-    range.textContent = `超出 ${SEMESTER_NAME} 週次範圍（${rangeText}）`;
-  }
+  const matched = findMatchingSemesterForWeek(weekStartStr);
+  range.textContent = matched
+    ? `${matched.semester.semester_name} · 第 ${matched.weekNum} 週（${rangeText}）`
+    : rangeText;
 }
 
 function setScheduleView(view) {
@@ -2088,7 +2145,15 @@ function editCourse(item) {
   editingCourse = item;
   document.getElementById("course-code").value = course.course_code || "";
   document.getElementById("course-name").value = course.course_name || "";
-  document.getElementById("teacher-id").value = course.teacher_id ?? "";
+  const matchedTeacher = allTeachers.find((t) => String(t.id) === String(course.teacher_id));
+  const teacherVal = (matchedTeacher?.username || course.teacher_id) ?? "";
+  document.getElementById("teacher-id").value = teacherVal;
+  const teacherSelect = document.getElementById("teacher-select");
+  if (teacherSelect) {
+    teacherSelect.value = Array.from(teacherSelect.options).some((opt) => opt.value === String(teacherVal))
+      ? String(teacherVal)
+      : "";
+  }
   document.getElementById("course-date").value = item.grouped_dates?.[0] || course.course_date || "";
   setTimeSelectValue(document.getElementById("start-time"), (course.start_time || "").slice(0, 5), false);
   syncEndTimeOptions();

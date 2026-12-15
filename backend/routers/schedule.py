@@ -17,18 +17,43 @@ SEMESTER_START_DATE = date(2026, 9, 6)
 SEMESTER_WEEK_COUNT = 18
 
 
+def serialize_semester_setting(row: SemesterSetting) -> dict:
+    return {
+        "id": row.id,
+        "semester_name": row.semester_name,
+        "start_date": row.start_date.isoformat(),
+        "total_weeks": row.total_weeks,
+        "is_active": bool(row.is_active),
+    }
+
+
+def list_all_semester_settings(session: Session) -> list[dict]:
+    rows = session.exec(
+        select(SemesterSetting).order_by(SemesterSetting.start_date.desc(), SemesterSetting.id.desc())
+    ).all()
+    return [serialize_semester_setting(row) for row in rows]
+
+
 def get_active_semester_setting(session: Session) -> dict:
-    row = session.exec(select(SemesterSetting).order_by(SemesterSetting.id)).first()
+    row = session.exec(
+        select(SemesterSetting).where(SemesterSetting.is_active == True).order_by(SemesterSetting.id.desc())  # noqa: E712
+    ).first()
+    if row is None:
+        row = session.exec(select(SemesterSetting).order_by(SemesterSetting.id)).first()
     if row:
         return {
+            "id": row.id,
             "semester_name": row.semester_name,
             "start_date": row.start_date,
             "total_weeks": row.total_weeks,
+            "is_active": bool(row.is_active),
         }
     return {
+        "id": None,
         "semester_name": "115-1 學期",
         "start_date": SEMESTER_START_DATE,
         "total_weeks": SEMESTER_WEEK_COUNT,
+        "is_active": True,
     }
 
 
@@ -49,9 +74,12 @@ class CourseBatchMove(BaseModel):
 def read_semester_settings(session: Session = Depends(get_session)):
     setting = get_active_semester_setting(session)
     return {
+        "id": setting["id"],
         "semester_name": setting["semester_name"],
         "start_date": setting["start_date"].isoformat(),
         "total_weeks": setting["total_weeks"],
+        "is_active": setting["is_active"],
+        "semesters": list_all_semester_settings(session),
     }
 
 
@@ -69,27 +97,81 @@ def update_semester_settings(
     if payload.start_date.weekday() != 6:
         raise HTTPException(status_code=400, detail="開學第一週起始日期必須為週日")
 
-    row = session.exec(select(SemesterSetting).order_by(SemesterSetting.id)).first()
+    all_rows = session.exec(select(SemesterSetting)).all()
+    for existing in all_rows:
+        existing.is_active = False
+        session.add(existing)
+
+    row = session.exec(
+        select(SemesterSetting).where(SemesterSetting.semester_name == semester_name)
+    ).first()
     if row is None:
         row = SemesterSetting(
             semester_name=semester_name,
             start_date=payload.start_date,
             total_weeks=payload.total_weeks,
+            is_active=True,
         )
     else:
-        row.semester_name = semester_name
         row.start_date = payload.start_date
         row.total_weeks = payload.total_weeks
+        row.is_active = True
         row.updated_at = utc_now()
 
     session.add(row)
     session.commit()
     session.refresh(row)
     return {
-        "message": "學期週次設定已儲存",
-        "semester_name": row.semester_name,
-        "start_date": row.start_date.isoformat(),
-        "total_weeks": row.total_weeks,
+        "message": f"已儲存並啟用「{row.semester_name}」",
+        **serialize_semester_setting(row),
+        "semesters": list_all_semester_settings(session),
+    }
+
+
+@router.patch("/semester-settings/{semester_id}/activate")
+def activate_semester_setting(
+    semester_id: int,
+    _admin: User = Depends(require_admin_account),
+    session: Session = Depends(get_session),
+):
+    target = session.get(SemesterSetting, semester_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="找不到該學期設定")
+
+    all_rows = session.exec(select(SemesterSetting)).all()
+    for row in all_rows:
+        row.is_active = row.id == semester_id
+        if row.id == semester_id:
+            row.updated_at = utc_now()
+        session.add(row)
+
+    session.commit()
+    session.refresh(target)
+    return {
+        "message": f"已切換至「{target.semester_name}」",
+        **serialize_semester_setting(target),
+        "semesters": list_all_semester_settings(session),
+    }
+
+
+@router.delete("/semester-settings/{semester_id}")
+def delete_semester_setting(
+    semester_id: int,
+    _admin: User = Depends(require_admin_account),
+    session: Session = Depends(get_session),
+):
+    target = session.get(SemesterSetting, semester_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="找不到該學期設定")
+    if target.is_active:
+        raise HTTPException(status_code=400, detail="無法刪除目前啟用中的學期，請先切換至其他學期")
+
+    deleted_name = target.semester_name
+    session.delete(target)
+    session.commit()
+    return {
+        "message": f"已刪除學期「{deleted_name}」",
+        "semesters": list_all_semester_settings(session),
     }
 
 
@@ -365,14 +447,14 @@ def resolve_target_teacher_id(
         raise HTTPException(status_code=400, detail="請指定授課教師編號")
 
     raw_text = str(raw_teacher_id).strip()
-    target_user: Optional[User] = None
-    if raw_text.isdigit():
+    target_user: Optional[User] = session.exec(
+        select(User).where(User.username == raw_text)
+    ).first()
+    if target_user is None and raw_text.isdigit():
         target_user = session.get(User, int(raw_text))
-    if target_user is None:
-        target_user = session.exec(select(User).where(User.username == raw_text)).first()
 
     if target_user is None:
-        raise HTTPException(status_code=400, detail="查無此授課教師編號，請確認後再試")
+        raise HTTPException(status_code=400, detail="查無此教師編號，請確認後再試")
     return target_user.id
 
 

@@ -816,6 +816,32 @@ function formatSlashDate(dateObj) {
   return `${y}/${m}/${d}`;
 }
 
+function parseFlexibleDate(rawValue) {
+  const text = String(rawValue || "").trim();
+  const match = text.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const dateObj = new Date(year, month - 1, day);
+  if (
+    Number.isNaN(dateObj.valueOf()) ||
+    dateObj.getFullYear() !== year ||
+    dateObj.getMonth() !== month - 1 ||
+    dateObj.getDate() !== day
+  ) {
+    return null;
+  }
+  const mm = String(month).padStart(2, "0");
+  const dd = String(day).padStart(2, "0");
+  return {
+    date: dateObj,
+    iso: `${year}-${mm}-${dd}`,
+    slash: `${year}/${mm}/${dd}`,
+  };
+}
+
 function renderSemesterWeeksList() {
   const listEl = document.getElementById("semester-weeks-list");
   const summaryEl = document.getElementById("semester-weeks-summary");
@@ -823,17 +849,18 @@ function renderSemesterWeeksList() {
   listEl.replaceChildren();
 
   const semesterName = document.getElementById("semester-name-input")?.value.trim() || "115-1 學期";
-  const startDateStr = document.getElementById("semester-start-date-input")?.value || "";
+  const parsedStart = parseFlexibleDate(document.getElementById("semester-start-date-input")?.value);
   const totalWeeks = Number(document.getElementById("semester-total-weeks-input")?.value || 0);
 
-  if (!startDateStr || !Number.isInteger(totalWeeks) || totalWeeks < 1 || totalWeeks > 30) {
+  if (!parsedStart || !Number.isInteger(totalWeeks) || totalWeeks < 1 || totalWeeks > 30) {
     if (summaryEl) summaryEl.textContent = "請輸入有效的開學第一週起始日期（週日）與學期總週數（1～30 週）。";
     return;
   }
 
-  const [sy, sm, sd] = startDateStr.split("-").map(Number);
-  const baseDate = new Date(sy, sm - 1, sd);
-  if (Number.isNaN(baseDate.valueOf())) return;
+  const baseDate = parsedStart.date;
+  const sy = baseDate.getFullYear();
+  const sm = baseDate.getMonth() + 1;
+  const sd = baseDate.getDate();
 
   const now = new Date();
   const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -875,41 +902,237 @@ function renderSemesterWeeksList() {
   }
 }
 
+let savedSemesters = [];
+
+function getCourseSemesterApiUrl(path = "") {
+  const base = window.location.protocol === "file:" ? "http://127.0.0.1:8000/api" : "/api";
+  return `${base}/courses/semester-settings${path}`;
+}
+
+function broadcastSemesterSetting(settingData) {
+  if (!settingData) return;
+  const savedSetting = {
+    semester_name: settingData.semester_name,
+    start_date: settingData.start_date,
+    total_weeks: settingData.total_weeks,
+    semesters: Array.isArray(settingData.semesters) ? settingData.semesters : savedSemesters,
+    updated_at: Date.now(),
+  };
+  try {
+    localStorage.setItem("ncnuSemesterSetting", JSON.stringify(savedSetting));
+  } catch (_) {}
+  const moduleFrame = document.getElementById("module-frame");
+  if (moduleFrame?.contentWindow) {
+    moduleFrame.contentWindow.postMessage(
+      { type: "ncnu:semester-updated", setting: savedSetting },
+      location.origin === "null" ? "*" : location.origin
+    );
+  }
+}
+
+function applySemesterDataToForm(data) {
+  const nameEl = document.getElementById("semester-name-input");
+  const dateEl = document.getElementById("semester-start-date-input");
+  const nativeDateEl = document.getElementById("semester-start-date-native");
+  const weeksEl = document.getElementById("semester-total-weeks-input");
+  if (nameEl && data.semester_name) nameEl.value = data.semester_name;
+  if (data.start_date) {
+    const parsed = parseFlexibleDate(data.start_date);
+    if (dateEl) dateEl.value = parsed ? parsed.slash : data.start_date;
+    if (nativeDateEl && parsed) nativeDateEl.value = parsed.iso;
+  }
+  if (weeksEl && data.total_weeks != null) weeksEl.value = String(data.total_weeks);
+  renderSemesterWeeksList();
+}
+
+function renderSavedSemestersList() {
+  const listEl = document.getElementById("saved-semesters-list");
+  if (!listEl) return;
+  listEl.replaceChildren();
+
+  if (!savedSemesters.length) {
+    const empty = document.createElement("span");
+    empty.className = "saved-semesters-empty";
+    empty.textContent = "尚無已儲存的學期設定，請填寫下方表單新增。";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  savedSemesters.forEach((sem) => {
+    const group = document.createElement("div");
+    group.className = `semester-pill-group${sem.is_active ? " is-active" : ""}`;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "semester-pill-btn";
+    btn.textContent = sem.is_active ? `✓ ${sem.semester_name}` : sem.semester_name;
+    btn.title = sem.is_active
+      ? `目前啟用中（${sem.start_date} 起，共 ${sem.total_weeks} 週）`
+      : `點擊切換至「${sem.semester_name}」（${sem.start_date} 起，共 ${sem.total_weeks} 週）`;
+    btn.addEventListener("click", () => {
+      if (sem.is_active) {
+        applySemesterDataToForm(sem);
+      } else {
+        activateSemesterSetting(sem.id);
+      }
+    });
+    group.appendChild(btn);
+
+    if (!sem.is_active) {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "semester-pill-delete";
+      delBtn.textContent = "×";
+      delBtn.setAttribute("aria-label", `刪除學期 ${sem.semester_name}`);
+      delBtn.title = `刪除學期「${sem.semester_name}」`;
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        deleteSemesterSetting(sem);
+      });
+      group.appendChild(delBtn);
+    }
+
+    listEl.appendChild(group);
+  });
+}
+
+async function activateSemesterSetting(semesterId) {
+  try {
+    const res = await fetch(getCourseSemesterApiUrl(`/${semesterId}/activate`), {
+      method: "PATCH",
+      headers: getAdminHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      handleAdminAuthExpired(data.detail || "登入憑證無效或已過期，請重新登入。");
+      return;
+    }
+    if (!res.ok) throw new Error(data.detail || "切換學期失敗");
+
+    savedSemesters = Array.isArray(data.semesters) ? data.semesters : savedSemesters;
+    applySemesterDataToForm(data);
+    renderSavedSemestersList();
+    broadcastSemesterSetting(data);
+    showSemesterSettingsMessage(data.message || `已切換至「${data.semester_name}」`, true);
+  } catch (err) {
+    showSemesterSettingsMessage(err.message || "切換學期失敗。", false);
+  }
+}
+
+async function deleteSemesterSetting(sem) {
+  const confirmed = await window.showConfirmModal({
+    title: "確認刪除學期設定",
+    message: `確定要刪除「${sem.semester_name}」（${sem.start_date} 起，共 ${sem.total_weeks} 週）嗎？`,
+    confirmText: "確認刪除",
+    cancelText: "取消",
+    variant: "danger",
+    badgeText: "!",
+  });
+  if (!confirmed) return;
+
+  try {
+    const res = await fetch(getCourseSemesterApiUrl(`/${sem.id}`), {
+      method: "DELETE",
+      headers: getAdminHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      handleAdminAuthExpired(data.detail || "登入憑證無效或已過期，請重新登入。");
+      return;
+    }
+    if (!res.ok) throw new Error(data.detail || "刪除學期設定失敗");
+
+    savedSemesters = Array.isArray(data.semesters) ? data.semesters : savedSemesters.filter((s) => s.id !== sem.id);
+    renderSavedSemestersList();
+    const activeSem = savedSemesters.find((s) => s.is_active) || savedSemesters[0];
+    if (activeSem) broadcastSemesterSetting({ ...activeSem, semesters: savedSemesters });
+    showSemesterSettingsMessage(data.message || `已刪除學期「${sem.semester_name}」`, true);
+  } catch (err) {
+    showSemesterSettingsMessage(err.message || "刪除學期設定失敗。", false);
+  }
+}
+
 async function loadSemesterSettingsForm() {
   const activeUser = getStoredUser();
   if (activeUser?.role !== "admin") return;
   try {
-    const courseApiUrl = `${window.location.protocol === "file:" ? "http://127.0.0.1:8000/api" : "/api"}/courses/semester-settings`;
-    const res = await fetch(courseApiUrl, { headers: getAdminHeaders() });
+    const res = await fetch(getCourseSemesterApiUrl(), { headers: getAdminHeaders() });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || "無法讀取學期週次設定");
-    const nameEl = document.getElementById("semester-name-input");
-    const dateEl = document.getElementById("semester-start-date-input");
-    const weeksEl = document.getElementById("semester-total-weeks-input");
-    if (nameEl && data.semester_name) nameEl.value = data.semester_name;
-    if (dateEl && data.start_date) dateEl.value = data.start_date;
-    if (weeksEl && data.total_weeks != null) weeksEl.value = String(data.total_weeks);
-    renderSemesterWeeksList();
+    savedSemesters = Array.isArray(data.semesters) ? data.semesters : [];
+    applySemesterDataToForm(data);
+    renderSavedSemestersList();
   } catch (err) {
+    renderSavedSemestersList();
     renderSemesterWeeksList();
     showSemesterSettingsMessage(err.message || "無法讀取學期週次設定。", false);
   }
 }
 
-function alignSemesterDateToSunday(dateInput) {
-  if (!dateInput || !dateInput.value) return;
-  const [y, m, d] = dateInput.value.split("-").map(Number);
-  const dt = new Date(y, m - 1, d);
-  if (Number.isNaN(dt.valueOf()) || dt.getDay() === 0) return;
-  dt.setDate(dt.getDate() - dt.getDay());
-  const aligned = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-  dateInput.value = aligned;
-  showSemesterSettingsMessage(`已自動對齊該週週日：${aligned}（每週區間為週日至週六）`, true);
+function alignSemesterDateToSunday(dateInput, { showErrorOnInvalid = false } = {}) {
+  if (!dateInput) return null;
+  const raw = String(dateInput.value || "").trim();
+  if (!raw) return null;
+
+  const parsed = parseFlexibleDate(raw);
+  if (!parsed) {
+    if (showErrorOnInvalid) {
+      showSemesterSettingsMessage("請輸入正確的日期格式（例如 2027/02/21）", false);
+    }
+    return null;
+  }
+
+  const dt = new Date(parsed.date.getTime());
+  const nativeDateEl = document.getElementById("semester-start-date-native");
+  if (dt.getDay() !== 0) {
+    dt.setDate(dt.getDate() - dt.getDay());
+    const alignedIso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+    const alignedSlash = `${dt.getFullYear()}/${String(dt.getMonth() + 1).padStart(2, "0")}/${String(dt.getDate()).padStart(2, "0")}`;
+    dateInput.value = alignedSlash;
+    if (nativeDateEl) nativeDateEl.value = alignedIso;
+    showSemesterSettingsMessage(`已自動對齊該週週日：${alignedSlash}（每週區間為週日至週六）`, true);
+    return alignedIso;
+  }
+
+  dateInput.value = parsed.slash;
+  if (nativeDateEl) nativeDateEl.value = parsed.iso;
+  return parsed.iso;
 }
 
-document.getElementById("semester-start-date-input")?.addEventListener("change", (e) => {
-  alignSemesterDateToSunday(e.target);
+const semesterDateTextInput = document.getElementById("semester-start-date-input");
+const semesterDateNativeInput = document.getElementById("semester-start-date-native");
+const semesterDatePickerBtn = document.getElementById("semester-start-date-picker-btn");
+
+semesterDateTextInput?.addEventListener("blur", (e) => {
+  alignSemesterDateToSunday(e.target, { showErrorOnInvalid: true });
   renderSemesterWeeksList();
+});
+
+semesterDateTextInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    alignSemesterDateToSunday(e.target, { showErrorOnInvalid: true });
+    renderSemesterWeeksList();
+  }
+});
+
+semesterDatePickerBtn?.addEventListener("click", () => {
+  if (!semesterDateNativeInput) return;
+  const parsed = parseFlexibleDate(semesterDateTextInput?.value);
+  if (parsed) semesterDateNativeInput.value = parsed.iso;
+  if (typeof semesterDateNativeInput.showPicker === "function") {
+    semesterDateNativeInput.showPicker();
+  } else {
+    semesterDateNativeInput.click();
+  }
+});
+
+semesterDateNativeInput?.addEventListener("change", (e) => {
+  if (semesterDateTextInput && e.target.value) {
+    semesterDateTextInput.value = e.target.value;
+    alignSemesterDateToSunday(semesterDateTextInput, { showErrorOnInvalid: true });
+    renderSemesterWeeksList();
+  }
 });
 
 ["semester-name-input", "semester-start-date-input", "semester-total-weeks-input"].forEach((id) => {
@@ -919,17 +1142,20 @@ document.getElementById("semester-start-date-input")?.addEventListener("change",
 document.getElementById("semester-settings-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const semesterName = document.getElementById("semester-name-input")?.value.trim() || "";
-  const startDate = document.getElementById("semester-start-date-input")?.value || "";
+  const rawStartDate = document.getElementById("semester-start-date-input")?.value || "";
   const totalWeeks = Number(document.getElementById("semester-total-weeks-input")?.value || 18);
 
   if (!semesterName) {
     showSemesterSettingsMessage("請輸入學期名稱。", false);
     return;
   }
-  if (!startDate) {
-    showSemesterSettingsMessage("請選擇開學第一週起始日期（週日）。", false);
+  const parsedStart = parseFlexibleDate(rawStartDate);
+  if (!parsedStart) {
+    showSemesterSettingsMessage("請輸入正確的日期格式（例如 2027/02/21）", false);
     return;
   }
+  const alignedStartIso = alignSemesterDateToSunday(document.getElementById("semester-start-date-input"), { showErrorOnInvalid: true });
+  const startDate = alignedStartIso || parsedStart.iso;
   const parsedDate = new Date(`${startDate}T00:00:00`);
   if (Number.isNaN(parsedDate.valueOf()) || parsedDate.getDay() !== 0) {
     showSemesterSettingsMessage("開學第一週起始日期必須為星期日。", false);
@@ -969,23 +1195,10 @@ document.getElementById("semester-settings-form")?.addEventListener("submit", as
     if (!res.ok) {
       throw new Error(data.detail || "儲存學期週次設定失敗");
     }
-    const savedSetting = {
-      semester_name: data.semester_name,
-      start_date: data.start_date,
-      total_weeks: data.total_weeks,
-      updated_at: Date.now(),
-    };
-    try {
-      localStorage.setItem("ncnuSemesterSetting", JSON.stringify(savedSetting));
-    } catch (_) {}
-    const moduleFrame = document.getElementById("module-frame");
-    if (moduleFrame?.contentWindow) {
-      moduleFrame.contentWindow.postMessage(
-        { type: "ncnu:semester-updated", setting: savedSetting },
-        location.origin === "null" ? "*" : location.origin
-      );
-    }
-    renderSemesterWeeksList();
+    savedSemesters = Array.isArray(data.semesters) ? data.semesters : savedSemesters;
+    applySemesterDataToForm(data);
+    renderSavedSemestersList();
+    broadcastSemesterSetting(data);
     showSemesterSettingsMessage(data.message || "學期週次設定已儲存！", true);
   } catch (err) {
     showSemesterSettingsMessage(err.message || "儲存學期週次設定失敗。", false);

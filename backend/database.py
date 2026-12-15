@@ -137,9 +137,27 @@ def ensure_booking_review_columns(database_engine=None):
             connection.execute(
                 text(
                     """
+                    ALTER TABLE semester_settings
+                    ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT FALSE
+                    """
+                )
+            )
+            connection.execute(
+                text(
+                    """
                     UPDATE semester_settings
                     SET start_date = '2026-09-06'
                     WHERE start_date = '2026-09-07'
+                    """
+                )
+            )
+            connection.execute(
+                text(
+                    """
+                    UPDATE semester_settings
+                    SET is_active = TRUE
+                    WHERE id = (SELECT MIN(id) FROM semester_settings)
+                      AND NOT EXISTS (SELECT 1 FROM semester_settings WHERE is_active = TRUE)
                     """
                 )
             )
@@ -150,3 +168,19 @@ def ensure_booking_review_columns(database_engine=None):
                 connection.execute(
                     text(f"ALTER TABLE bookings ADD COLUMN {name} {column_type}")
                 )
+        if inspector.has_table("semester_settings"):
+            sem_cols = {column["name"] for column in inspector.get_columns("semester_settings")}
+            if "is_active" not in sem_cols:
+                connection.execute(
+                    text("ALTER TABLE semester_settings ADD COLUMN is_active BOOLEAN DEFAULT 0")
+                )
+            connection.execute(
+                text(
+                    """
+                    UPDATE semester_settings
+                    SET is_active = 1
+                    WHERE id = (SELECT MIN(id) FROM semester_settings)
+                      AND NOT EXISTS (SELECT 1 FROM semester_settings WHERE is_active = 1)
+                    """
+                )
+            )

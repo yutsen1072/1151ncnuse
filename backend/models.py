@@ -75,4 +75,5 @@ class SemesterSetting(SQLModel, table=True):
     semester_name: str = Field(default="115-1 學期", max_length=50)
     start_date: date = Field(default_factory=lambda: date(2026, 9, 6))
     total_weeks: int = Field(default=18)
+    is_active: bool = Field(default=False)
     updated_at: datetime = Field(default_factory=utc_now)
