@@ -33,6 +33,7 @@
   };
 
   let currentPage = "space";
+  let pendingBookingLocate = null;
   let pendingRoomSelection = null;
   let sessionUser = null;
   let sessionToken = null;
@@ -429,7 +430,21 @@
       frame.src = module.src;
     } else if (currentPage === "booking" && pendingRoomSelection) {
       sendRoomSelection();
+    } else if (currentPage === "booking" && pendingBookingLocate) {
+      sendPendingBookingLocate();
     }
+  }
+
+  function sendPendingBookingLocate() {
+    if (!pendingBookingLocate || currentPage !== "booking" || !frame.contentWindow) return;
+    frame.contentWindow.postMessage(
+      {
+        type: "ncnu:locate-booking-row",
+        bookingId: pendingBookingLocate.bookingId,
+      },
+      location.protocol === "file:" ? "*" : location.origin,
+    );
+    pendingBookingLocate = null;
   }
 
   function sendRoomSelection() {
@@ -576,6 +591,7 @@
 
   frame.addEventListener("load", () => {
     sendRoomSelection();
+    sendPendingBookingLocate();
     refreshReviewNotifications();
   });
   window.addEventListener("auth-state-changed", (event) => {
@@ -630,6 +646,13 @@
     ) {
       pendingRoomSelection = null;
       clearPendingBookingRoom();
+    } else if (event.data?.type === "ncnu:locate-booking") {
+      const bookingId = event.data.bookingId == null ? "" : String(event.data.bookingId).trim();
+      if (!bookingId) return;
+      pendingBookingLocate = { bookingId, timestamp: Date.now() };
+      currentPage = "booking";
+      if (!readUser()) openAuth();
+      updateView();
     } else if (event.data?.type === "ncnu:auth-required") {
       currentPage = "schedule";
       updateView();

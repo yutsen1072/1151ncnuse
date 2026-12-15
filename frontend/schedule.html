@@ -466,10 +466,10 @@
       box-sizing: border-box; z-index: 2; align-self: stretch; min-width: 0;
       margin: 4px; padding: 6px 8px; overflow: hidden;
       border-radius: 8px; border-left: 4px solid;
-      box-shadow: 0 1px 3px rgba(63, 60, 58, 0.12); line-height: 1.2; cursor: grab;
+      box-shadow: 0 1px 3px rgba(63, 60, 58, 0.12); line-height: 1.2; cursor: pointer;
       word-break: break-word; overflow-wrap: break-word;
     }
-    .period-event:active { cursor: grabbing; }
+    .period-event[draggable="true"]:active { cursor: grabbing; }
     .period-event-range {
       margin-bottom: 1px; font-size: 0.7rem; font-weight: 700; white-space: nowrap;
     }
@@ -498,9 +498,9 @@
     .period-event.schedule-booking {
       background: var(--booking-bg); border: 1.5px dashed var(--booking-accent);
       border-left: 4px dashed var(--booking-accent); color: var(--booking-text);
-      cursor: default;
+      cursor: pointer;
     }
-    .period-event.schedule-booking:active { cursor: default; }
+    .period-event.schedule-booking:active { cursor: pointer; }
     .period-event.schedule-conflict {
       background: #F9DFDD; border: 1px solid #E9C0BC;
       border-left: 4px solid #8F3D37; color: #8F3D37;
@@ -508,6 +508,14 @@
     .period-event.is-other-occupied,
     .month-event.is-other-occupied {
       opacity: 0.76;
+      cursor: pointer;
+    }
+    body.student-view .period-event,
+    body.student-view .period-event.schedule-booking,
+    body.student-view .period-event.schedule-booking:active,
+    body.student-view .period-event.is-other-occupied,
+    body.student-view .month-event,
+    body.student-view .month-event.is-other-occupied {
       cursor: default;
     }
     .calendar-actions {
@@ -620,6 +628,84 @@
     .course-hover-status.status-confirmed { background: #E6F0EB; color: #324A3E; }
     .course-hover-status.status-semester { background: #E6F0EB; color: #324A3E; }
     .course-hover-status.status-pending { background: #F9EED7; color: #7A5C29; }
+    .course-hover-hint {
+      margin-top: 7px;
+      padding-top: 5px;
+      border-top: 1px dashed #E2DDD5;
+      color: #7C7771;
+      font-size: 0.72rem;
+      line-height: 1.35;
+    }
+    @keyframes morandiRowFlash {
+      0% { background-color: #E3EDE6; }
+      28% { background-color: #F6EED3; }
+      60% { background-color: #E3EDE6; }
+      100% { background-color: transparent; }
+    }
+    tr.row-highlight-flash td {
+      animation: morandiRowFlash 2.2s ease-out;
+    }
+    .booking-detail-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 10000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(63, 60, 58, 0.35);
+      backdrop-filter: blur(2px);
+    }
+    .booking-detail-modal[hidden] { display: none; }
+    .booking-detail-card {
+      width: 100%;
+      max-width: 400px;
+      padding: 20px 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 18px 40px rgba(63, 60, 58, 0.22);
+    }
+    .booking-detail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .booking-detail-head h3 {
+      margin: 0;
+      font-size: 1.05rem;
+      color: var(--text);
+    }
+    .booking-detail-list {
+      display: grid;
+      gap: 10px;
+      margin: 0 0 18px;
+    }
+    .booking-detail-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #EFECE7;
+      font-size: 0.88rem;
+    }
+    .booking-detail-row:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+    .booking-detail-label {
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .booking-detail-value {
+      color: var(--text);
+      font-weight: 600;
+      text-align: right;
+      word-break: break-word;
+    }
     .month-grid {
       display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
       border-top: 1px solid var(--border); border-left: 1px solid var(--border);
@@ -641,7 +727,7 @@
     .month-event {
       min-width: 0; padding: 5px 6px; border-left: 3px solid;
       border-radius: 5px; line-height: 1.3; overflow-wrap: anywhere;
-      font-size: 0.76rem;
+      font-size: 0.76rem; cursor: pointer;
     }
     .month-event-name { font-weight: 600; }
     .month-event-meta { margin-top: 2px; font-size: 0.72rem; }
@@ -1038,6 +1124,32 @@
       </div>
       <div class="export-scope-actions">
         <button type="button" class="export-scope-cancel" id="exportScopeCancel">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="booking-detail-modal" id="bookingDetailModal" hidden role="dialog" aria-modal="true" aria-labelledby="bookingDetailTitle">
+    <div class="booking-detail-card">
+      <div class="booking-detail-head">
+        <h3 id="bookingDetailTitle">空間借用時段資訊</h3>
+        <span class="status-tag status-booking" id="bookingDetailStatus">已核准佔用中</span>
+      </div>
+      <div class="booking-detail-list">
+        <div class="booking-detail-row">
+          <span class="booking-detail-label">借用空間</span>
+          <span class="booking-detail-value" id="bookingDetailRoom">-</span>
+        </div>
+        <div class="booking-detail-row">
+          <span class="booking-detail-label">日期時段</span>
+          <span class="booking-detail-value" id="bookingDetailTime">-</span>
+        </div>
+        <div class="booking-detail-row">
+          <span class="booking-detail-label">借用事由</span>
+          <span class="booking-detail-value" id="bookingDetailPurpose">-</span>
+        </div>
+      </div>
+      <div class="export-scope-actions">
+        <button type="button" class="export-scope-cancel" id="bookingDetailClose">關閉</button>
       </div>
     </div>
   </div>

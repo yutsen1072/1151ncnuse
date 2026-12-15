@@ -113,12 +113,27 @@ def register(req: RegisterRequest, session: Session = Depends(get_session)):
         raise HTTPException(status_code=400, detail="電子信箱格式不正確，必須包含 @ 與有效網域")
 
     existing = session.exec(select(User).where(User.username == username)).first()
-    if existing:
+    if existing and existing.status != "rejected":
         raise HTTPException(status_code=400, detail="此帳號已被註冊")
     existing_email = session.exec(select(User).where(User.email == email)).first()
-    if existing_email:
+    if existing_email and existing_email.status != "rejected" and (not existing or existing_email.id != existing.id):
         raise HTTPException(status_code=400, detail="此電子信箱已被註冊")
-    
+
+    reapply_target = existing or existing_email
+    if reapply_target is not None:
+        if existing and existing_email and existing_email.id != existing.id:
+            session.delete(existing_email)
+        reapply_target.username = username
+        reapply_target.password_hash = pwd_context.hash(req.password)
+        reapply_target.name = name
+        reapply_target.email = email
+        reapply_target.role = req.role
+        reapply_target.status = "pending"
+        session.add(reapply_target)
+        session.commit()
+        session.refresh(reapply_target)
+        return {"message": "註冊申請已重新送出，請等待管理員審核", "user_id": reapply_target.id}
+
     new_user = User(
         username=username,
         password_hash=pwd_context.hash(req.password),
@@ -146,11 +161,11 @@ def login(req: LoginRequest, session: Session = Depends(get_session)):
     ).first()
     if not user or not pwd_context.verify(req.password, user.password_hash):
         raise HTTPException(status_code=401, detail="帳號或密碼錯誤")
-    if user.status != "active":
+    if user.status not in {"active", "approved"}:
         if user.status == "pending":
-            detail = "帳號待管理員核准，核准後即可登入"
+            detail = "管理員正在驗證中，請耐心等候審核通過後再登入。"
         elif user.status == "rejected":
-            detail = "帳號申請已退件，請聯絡管理員"
+            detail = "您的帳號申請已被退回，請重新註冊。"
         elif user.status == "suspended":
             detail = "此帳號已停用／凍結，請聯絡管理員"
         else:
@@ -233,6 +248,24 @@ def approve_user(
         session.refresh(user)
 
     return {"message": "帳號已核准", "user_id": user.id, "status": user.status}
+
+
+@router.patch("/users/{user_id}/reject")
+def reject_user(
+    user_id: int,
+    _admin: User = Depends(require_admin_account),
+    session: Session = Depends(get_session),
+):
+    user = session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="找不到此帳號")
+    if user.role == "admin":
+        raise HTTPException(status_code=400, detail="無法退回管理員帳號")
+    user.status = "rejected"
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    return {"message": "已退回帳號申請", "user_id": user.id, "status": user.status}
 
 
 @router.patch("/users/{user_id}/status")

@@ -134,8 +134,15 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("exportScopeModal")?.addEventListener("click", (event) => {
     if (event.target?.id === "exportScopeModal") closeExportScopeModal();
   });
+  document.getElementById("bookingDetailClose")?.addEventListener("click", closeBookingDetailModal);
+  document.getElementById("bookingDetailModal")?.addEventListener("click", (event) => {
+    if (event.target?.id === "bookingDetailModal") closeBookingDetailModal();
+  });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeExportScopeModal();
+    if (event.key === "Escape") {
+      closeExportScopeModal();
+      closeBookingDetailModal();
+    }
   });
   updateTimeFormatButton();
   renderWeekGrid();
@@ -1113,7 +1120,9 @@ function showCourseTooltip(item, pointerEvent) {
 
   const period = document.createElement("div");
   period.className = "course-hover-detail";
-  period.textContent = `${formatPeriodSpan(item.span)} (${startTime} - ${endTime})`;
+  period.textContent = item.span
+    ? `${formatPeriodSpan(item.span)} (${startTime} - ${endTime})`
+    : `${startTime} - ${endTime}`;
   tooltip.appendChild(period);
 
   const details = document.createElement("div");
@@ -1127,6 +1136,19 @@ function showCourseTooltip(item, pointerEvent) {
   statusLabel.className = `course-hover-status ${status.className}`;
   statusLabel.textContent = status.label;
   tooltip.appendChild(statusLabel);
+
+  if (currentUser?.role !== "student") {
+    const hint = document.createElement("div");
+    hint.className = "course-hover-hint";
+    if (isBooking) {
+      hint.textContent = canViewBookingRecord(event)
+        ? "點擊前往「空間與物品管理」檢視借用紀錄"
+        : "點擊檢視借用時段細節";
+    } else {
+      hint.textContent = "點擊檢視下方清單細節";
+    }
+    tooltip.appendChild(hint);
+  }
 
   tooltip.classList.add("is-visible");
   tooltip.setAttribute("aria-hidden", "false");
@@ -1363,6 +1385,145 @@ function getGridEventItems(dates) {
   return items;
 }
 
+function getEventBookingId(event) {
+  const props = event?.extendedProps || event || {};
+  const raw = props.booking_id ?? event?.booking_id ?? String(event?.id || "").replace(/^booking-/, "");
+  return raw != null && String(raw).trim() !== "" ? String(raw).trim() : "";
+}
+
+function canViewBookingRecord(event) {
+  if (!currentUser) return false;
+  if (currentUser.role === "admin") return true;
+  const props = event?.extendedProps || event || {};
+  if (props.is_own_booking === true || event?.is_own_booking === true) return true;
+  const ownerId = props.user_id ?? event?.user_id;
+  return ownerId != null && String(ownerId) === String(currentUser.id);
+}
+
+function highlightTableRow(row) {
+  if (!row) return;
+  row.classList.remove("row-highlight-flash");
+  void row.offsetWidth;
+  row.classList.add("row-highlight-flash");
+  clearTimeout(row._highlightTimer);
+  row._highlightTimer = setTimeout(() => {
+    row.classList.remove("row-highlight-flash");
+  }, 2200);
+}
+
+function findCourseRowInTable(courseId) {
+  const tbody = document.getElementById("course-table-body");
+  if (!tbody || !courseId) return null;
+  const escapedId = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+    ? CSS.escape(courseId)
+    : courseId.replace(/"/g, '\\"');
+  const direct = tbody.querySelector(`tr[data-course-id="${escapedId}"]`);
+  if (direct) return direct;
+  const groupedRows = tbody.querySelectorAll("tr[data-course-ids]");
+  for (const row of groupedRows) {
+    const ids = (row.dataset.courseIds || "").split(",");
+    if (ids.includes(courseId)) return row;
+  }
+  return null;
+}
+
+function locateCourseInTable(event) {
+  const courseId = String(event?.id ?? "").trim();
+  if (!courseId) return;
+
+  let targetRow = findCourseRowInTable(courseId);
+  if (!targetRow && activeTableStatusFilter !== "all") {
+    setTableStatusFilter("all");
+    targetRow = findCourseRowInTable(courseId);
+  }
+
+  if (!targetRow) {
+    if (currentUser?.role === "teacher" && isOtherOccupiedEvent(event)) {
+      showToast("此為其他教師的已排定課程，未列入您的個人排課清單。");
+    } else {
+      showToast("目前清單中找不到對應的課程紀錄。", true);
+    }
+    return;
+  }
+
+  targetRow.scrollIntoView({ behavior: "smooth", block: "center" });
+  highlightTableRow(targetRow);
+}
+
+function openBookingDetailModal(event) {
+  const modal = document.getElementById("bookingDetailModal");
+  if (!modal) return;
+  const props = event?.extendedProps || event || {};
+  const { room } = getEventText(event);
+  const rawPurpose = props.purpose || event?.purpose || "未命名活動";
+  const match = rawPurpose.match(/^(.*)（借用人：(.+?)\s*\/\s*(.+)）$/);
+  const cleanPurpose = match ? match[1] : rawPurpose;
+  const dateStr = getEventDate(event) || "未定日期";
+  const startTime = getEventClock(event, "start");
+  const endTime = getEventClock(event, "end");
+  const span = getEventPeriodSpan(event);
+  const timeText = span
+    ? `${dateStr} ${formatPeriodSpan(span)}（${startTime} - ${endTime}）`
+    : `${dateStr} ${startTime} - ${endTime}`;
+
+  document.getElementById("bookingDetailRoom").textContent = room || "未定教室";
+  document.getElementById("bookingDetailTime").textContent = timeText;
+  document.getElementById("bookingDetailPurpose").textContent = cleanPurpose || "空間借用";
+  document.getElementById("bookingDetailStatus").textContent = "已核准佔用中";
+  modal.hidden = false;
+}
+
+function closeBookingDetailModal() {
+  const modal = document.getElementById("bookingDetailModal");
+  if (modal) modal.hidden = true;
+}
+
+function handleCalendarEventClick(event) {
+  if (!event || currentUser?.role === "student") return;
+  hideCourseTooltip();
+  if (isBookingEvent(event)) {
+    const bookingId = getEventBookingId(event);
+    if (canViewBookingRecord(event) && bookingId) {
+      if (window.parent !== window) {
+        window.parent.postMessage(
+          { type: "ncnu:locate-booking", bookingId },
+          location.origin === "null" ? "*" : location.origin
+        );
+      } else {
+        window.location.href = `booking.html?locateBookingId=${encodeURIComponent(bookingId)}`;
+      }
+    } else {
+      openBookingDetailModal(event);
+    }
+    return;
+  }
+  locateCourseInTable(event);
+}
+
+function bindCalendarCardInteractions(card, event) {
+  let isDraggingCard = false;
+  if (currentUser.role === "admin" && !isBookingEvent(event)) {
+    card.draggable = true;
+    card.addEventListener("dragstart", (dragEvent) => {
+      isDraggingCard = true;
+      hideCourseTooltip();
+      dragEvent.dataTransfer.setData("text/plain", String(event.id));
+      dragEvent.dataTransfer.effectAllowed = "move";
+    });
+    card.addEventListener("dragend", () => {
+      setTimeout(() => {
+        isDraggingCard = false;
+      }, 50);
+    });
+  }
+  if (currentUser?.role === "student") return;
+  card.addEventListener("click", (clickEvent) => {
+    if (isDraggingCard) return;
+    clickEvent.stopPropagation();
+    handleCalendarEventClick(event);
+  });
+}
+
 function createPeriodEventCard(item, colorMap = null) {
   const event = item.event;
   const { isBooking, name: eventName, room, teacher } = getEventText(event);
@@ -1405,13 +1566,7 @@ function createPeriodEventCard(item, colorMap = null) {
   card.addEventListener("mousemove", positionCourseTooltip);
   card.addEventListener("mouseleave", hideCourseTooltip);
 
-  if (currentUser.role === "admin" && !isBooking) {
-    card.draggable = true;
-    card.addEventListener("dragstart", (dragEvent) => {
-      dragEvent.dataTransfer.setData("text/plain", String(event.id));
-      dragEvent.dataTransfer.effectAllowed = "move";
-    });
-  }
+  bindCalendarCardInteractions(card, event);
   return card;
 }
 
@@ -1498,13 +1653,13 @@ function createMonthEventCard(event, colorMap = null) {
   meta.textContent = isMasked ? room : [room, !isBooking && teacher].filter(Boolean).join(" · ");
   card.appendChild(meta);
 
-  if (currentUser.role === "admin" && !isBooking) {
-    card.draggable = true;
-    card.addEventListener("dragstart", (dragEvent) => {
-      dragEvent.dataTransfer.setData("text/plain", String(event.id));
-      dragEvent.dataTransfer.effectAllowed = "move";
-    });
-  }
+  card.addEventListener("mouseenter", (pointerEvent) => {
+    showCourseTooltip({ event, span: getEventPeriodSpan(event) }, pointerEvent);
+  });
+  card.addEventListener("mousemove", positionCourseTooltip);
+  card.addEventListener("mouseleave", hideCourseTooltip);
+
+  bindCalendarCardInteractions(card, event);
   return card;
 }
 
@@ -2006,6 +2161,8 @@ function renderCourseTable(items) {
     row.className = "row-course";
 
     if (isBookingEvent(item)) {
+      const bookingId = getEventBookingId(item);
+      if (bookingId) row.dataset.bookingId = bookingId;
       const bookingDetails = getBookingCardDetails(item);
       const typeCell = document.createElement("td");
       typeCell.textContent = item.booking_code || "空間借用";
@@ -2036,6 +2193,11 @@ function renderCourseTable(items) {
       row.append(typeCell, nameCell, personCell, roomCell, dateCell, statusCell, actionCell);
       tbody.appendChild(row);
       return;
+    }
+
+    row.dataset.courseId = String(item.id);
+    if (Array.isArray(item.ids) && item.ids.length > 0) {
+      row.dataset.courseIds = item.ids.map((id) => String(id)).join(",");
     }
 
     const typeCell = document.createElement("td");

@@ -47,10 +47,15 @@
             <span>身分</span><strong id="borrower-role"></strong>
           </div>
 
-          <div class="grid">
+          <div class="grid booking-time-grid">
             <div class="field">
               <label for="room">借用空間 / 教室</label>
-              <select id="room" required></select>
+              <div class="select-wrapper">
+                <select id="room" class="modern-select" required></select>
+                <svg class="select-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M4 6L8 10L12 6" stroke="#6B706E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
             </div>
             <div class="field">
               <label for="bdate">借用日期</label>
@@ -84,9 +89,14 @@
           <div class="grid purpose-grid">
             <div class="field">
               <label for="purposeSelect">借用事由（選擇課程）</label>
-              <select id="purposeSelect" required>
-                <option value="">請先登入或選擇課程</option>
-              </select>
+              <div class="select-wrapper">
+                <select id="purposeSelect" class="modern-select" required>
+                  <option value="">請先登入或選擇課程</option>
+                </select>
+                <svg class="select-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M4 6L8 10L12 6" stroke="#6B706E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
             </div>
 
             <div class="field hidden" id="customPurposeWrap">

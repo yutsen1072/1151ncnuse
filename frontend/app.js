@@ -72,7 +72,27 @@ function showMessage(text, isSuccess) {
   const msgBox = document.getElementById("message");
   if (!msgBox) return;
   msgBox.style.display = "";
-  msgBox.textContent = text;
+  msgBox.replaceChildren();
+  const msgText = document.createElement("div");
+  msgText.textContent = text;
+  msgBox.appendChild(msgText);
+
+  if (!isSuccess && String(text || "").includes("已退回")) {
+    const shortcutBtn = document.createElement("button");
+    shortcutBtn.type = "button";
+    shortcutBtn.className = "msg-shortcut-btn";
+    shortcutBtn.textContent = "前往重新註冊 →";
+    shortcutBtn.addEventListener("click", () => {
+      const loginUsername = document.getElementById("login-username")?.value.trim() || "";
+      switchTab("register");
+      const regUsername = document.getElementById("reg-username");
+      if (regUsername && loginUsername && !regUsername.value) {
+        regUsername.value = loginUsername;
+      }
+    });
+    msgBox.appendChild(shortcutBtn);
+  }
+
   msgBox.className = isSuccess ? "msg-ok" : "msg-err";
   msgBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -376,12 +396,19 @@ function showPendingUsers(users) {
     row.appendChild(statusCell);
 
     const actionCell = document.createElement("td");
+    actionCell.style.display = "flex";
+    actionCell.style.gap = "6px";
     const approveButton = document.createElement("button");
     approveButton.type = "button";
     approveButton.className = "button-primary";
     approveButton.textContent = "核准";
     approveButton.addEventListener("click", () => approveUser(user.id, approveButton));
-    actionCell.appendChild(approveButton);
+    const rejectButton = document.createElement("button");
+    rejectButton.type = "button";
+    rejectButton.className = "admin-action-btn admin-action-btn-delete";
+    rejectButton.textContent = "退回";
+    rejectButton.addEventListener("click", () => rejectUser(user.id, rejectButton));
+    actionCell.append(approveButton, rejectButton);
     row.appendChild(actionCell);
     tableBody.appendChild(row);
   });
@@ -539,6 +566,39 @@ async function checkPendingRegistrationModal({ isInitialLogin = false } = {}) {
       return;
     }
     console.warn("檢查待審核帳號通知失敗:", error);
+  }
+}
+
+async function rejectUser(userId, button) {
+  const confirmed = await window.showConfirmModal({
+    title: "確認退回帳號申請",
+    message: "確定要退回此帳號申請嗎？退回後該使用者可重新註冊。",
+    confirmText: "確認退回",
+    cancelText: "取消",
+    variant: "danger",
+    badgeText: "!",
+  });
+  if (!confirmed) return;
+  button.disabled = true;
+  try {
+    const response = await fetch(`${API_BASE}/users/${encodeURIComponent(userId)}/reject`, {
+      method: "PATCH",
+      headers: getAdminHeaders(),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      handleAdminAuthExpired(data.detail || "登入憑證無效或已過期，請重新登入。");
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(data.detail || `退回失敗 (${response.status})`);
+    }
+    showAdminMessage(data.message || "已退回帳號申請。", true);
+    await Promise.all([loadPendingUsers(), loadAllUsers()]);
+  } catch (error) {
+    showAdminMessage(error.message || "退回帳號失敗，請稍後再試。", false);
+  } finally {
+    button.disabled = false;
   }
 }
 

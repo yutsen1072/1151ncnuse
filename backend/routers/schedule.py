@@ -356,6 +356,7 @@ def get_courses(
             "classNames": ["schedule-booking"],
             "editable": False,       # 空間借用不可在排課日曆直接拖曳
             "is_booking": True,      # 標記為空間借用，避免混入下方課程管理表格
+            "is_own_booking": viewer is not None and b.user_id == viewer.id,
         })
 
     return result

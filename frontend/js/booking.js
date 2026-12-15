@@ -12,6 +12,7 @@ let activeBookingStatusFilter = "all";
 let availabilityRequestSequence = 0;
 let equipmentRequestSequence = 0;
 let allBookingsCache = [];
+let pendingLocateBookingId = new URLSearchParams(window.location.search).get("locateBookingId") || null;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -906,7 +907,7 @@ function renderBookingsTable() {
       const displayCode = b.booking_code || `#${b.id}`;
 
       return `
-        <tr>
+        <tr data-booking-id="${escapeHtml(b.id)}">
           <td>
             <div class="booking-code-pill">${escapeHtml(displayCode)}</div>
             <div class="booking-id-sub">#${b.id}</div>
@@ -926,10 +927,59 @@ function renderBookingsTable() {
     .join("");
 }
 
+function highlightBookingRow(row) {
+  if (!row) return;
+  row.classList.remove("row-highlight-flash");
+  void row.offsetWidth;
+  row.classList.add("row-highlight-flash");
+  clearTimeout(row._highlightTimer);
+  row._highlightTimer = setTimeout(() => {
+    row.classList.remove("row-highlight-flash");
+  }, 2200);
+}
+
+function locateAndHighlightBookingRow() {
+  if (!pendingLocateBookingId) return;
+  const tbody = document.getElementById("tb");
+  if (!tbody) return;
+  const targetId = String(pendingLocateBookingId).trim();
+  if (!targetId) {
+    pendingLocateBookingId = null;
+    return;
+  }
+
+  const escapedId = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+    ? CSS.escape(targetId)
+    : targetId.replace(/"/g, '\\"');
+  let targetRow = tbody.querySelector(`tr[data-booking-id="${escapedId}"]`);
+  if (!targetRow) {
+    const searchInput = document.getElementById("booking-code-search");
+    let resetNeeded = false;
+    if (searchInput && searchInput.value.trim()) {
+      searchInput.value = "";
+      resetNeeded = true;
+    }
+    if (activeBookingStatusFilter !== "all") {
+      setBookingStatusFilter("all");
+      resetNeeded = false;
+    } else if (resetNeeded) {
+      renderBookingsTable();
+    }
+    targetRow = tbody.querySelector(`tr[data-booking-id="${escapedId}"]`);
+  }
+
+  if (targetRow) {
+    pendingLocateBookingId = null;
+    targetRow.scrollIntoView({ behavior: "smooth", block: "center" });
+    highlightBookingRow(targetRow);
+  }
+}
+
 async function loadBookings() {
   const res = await apiFetch(BOOKING_API);
   allBookingsCache = Array.isArray(res) ? res : res.data || res.bookings || [];
   renderBookingsTable();
+  locateAndHighlightBookingRow();
 }
 
 async function handleDeleteBooking(bookingId) {
@@ -1175,6 +1225,13 @@ window.addEventListener("message", (event) => {
     };
     savePendingBookingRoom(pendingRoomSelection);
     applyPendingBookingAndUser();
+  } else if (event.data?.type === "ncnu:locate-booking-row") {
+    const bookingId = event.data.bookingId == null ? "" : String(event.data.bookingId).trim();
+    if (!bookingId) return;
+    pendingLocateBookingId = bookingId;
+    if (allBookingsCache.length > 0) {
+      locateAndHighlightBookingRow();
+    }
   }
 });
 
