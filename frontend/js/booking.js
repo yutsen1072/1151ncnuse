@@ -787,7 +787,7 @@ async function refreshEquipmentAvailability() {
   const container = document.getElementById("items");
   if (!container || !currentUser) return;
 
-  const bdate = document.getElementById("bdate")?.value || new Date().toISOString().slice(0, 10);
+  const bdate = document.getElementById("bdate")?.value || getTaipeiTodayDateString();
   const stime = normalizeTimeTo24Hour(document.getElementById("stime")?.value);
   const etime = normalizeTimeTo24Hour(document.getElementById("etime")?.value);
 
@@ -813,7 +813,7 @@ async function initBookingData() {
   try {
     const bdateEl = document.getElementById("bdate");
     if (bdateEl && !bdateEl.value) {
-      bdateEl.value = new Date().toISOString().slice(0, 10);
+      bdateEl.value = getTaipeiTodayDateString();
     }
 
     const [cs, crs] = await Promise.all([
@@ -1312,9 +1312,12 @@ async function handleAction(id, kind, action) {
     } else {
       setMsg("操作成功！");
     }
-    await loadBookings();
-    await loadWeeklySchedule();
-    await refreshEquipmentAvailability();
+    await Promise.all([
+      loadBookings(),
+      loadWeeklySchedule(),
+      refreshRoomAvailability(),
+      refreshEquipmentAvailability(),
+    ]);
   } catch (err) {
     setMsg(`操作失敗：${err.message}`, true);
   }

@@ -244,6 +244,15 @@ def check_classroom_conflicts(
     return conflicts
 
 
+def is_booking_inactive_for_stock(booking_date: date, end_time: time, status: str) -> bool:
+    normalized = str(status or "").lower()
+    if normalized in ("returned", "completed", "rejected", "cancelled", "expired", "no_show", "overdue_unclaimed"):
+        return True
+    if normalized in ("pending", "approved") and booking_date is not None and end_time is not None:
+        return datetime.combine(booking_date, end_time) <= current_taiwan_naive()
+    return False
+
+
 def check_equipment_availability(
     db: Session,
     target_date: date,
@@ -260,10 +269,12 @@ def check_equipment_availability(
         SELECT b.id, b.booking_date, b.start_time, b.end_time, b.status, bi.item_id, bi.quantity
         FROM bookings b
         JOIN booking_items bi ON bi.booking_id = b.id
-        WHERE b.booking_date = :bdate
-          AND b.status IN ('approved', 'borrowed', 'checked_out')
-          AND b.returned_at IS NULL
+        WHERE b.returned_at IS NULL
           AND bi.item_id = ANY(:item_ids)
+          AND (
+            (b.booking_date = :bdate AND b.status IN ('pending', 'approved', 'borrowed', 'checked_out'))
+            OR (b.booking_date < :bdate AND b.status IN ('borrowed', 'checked_out'))
+          )
     """
     params: dict = {
         "bdate": target_date,
@@ -277,11 +288,11 @@ def check_equipment_availability(
 
     reserved_qty: dict[int, int] = {}
     for row in overlapping_rows:
-        if is_booking_no_show(row["booking_date"], row["end_time"], row["status"]):
+        if is_booking_inactive_for_stock(row["booking_date"], row["end_time"], row["status"]):
             continue
-        if has_time_overlap(start_t, end_t, row["start_time"], row["end_time"]):
+        if row["booking_date"] < target_date or has_time_overlap(start_t, end_t, row["start_time"], row["end_time"]):
             iid = row["item_id"]
-            reserved_qty[iid] = reserved_qty.get(iid, 0) + row["quantity"]
+            reserved_qty[iid] = reserved_qty.get(iid, 0) + int(row["quantity"] or 0)
 
     for item_id, req_qty in merged_items.items():
         eq = db.execute(
@@ -407,7 +418,7 @@ def list_equipment_items(
     db: Session = Depends(get_db),
 ):
     sync_expired_bookings(db)
-    target_date = booking_date or date.today()
+    target_date = booking_date or datetime.now(ZoneInfo("Asia/Taipei")).date()
     items = db.execute(
         text("SELECT id, name, total_stock FROM equipment_items ORDER BY id ASC")
     ).mappings().all()
@@ -418,9 +429,11 @@ def list_equipment_items(
             SELECT b.booking_date, b.start_time, b.end_time, b.status, bi.item_id, bi.quantity
             FROM bookings b
             JOIN booking_items bi ON bi.booking_id = b.id
-            WHERE b.booking_date = :bdate
-              AND b.status IN ('approved', 'borrowed', 'checked_out')
-              AND b.returned_at IS NULL
+            WHERE b.returned_at IS NULL
+              AND (
+                (b.booking_date = :bdate AND b.status IN ('pending', 'approved', 'borrowed', 'checked_out'))
+                OR (b.booking_date < :bdate AND b.status IN ('borrowed', 'checked_out'))
+              )
             """
         ),
         {"bdate": target_date},
@@ -429,12 +442,13 @@ def list_equipment_items(
     filter_by_time = start_time is not None and end_time is not None and start_time < end_time
     occupied_map: dict[int, int] = {}
     for row in booking_rows:
-        if is_booking_no_show(row["booking_date"], row["end_time"], row["status"]):
+        if is_booking_inactive_for_stock(row["booking_date"], row["end_time"], row["status"]):
             continue
-        if filter_by_time and not has_time_overlap(start_time, end_time, row["start_time"], row["end_time"]):
-            continue
+        if row["booking_date"] == target_date and filter_by_time:
+            if not has_time_overlap(start_time, end_time, row["start_time"], row["end_time"]):
+                continue
         iid = row["item_id"]
-        occupied_map[iid] = occupied_map.get(iid, 0) + (row["quantity"] or 0)
+        occupied_map[iid] = occupied_map.get(iid, 0) + int(row["quantity"] or 0)
 
     result = []
     for eq in items:
