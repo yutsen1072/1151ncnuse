@@ -9,6 +9,7 @@ let currentToken = null;
 let pendingRoomSelection = null;
 let weeklyRequestSequence = 0;
 let activeBookingStatusFilter = "all";
+let activeBookingSort = "created_desc";
 let availabilityRequestSequence = 0;
 let equipmentRequestSequence = 0;
 let allBookingsCache = [];
@@ -1028,13 +1029,95 @@ function positionBookingStatusMenu() {
   menu.style.top = `${Math.max(edge, top)}px`;
 }
 
+const BOOKING_SORT_LABELS = {
+  created_desc: "時段",
+  booking_asc: "時段（由近到遠）",
+  booking_desc: "時段（由遠到近）",
+};
+
+function compareBookingsBySort(left, right, sortMode = activeBookingSort) {
+  if (sortMode === "booking_asc" || sortMode === "booking_desc") {
+    const dir = sortMode === "booking_asc" ? 1 : -1;
+    const leftKey = `${left?.booking_date || ""} ${String(left?.start_time || "").slice(0, 8)}`;
+    const rightKey = `${right?.booking_date || ""} ${String(right?.start_time || "").slice(0, 8)}`;
+    const cmp = leftKey.localeCompare(rightKey);
+    if (cmp !== 0) return cmp * dir;
+    const endCmp = String(left?.end_time || "").localeCompare(String(right?.end_time || ""));
+    if (endCmp !== 0) return endCmp * dir;
+    return (Number(right?.id) || 0) - (Number(left?.id) || 0);
+  }
+
+  const leftCreated = parseUtcTimestamp(left?.created_at)?.getTime() ?? 0;
+  const rightCreated = parseUtcTimestamp(right?.created_at)?.getTime() ?? 0;
+  if (rightCreated !== leftCreated) return rightCreated - leftCreated;
+  return (Number(right?.id) || 0) - (Number(left?.id) || 0);
+}
+
+function positionFloatingHeaderMenu(triggerId, menuId) {
+  const trigger = document.getElementById(triggerId);
+  const menu = document.getElementById(menuId);
+  if (!trigger || !menu) return;
+  const anchorRect = (trigger.closest("th") || trigger).getBoundingClientRect();
+  const triggerRect = trigger.getBoundingClientRect();
+  const menuWidth = menu.offsetWidth || 280;
+  const edge = 12;
+  let left = anchorRect.left;
+  if (left + menuWidth > window.innerWidth - edge) {
+    left = Math.max(edge, anchorRect.right - menuWidth);
+  }
+  const menuHeight = menu.offsetHeight || 280;
+  const top = Math.min(window.innerHeight - menuHeight - edge, triggerRect.bottom + 8);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${Math.max(edge, top)}px`;
+}
+
+function openBookingSortMenu() {
+  closeBookingStatusMenu();
+  const trigger = document.getElementById("booking-sort-trigger");
+  const menu = document.getElementById("booking-sort-menu");
+  if (!trigger || !menu) return;
+  menu.classList.remove("hidden");
+  trigger.setAttribute("aria-expanded", "true");
+  positionFloatingHeaderMenu("booking-sort-trigger", "booking-sort-menu");
+}
+
+function closeBookingSortMenu() {
+  const trigger = document.getElementById("booking-sort-trigger");
+  const menu = document.getElementById("booking-sort-menu");
+  if (!trigger || !menu) return;
+  menu.classList.add("hidden");
+  trigger.setAttribute("aria-expanded", "false");
+}
+
+function toggleBookingSortMenu() {
+  const menu = document.getElementById("booking-sort-menu");
+  if (!menu) return;
+  if (menu.classList.contains("hidden")) openBookingSortMenu();
+  else closeBookingSortMenu();
+}
+
+function setBookingSort(sortMode) {
+  activeBookingSort = sortMode || "created_desc";
+  const trigger = document.getElementById("booking-sort-trigger");
+  const label = document.getElementById("booking-sort-trigger-label");
+  if (label) label.textContent = BOOKING_SORT_LABELS[activeBookingSort] || "時段";
+  if (trigger) trigger.classList.toggle("is-filtered", activeBookingSort !== "created_desc");
+  document.querySelectorAll("#booking-sort-menu [data-booking-sort]").forEach((option) => {
+    const active = option.dataset.bookingSort === activeBookingSort;
+    option.classList.toggle("active", active);
+    option.setAttribute("aria-selected", String(active));
+  });
+  renderBookingsTable();
+}
+
 function openBookingStatusMenu() {
+  closeBookingSortMenu();
   const trigger = document.getElementById("booking-status-trigger");
   const menu = document.getElementById("booking-status-menu");
   if (!trigger || !menu) return;
   menu.classList.remove("hidden");
   trigger.setAttribute("aria-expanded", "true");
-  positionBookingStatusMenu();
+  positionFloatingHeaderMenu("booking-status-trigger", "booking-status-menu");
 }
 
 function closeBookingStatusMenu() {
@@ -1094,7 +1177,9 @@ function renderBookingsTable() {
     return;
   }
 
-  tbody.innerHTML = filtered
+  const sorted = [...filtered].sort((a, b) => compareBookingsBySort(a, b, activeBookingSort));
+
+  tbody.innerHTML = sorted
     .map((b) => {
       const effectiveStatus = getEffectiveBookingStatus(b);
       let actions = "-";
@@ -1444,6 +1529,16 @@ window.addEventListener("DOMContentLoaded", () => {
     if (input) input.value = "";
     setBookingStatusFilter("all");
   });
+  document.getElementById("booking-sort-trigger")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleBookingSortMenu();
+  });
+  document.querySelectorAll("#booking-sort-menu [data-booking-sort]").forEach((button) => {
+    button.addEventListener("click", () => {
+      setBookingSort(button.dataset.bookingSort || "created_desc");
+      closeBookingSortMenu();
+    });
+  });
   document.getElementById("booking-status-trigger")?.addEventListener("click", (event) => {
     event.stopPropagation();
     toggleBookingStatusMenu();
@@ -1455,16 +1550,26 @@ window.addEventListener("DOMContentLoaded", () => {
     });
   });
   document.addEventListener("click", (event) => {
-    const menu = document.getElementById("booking-status-menu");
-    const trigger = document.getElementById("booking-status-trigger");
-    if (!menu || menu.classList.contains("hidden")) return;
-    if (!menu.contains(event.target) && !trigger?.contains(event.target)) {
+    const statusMenu = document.getElementById("booking-status-menu");
+    const statusTrigger = document.getElementById("booking-status-trigger");
+    if (statusMenu && !statusMenu.classList.contains("hidden") && !statusMenu.contains(event.target) && !statusTrigger?.contains(event.target)) {
       closeBookingStatusMenu();
     }
+    const sortMenu = document.getElementById("booking-sort-menu");
+    const sortTrigger = document.getElementById("booking-sort-trigger");
+    if (sortMenu && !sortMenu.classList.contains("hidden") && !sortMenu.contains(event.target) && !sortTrigger?.contains(event.target)) {
+      closeBookingSortMenu();
+    }
   });
-  window.addEventListener("resize", closeBookingStatusMenu);
+  window.addEventListener("resize", () => {
+    closeBookingStatusMenu();
+    closeBookingSortMenu();
+  });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeBookingStatusMenu();
+    if (event.key === "Escape") {
+      closeBookingStatusMenu();
+      closeBookingSortMenu();
+    }
   });
 
   if (currentUser) {
