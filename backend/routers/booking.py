@@ -935,9 +935,9 @@ def review_booking(
         text(
             """
             UPDATE bookings
-            SET status = :new_status,
+            SET status = CAST(:new_status AS varchar),
                 admin_comment = :comment,
-                review_status = :new_status,
+                review_status = CAST(:new_status AS text),
                 reviewed_at = :reviewed_at,
                 review_note = :comment,
                 reject_reason = :reject_reason,
