@@ -931,12 +931,36 @@ function getEventText(event) {
   };
 }
 
+function isCurrentTeacherCourse(event) {
+  if (!currentUser || currentUser.role !== "teacher" || isBookingEvent(event)) return false;
+  const props = event.extendedProps || event;
+  const eventTeacherId = String(props.teacher_id ?? event.teacher_id ?? "").trim();
+  const userId = String(currentUser.id ?? "").trim();
+  const eventTeacherCode = String(
+    props.teacher_code ?? props.teacher_username ?? event.teacher_code ?? ""
+  ).trim();
+  const userCode = String(
+    currentUser.teacher_code ?? currentUser.username ?? ""
+  ).trim();
+  const eventTeacherName = String(props.teacher_name ?? event.teacher_name ?? "").trim();
+  const userName = String(currentUser.name ?? "").trim();
+
+  if (eventTeacherId && userId && eventTeacherId !== userId) return false;
+  if (eventTeacherCode && userCode && eventTeacherCode !== userCode) return false;
+  if (eventTeacherName && userName && eventTeacherName !== userName) return false;
+
+  return Boolean(
+    (eventTeacherId && userId && eventTeacherId === userId) ||
+    (eventTeacherCode && userCode && eventTeacherCode === userCode) ||
+    (eventTeacherName && userName && eventTeacherName === userName)
+  );
+}
+
 function isOtherOccupiedEvent(event) {
   if (!currentUser || currentUser.role === "admin") return false;
   if (isBookingEvent(event)) return true;
   if (currentUser.role === "teacher") {
-    const props = event.extendedProps || event;
-    return String(props.teacher_id ?? event.teacher_id ?? "") !== String(currentUser.id);
+    return !isCurrentTeacherCourse(event);
   }
   return false;
 }
@@ -994,6 +1018,22 @@ function isSemesterCourse(event) {
   return recurringDates.size > 1;
 }
 
+const TEACHER_OWN_CONFIRMED_COLORS = {
+  bg: "#DCE8E0",     // 淡鼠尾草綠實色背景
+  accent: "#4E7A5F", // 深綠左側線條
+  text: "#1F3D2B",   // 高對比深綠文字
+};
+
+const NON_GREEN_COURSE_PALETTE = [
+  { bg: "#DCE6F0", accent: "#7A9BB0", text: "#244254" }, // 柔和藍灰
+  { bg: "#F2E6D8", accent: "#B5A186", text: "#4A3B28" }, // 暖米棕
+  { bg: "#CBDCE8", accent: "#6F95B0", text: "#1F3A4D" }, // 灰藍調
+  { bg: "#DFD2C0", accent: "#9E8768", text: "#3E301E" }, // 暖卡其棕
+  { bg: "#B6CEDE", accent: "#557F9C", text: "#182E3D" }, // 深海藍
+  { bg: "#CEB99E", accent: "#876D4D", text: "#332514" }, // 焦糖可可棕
+  { bg: "#E2DDD5", accent: "#9C9182", text: "#3D362D" }, // 暖岩灰棕
+];
+
 const CONFIRMED_COURSE_PALETTE = [
   { bg: "#DCEAF2", accent: "#87AFC7", text: "#244254" }, // 淺霧藍
   { bg: "#DFECE5", accent: "#89A898", text: "#294537" }, // 淺鼠尾草綠
@@ -1027,30 +1067,33 @@ function hashCourseKey(key) {
 function getConfirmedCourseColors(event, colorMap = null) {
   const key = getCourseColorKey(event);
   if (colorMap && colorMap.has(key)) return colorMap.get(key);
-  return CONFIRMED_COURSE_PALETTE[hashCourseKey(key) % CONFIRMED_COURSE_PALETTE.length];
+  const palette = currentUser?.role === "teacher" ? NON_GREEN_COURSE_PALETTE : CONFIRMED_COURSE_PALETTE;
+  return palette[hashCourseKey(key) % palette.length];
 }
 
 function buildCourseColorMap(events) {
   const colorMap = new Map();
+  const palette = currentUser?.role === "teacher" ? NON_GREEN_COURSE_PALETTE : CONFIRMED_COURSE_PALETTE;
   let usedIndices = new Set();
 
   events.forEach((event) => {
     if (getEventText(event).isBooking || getNormalizedCourseStatus(event) !== "confirmed") return;
+    if (currentUser?.role === "teacher" && isCurrentTeacherCourse(event)) return;
     const key = getCourseColorKey(event);
     if (!key || colorMap.has(key)) return;
 
-    if (usedIndices.size >= CONFIRMED_COURSE_PALETTE.length) {
+    if (usedIndices.size >= palette.length) {
       usedIndices = new Set();
     }
 
-    let index = hashCourseKey(key) % CONFIRMED_COURSE_PALETTE.length;
-    for (let step = 0; step < CONFIRMED_COURSE_PALETTE.length; step += 1) {
+    let index = hashCourseKey(key) % palette.length;
+    for (let step = 0; step < palette.length; step += 1) {
       if (!usedIndices.has(index)) break;
-      index = (index + 1) % CONFIRMED_COURSE_PALETTE.length;
+      index = (index + 1) % palette.length;
     }
 
     usedIndices.add(index);
-    colorMap.set(key, CONFIRMED_COURSE_PALETTE[index]);
+    colorMap.set(key, palette[index]);
   });
 
   return colorMap;
@@ -1061,7 +1104,11 @@ function applyCalendarEventClasses(card, event, colorMap = null) {
   if (isBooking) card.classList.add("schedule-booking");
   else if (getNormalizedCourseStatus(event) === "confirmed") {
     card.classList.add(isSemesterCourse(event) ? "event-semester" : "status-confirmed");
-    const colors = getConfirmedCourseColors(event, colorMap);
+    const isTeacherOwn = isCurrentTeacherCourse(event);
+    const colors = isTeacherOwn
+      ? TEACHER_OWN_CONFIRMED_COLORS
+      : getConfirmedCourseColors(event, colorMap);
+    if (isTeacherOwn) card.classList.add("teacher-own-confirmed");
     card.style.setProperty("--course-bg", colors.bg);
     card.style.setProperty("--course-accent", colors.accent);
     card.style.setProperty("--course-text", colors.text);
