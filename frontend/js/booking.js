@@ -353,6 +353,13 @@ function setMsg(text, isError = false) {
   el.textContent = `${isError ? "⚠" : "✓"} ${cleanText}`;
 }
 
+function clearBookingErrorMsg() {
+  const el = document.getElementById("msg");
+  if (el && el.classList.contains("is-error")) {
+    setMsg("");
+  }
+}
+
 function renderAuthUI() {
   const infoEl = document.getElementById("userInfo");
   const logoutBtn = document.getElementById("logoutBtn");
@@ -874,8 +881,11 @@ async function initBookingData() {
   }
 }
 
+let isBookingSubmitting = false;
+
 async function handleBookingSubmit(e) {
   e.preventDefault();
+  if (isBookingSubmitting) return;
   if (!currentUser) {
     setMsg("請先登入帳號再送出預約。", true);
     return;
@@ -953,6 +963,10 @@ async function handleBookingSubmit(e) {
     items,
   };
 
+  const submitBtn = document.querySelector('#bookingForm button[type="submit"]');
+  isBookingSubmitting = true;
+  if (submitBtn) submitBtn.disabled = true;
+
   try {
     const created = await apiFetch(BOOKING_API, {
       method: "POST",
@@ -989,6 +1003,9 @@ async function handleBookingSubmit(e) {
     document.getElementById("tb")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (err) {
     setMsg(`預約失敗：${err.message}`, true);
+  } finally {
+    isBookingSubmitting = false;
+    if (submitBtn) submitBtn.disabled = !currentUser;
   }
 }
 
@@ -1196,7 +1213,7 @@ function renderBookingsTable() {
           actions = `<div class="action-group"><button type="button" onclick="handleAction(${b.id}, 'handover', 'return')">確認歸還</button></div>`;
         }
       } else if (isOwner && effectiveStatus === "pending") {
-        actions = `<div class="action-group"><button type="button" class="btn-delete-outline" onclick="handleDeleteBooking(${b.id})">刪除</button></div>`;
+        actions = `<div class="action-group"><button type="button" class="btn-delete-outline" onclick="handleCancelBooking(${b.id})">取消</button></div>`;
       }
 
       const itemsMarkup =
@@ -1310,20 +1327,20 @@ async function loadBookings() {
   locateAndHighlightBookingRow();
 }
 
-async function handleDeleteBooking(bookingId) {
+async function handleCancelBooking(bookingId) {
   const confirmed = await window.showConfirmModal({
-    title: "確認刪除借用申請",
-    message: "確定要刪除此筆待審核的借用申請嗎？刪除後將釋出所預約的空間與物品庫存。",
-    confirmText: "確認刪除",
-    cancelText: "取消",
+    title: "確認取消借用申請",
+    message: "確定要取消此筆待審核的借用申請嗎？取消後將保留紀錄並釋出所預約的空間與物品庫存。",
+    confirmText: "確認取消",
+    cancelText: "返回",
     variant: "danger",
     badgeText: "!",
   });
   if (!confirmed) return;
 
   try {
-    await apiFetch(`${BOOKING_API}/${bookingId}`, { method: "DELETE" });
-    setMsg("已刪除待審核借用申請");
+    await apiFetch(`${BOOKING_API}/${bookingId}/cancel`, { method: "PATCH" });
+    setMsg("已取消待審核借用申請");
     await Promise.all([
       loadBookings(),
       loadWeeklySchedule(),
@@ -1331,7 +1348,7 @@ async function handleDeleteBooking(bookingId) {
       refreshEquipmentAvailability(),
     ]);
   } catch (err) {
-    setMsg(err.message || "刪除失敗", true);
+    setMsg(err.message || "取消失敗", true);
   }
 }
 
@@ -1490,17 +1507,23 @@ window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("logoutBtn").addEventListener("click", handleLogout);
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
   document.getElementById("purposeSelect")?.addEventListener("change", syncCustomPurposeField);
-  document.getElementById("room").addEventListener("change", loadWeeklySchedule);
+  document.getElementById("room").addEventListener("change", () => {
+    clearBookingErrorMsg();
+    loadWeeklySchedule();
+  });
   document.getElementById("bdate").addEventListener("change", () => {
+    clearBookingErrorMsg();
     loadWeeklySchedule();
     refreshRoomAvailability();
     refreshEquipmentAvailability();
   });
   document.getElementById("stime").addEventListener("change", () => {
+    clearBookingErrorMsg();
     refreshRoomAvailability();
     refreshEquipmentAvailability();
   });
   document.getElementById("etime").addEventListener("change", () => {
+    clearBookingErrorMsg();
     refreshRoomAvailability();
     refreshEquipmentAvailability();
   });

@@ -966,6 +966,49 @@ def handover_booking(
     return serialize_booking_record(dict(updated))
 
 
+@router.patch("/{booking_id}/cancel")
+def cancel_booking(
+    booking_id: int,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    booking = db.execute(
+        text("SELECT * FROM bookings WHERE id = :bid"),
+        {"bid": booking_id},
+    ).mappings().first()
+    if not booking:
+        raise HTTPException(status_code=404, detail="找不到該筆借用紀錄")
+
+    if user.role != "admin" and booking["user_id"] != user.id:
+        raise HTTPException(status_code=403, detail="僅能取消本人的借用申請")
+
+    allowed_statuses = {"pending", "approved"} if user.role == "admin" else {"pending"}
+    if booking["status"] not in allowed_statuses:
+        detail_msg = (
+            f"目前狀態為「{booking['status']}」，僅待審核或已核准的借用單可取消"
+            if user.role == "admin"
+            else "僅能取消本人尚未審核的借用申請"
+        )
+        raise HTTPException(status_code=400, detail=detail_msg)
+
+    updated = db.execute(
+        text(
+            """
+            UPDATE bookings
+            SET status = 'cancelled',
+                review_status = 'cancelled',
+                reviewed_at = COALESCE(reviewed_at, :now_ts)
+            WHERE id = :bid
+            RETURNING *
+            """
+        ),
+        {"now_ts": datetime.now(timezone.utc), "bid": booking_id},
+    ).mappings().first()
+
+    db.commit()
+    return serialize_booking_record(dict(updated))
+
+
 @router.delete("/{booking_id}")
 def delete_booking(
     booking_id: int,
