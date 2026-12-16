@@ -1821,14 +1821,16 @@ function bindCalendarCardInteractions(card, event) {
             return;
           }
           try {
+            const siblings = findMultiWeekCourseSiblings(event);
+            const isMultiWeek = isMultiWeekCourse(event, siblings);
             const origStatus = getNormalizedCourseStatus(event);
-            if (origStatus === "pending") {
+            if (isMultiWeek || origStatus !== "pending") {
+              await promptAndSaveCourseMove(event, targetDate, droppedTarget.startTime, droppedTarget.endTime);
+            } else {
               await saveCourseMove(event, targetDate, droppedTarget.startTime, droppedTarget.endTime, {
                 skipConfirm: true,
                 moveMode: "single",
               });
-            } else {
-              await promptAndSaveCourseMove(event, targetDate, droppedTarget.startTime, droppedTarget.endTime);
             }
           } catch (err) {
             console.error("課程拖曳更新失敗", err);
@@ -2107,33 +2109,83 @@ async function moveCourseToDate(course, date) {
 function findMultiWeekCourseSiblings(course) {
   if (!course || isBookingEvent(course)) return [course].filter(Boolean);
   const props = course.extendedProps || course;
-  const courseCode = props.course_code || course.course_code;
+  const courseCode = String(props.course_code ?? course.course_code ?? "").trim();
+  const courseName = String(props.course_name ?? course.course_name ?? course.title ?? "").trim();
   const eventDate = getEventDate(course);
-  if (!courseCode || eventDate < SEMESTER_START_DATE || eventDate > SEMESTER_END_DATE) {
+  if ((!courseCode && !courseName) || !eventDate) {
     return [course];
   }
+
+  let rangeStart = SEMESTER_START_DATE;
+  let rangeEnd = SEMESTER_END_DATE;
+  const semMatch = typeof findMatchingSemesterForWeek === "function"
+    ? findMatchingSemesterForWeek(eventDate)
+    : null;
+  if (semMatch?.semester) {
+    rangeStart = semMatch.semester.start_date;
+    rangeEnd = typeof computeSemesterEndDate === "function"
+      ? computeSemesterEndDate(semMatch.semester.start_date, Number(semMatch.semester.total_weeks) || 18)
+      : SEMESTER_END_DATE;
+  } else if (eventDate < SEMESTER_START_DATE || eventDate > SEMESTER_END_DATE) {
+    const baseMs = Date.parse(`${eventDate}T00:00:00Z`);
+    if (Number.isFinite(baseMs)) {
+      rangeStart = new Date(baseMs - 140 * 86400000).toISOString().slice(0, 10);
+      rangeEnd = new Date(baseMs + 140 * 86400000).toISOString().slice(0, 10);
+    }
+  }
+
   const weekday = new Date(`${eventDate}T00:00:00`).getDay();
   const startTime = getEventClock(course, "start");
   const endTime = getEventClock(course, "end");
-  const teacherId = String(props.teacher_id ?? course.teacher_id ?? "");
-  const classroom = String(props.classroom_id ?? course.classroom_id ?? props.room_code ?? course.room_code ?? "");
+  const teacherId = String(props.teacher_id ?? course.teacher_id ?? "").trim();
+  const classroom = String(props.classroom_id ?? course.classroom_id ?? props.room_code ?? course.room_code ?? "").trim();
 
-  const siblings = scheduleEvents.filter((candidate) => {
+  const sameCourseSiblings = scheduleEvents.filter((candidate) => {
+    if (isBookingEvent(candidate)) return false;
     const cProps = candidate.extendedProps || candidate;
     const cDate = getEventDate(candidate);
-    if (isBookingEvent(candidate) ||
-        (cProps.course_code || candidate.course_code) !== courseCode ||
-        cDate < SEMESTER_START_DATE || cDate > SEMESTER_END_DATE ||
-        String(cProps.teacher_id ?? candidate.teacher_id ?? "") !== teacherId ||
-        String(cProps.classroom_id ?? candidate.classroom_id ?? cProps.room_code ?? candidate.room_code ?? "") !== classroom ||
-        getEventClock(candidate, "start") !== startTime ||
-        getEventClock(candidate, "end") !== endTime) {
+    if (!cDate || cDate < rangeStart || cDate > rangeEnd) return false;
+
+    const cCode = String(cProps.course_code ?? candidate.course_code ?? "").trim();
+    const cName = String(cProps.course_name ?? candidate.course_name ?? candidate.title ?? "").trim();
+    const sameCourse = courseCode ? (cCode === courseCode) : (cName === courseName);
+    if (!sameCourse) return false;
+
+    const cTeacherId = String(cProps.teacher_id ?? candidate.teacher_id ?? "").trim();
+    if (teacherId && cTeacherId && cTeacherId !== teacherId) return false;
+    return true;
+  });
+
+  const exactSiblings = sameCourseSiblings.filter((candidate) => {
+    const cProps = candidate.extendedProps || candidate;
+    const cDate = getEventDate(candidate);
+    const cRoom = String(cProps.classroom_id ?? candidate.classroom_id ?? cProps.room_code ?? candidate.room_code ?? "").trim();
+    if (classroom && cRoom && cRoom !== classroom) return false;
+    if (getEventClock(candidate, "start") !== startTime || getEventClock(candidate, "end") !== endTime) {
       return false;
     }
     return new Date(`${cDate}T00:00:00`).getDay() === weekday;
   });
 
-  return siblings.length > 1 ? siblings : [course];
+  if (exactSiblings.length > 1) return exactSiblings;
+  if (sameCourseSiblings.length > 1) return sameCourseSiblings;
+
+  const hasExplicitMultiWeeks =
+    (Array.isArray(props.weeks) && props.weeks.length > 1) ||
+    (Array.isArray(props.week_list) && props.week_list.length > 1) ||
+    Number(props.week_count || 0) > 1;
+  return hasExplicitMultiWeeks ? [course] : [course];
+}
+
+function isMultiWeekCourse(course, siblings = null) {
+  const props = course?.extendedProps || course || {};
+  const list = Array.isArray(siblings) ? siblings : findMultiWeekCourseSiblings(course);
+  if (list.length > 1) return true;
+  return (
+    (Array.isArray(props.weeks) && props.weeks.length > 1) ||
+    (Array.isArray(props.week_list) && props.week_list.length > 1) ||
+    Number(props.week_count || 0) > 1
+  );
 }
 
 function checkCourseConflict(course, targetDate, startTime, endTime, excludeIds = []) {
@@ -2228,7 +2280,7 @@ async function promptAndSaveCourseMove(course, targetDate, startTime, endTime) {
   const newText = formatCourseScheduleLabel(targetDateStr, startTime, endTime);
 
   const siblings = findMultiWeekCourseSiblings(course);
-  const isMultiWeek = siblings.length > 1;
+  const isMultiWeek = isMultiWeekCourse(course, siblings);
   const details = [
     { label: "課程", value: courseLabel },
     { label: "授課教師", value: teacherLabel },
@@ -2243,12 +2295,12 @@ async function promptAndSaveCourseMove(course, targetDate, startTime, endTime) {
   if (isMultiWeek) {
     await window.showChoiceModal({
       title: "確認更改課程時間",
-      message: `此課程為全學期多週次課程，確認後可同步調整對應週次（共 ${siblings.length} 週）的上課時間：`,
+      message: `此課程為全學期多週次課程（共 ${siblings.length} 週），請選擇「單次修改」或「批量修改」：`,
       details,
       showCloseButton: true,
       choices: [
-        { label: "僅調整此單週", value: "single", variant: "secondary" },
-        { label: "確定更改（同步全學期）", value: "batch", variant: "primary" },
+        { label: "單次修改", value: "single", variant: "secondary" },
+        { label: "批量修改", value: "batch", variant: "primary" },
         { label: "取消", value: "cancel", variant: "cancel" },
       ],
       onSelect: async (moveMode) => {
