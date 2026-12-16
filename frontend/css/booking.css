@@ -701,10 +701,17 @@ tbody tr.row-highlight-flash td {
   border: 1px solid #D8CFE3;
 }
 
-.status-no_show {
+.status-no_show,
+.status-overdue_unclaimed {
   background: #EBE7E0;
   color: #6B6359;
   border: 1px solid #D5CEC3;
+}
+
+.status-expired {
+  background: #EFEAE2;
+  color: #6E6256;
+  border: 1px solid #DDD4C7;
 }
 
 button.status-dropdown-trigger {

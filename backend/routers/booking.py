@@ -153,6 +153,40 @@ def is_booking_no_show(booking_date: date, end_time: time, status: str) -> bool:
     return datetime.combine(booking_date, end_time) <= current_taiwan_naive()
 
 
+def sync_expired_bookings(db: Session) -> None:
+    taipei_now = datetime.now(ZoneInfo("Asia/Taipei")).replace(tzinfo=None)
+    is_sqlite = getattr(getattr(db.get_bind(), "dialect", None), "name", "") == "sqlite"
+    today_d = taipei_now.strftime("%Y-%m-%d") if is_sqlite else taipei_now.date()
+    now_t = taipei_now.strftime("%H:%M:%S") if is_sqlite else taipei_now.time()
+    params = {"today_d": today_d, "now_t": now_t}
+
+    res_pending = db.execute(
+        text(
+            """
+            UPDATE bookings
+            SET status = 'expired'
+            WHERE status = 'pending'
+              AND (booking_date < :today_d OR (booking_date = :today_d AND end_time <= :now_t))
+            """
+        ),
+        params,
+    )
+    res_approved = db.execute(
+        text(
+            """
+            UPDATE bookings
+            SET status = 'no_show'
+            WHERE status = 'approved'
+              AND checked_out_at IS NULL
+              AND (booking_date < :today_d OR (booking_date = :today_d AND end_time <= :now_t))
+            """
+        ),
+        params,
+    )
+    if (res_pending.rowcount or 0) > 0 or (res_approved.rowcount or 0) > 0:
+        db.commit()
+
+
 def has_time_overlap(s1: time, e1: time, s2: time, e2: time) -> bool:
     return s1 < e2 and e1 > s2
 
@@ -219,6 +253,7 @@ def check_equipment_availability(
 ) -> None:
     if not merged_items:
         return
+    sync_expired_bookings(db)
 
     sql = """
         SELECT b.id, b.booking_date, b.start_time, b.end_time, b.status, bi.item_id, bi.quantity
@@ -370,6 +405,7 @@ def list_equipment_items(
     _user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    sync_expired_bookings(db)
     target_date = booking_date or date.today()
     items = db.execute(
         text("SELECT id, name, total_stock FROM equipment_items ORDER BY id ASC")
@@ -684,6 +720,7 @@ def list_bookings(
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    sync_expired_bookings(db)
     conditions = []
     params: dict = {}
 

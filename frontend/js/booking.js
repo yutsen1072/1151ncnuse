@@ -87,10 +87,12 @@ function isCompletedStatus(status) {
 function getEffectiveBookingStatus(booking, nowMs = Date.now()) {
   const raw = String(booking?.status || "").toLowerCase();
   if (raw === "checked_out") return "borrowed";
-  if (raw === "approved" && booking?.booking_date && booking?.end_time) {
+  if (raw === "overdue_unclaimed") return "no_show";
+  if (booking?.booking_date && booking?.end_time) {
     const endDate = parseTimestamp(`${booking.booking_date}T${String(booking.end_time).slice(0, 8)}`);
     if (endDate && nowMs > endDate.getTime()) {
-      return "no_show";
+      if (raw === "pending") return "expired";
+      if (raw === "approved" && !getBookingBorrowedAt(booking)) return "no_show";
     }
   }
   return raw;
@@ -318,6 +320,8 @@ function formatStatusBadge(status) {
     borrowed: "借用中",
     checked_out: "借用中",
     no_show: "逾期未領用",
+    overdue_unclaimed: "逾期未領用",
+    expired: "已逾期",
     returned: "已歸還",
     completed: "已完成",
     rejected: "已退件",
@@ -794,12 +798,7 @@ function matchesBookingStatusFilter(booking, filter) {
   if (!filter || filter === "all") return true;
   const effectiveStatus = getEffectiveBookingStatus(booking);
   if (filter === "no_show") {
-    if (effectiveStatus === "no_show") return true;
-    if (effectiveStatus === "pending" && booking?.booking_date && booking?.end_time) {
-      const endDate = parseTimestamp(`${booking.booking_date}T${String(booking.end_time).slice(0, 8)}`);
-      return Boolean(endDate && Date.now() > endDate.getTime());
-    }
-    return false;
+    return effectiveStatus === "no_show" || effectiveStatus === "expired";
   }
   if (filter === "returned") {
     return effectiveStatus === "returned" || effectiveStatus === "completed";
