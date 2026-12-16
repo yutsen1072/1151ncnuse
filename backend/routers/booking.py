@@ -1,5 +1,6 @@
 from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field, model_validator
@@ -565,6 +566,15 @@ def create_booking(
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if payload.end_time <= payload.start_time:
+        raise HTTPException(status_code=400, detail="結束時間必須晚於開始時間")
+
+    taipei_tz = ZoneInfo("Asia/Taipei")
+    taipei_now = datetime.now(taipei_tz)
+    booking_start_dt = datetime.combine(payload.booking_date, payload.start_time, tzinfo=taipei_tz)
+    if booking_start_dt <= taipei_now:
+        raise HTTPException(status_code=400, detail="無法預約已過去的日期或時段")
+
     room = db.execute(
         text("SELECT id, room_code, name FROM classrooms WHERE id = :cid"),
         {"cid": payload.classroom_id},

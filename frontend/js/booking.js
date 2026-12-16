@@ -23,6 +23,17 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+function getTaipeiTodayDateString(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${map.year}-${map.month}-${map.day}`;
+}
+
 function parseTimestamp(value) {
   if (!value) return null;
   const date = new Date(value);
@@ -710,16 +721,22 @@ async function handleBookingSubmit(e) {
     });
   }
 
+  const bookingDate = document.getElementById("bdate")?.value || "";
   const startTime = normalizeTimeTo24Hour(document.getElementById("stime")?.value);
   const endTime = normalizeTimeTo24Hour(document.getElementById("etime")?.value);
   if (!startTime || !endTime || startTime >= endTime) {
     setMsg("結束時間必須晚於開始時間", true);
     return;
   }
+  const bookingStartMs = Date.parse(`${bookingDate}T${startTime}+08:00`);
+  if (!bookingDate || Number.isNaN(bookingStartMs) || bookingStartMs <= Date.now()) {
+    setMsg("無法預約已過去的時段，請選擇未來的日期或時間。", true);
+    return;
+  }
 
   const payload = {
     classroom_id: Number(document.getElementById("room").value),
-    booking_date: document.getElementById("bdate").value,
+    booking_date: bookingDate,
     start_time: startTime,
     end_time: endTime,
     purpose,
@@ -1161,6 +1178,15 @@ window.addEventListener("DOMContentLoaded", () => {
   renderAuthUI();
   applyPendingBookingAndUser();
   syncCustomPurposeField();
+
+  const bdateInput = document.getElementById("bdate");
+  if (bdateInput) {
+    const taipeiToday = getTaipeiTodayDateString();
+    bdateInput.min = taipeiToday;
+    if (!bdateInput.value || bdateInput.value < taipeiToday) {
+      bdateInput.value = taipeiToday;
+    }
+  }
 
   document.getElementById("loginForm").addEventListener("submit", handleLogin);
   document.getElementById("logoutBtn").addEventListener("click", handleLogout);
