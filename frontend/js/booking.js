@@ -29,19 +29,36 @@ function parseTimestamp(value) {
   return Number.isNaN(date.valueOf()) ? null : date;
 }
 
+function parseUtcTimestamp(value) {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.valueOf()) ? null : value;
+  let normalized = String(value).trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, "$1T$2");
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(normalized)) {
+    normalized += "Z";
+  }
+  const date = new Date(normalized);
+  return Number.isNaN(date.valueOf()) ? null : date;
+}
+
 function formatDateTimeShort(value) {
-  const date = parseTimestamp(value);
+  const date = parseUtcTimestamp(value);
   if (!date) return "";
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${month}/${day} ${hours}:${minutes}`;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  const hour = map.hour === "24" ? "00" : map.hour;
+  return `${map.month}/${map.day} ${hour}:${map.minute}`;
 }
 
 function formatDateTimeFull(value) {
-  const date = parseTimestamp(value);
-  return date ? date.toLocaleString("zh-TW", { hour12: false }) : "";
+  const date = parseUtcTimestamp(value);
+  return date ? date.toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false }) : "";
 }
 
 function getBookingBorrowedAt(booking) {

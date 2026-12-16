@@ -295,6 +295,7 @@ def get_courses(
 
         raw_teacher_name = users_map.get(c.teacher_id, "未指派")
         teacher_name = raw_teacher_name if (not is_restricted_viewer or is_own_course) else ""
+        teacher_code = usernames_map.get(c.teacher_id, "") if (not is_restricted_viewer or is_own_course) else ""
         room_code = rooms_map.get(c.classroom_id, "未定教室") if c.classroom_id else "未定教室"
         display_title = (
             f"[{room_code}] {c.course_name} ({teacher_name})"
@@ -307,6 +308,7 @@ def get_courses(
             "course_code": c.course_code,
             "course_name": c.course_name,
             "teacher_id": c.teacher_id,
+            "teacher_code": teacher_code,
             "teacher_name": teacher_name,
             "classroom_id": c.classroom_id,
             "room_code": room_code,
@@ -372,15 +374,19 @@ def get_schedule_conflicts(
     confirmed_only: bool = False,
     session: Session = Depends(get_session),
 ):
-    course_stmt = select(Course)
-    if confirmed_only:
-        course_stmt = course_stmt.where(Course.status == "confirmed")
+    CONFIRMED_STATUSES = {"confirmed", "approved", "已核定"}
+    ACTIVE_COURSE_STATUSES = {"confirmed", "approved", "已核定", "pending", "待審核"}
+    course_stmt = select(Course).where(
+        Course.status.in_(CONFIRMED_STATUSES if confirmed_only else ACTIVE_COURSE_STATUSES)
+    )
     courses = session.exec(course_stmt).all()
     bookings = session.exec(
-        select(Booking).where(Booking.status == "approved")
+        select(Booking).where(Booking.status.in_(["approved", "checked_out"]))
     ).all()
 
-    users_map = {u.id: u.name for u in session.exec(select(User)).all()}
+    users = session.exec(select(User)).all()
+    users_map = {u.id: u.name for u in users}
+    usernames_map = {u.id: u.username for u in users}
     rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
 
     conflicts = []
@@ -397,37 +403,64 @@ def get_schedule_conflicts(
             if not is_overlap(c1.start_time, c1.end_time, c2.start_time, c2.end_time):
                 continue
 
-            # 條件 1：同一位老師在同一時段排了兩門課
-            if c1.teacher_id == c2.teacher_id:
+            # 條件 1：同一位老師在同一時段排了兩門課（即使在不同教室也判為衝堂）
+            t1_id = c1.teacher_id
+            t2_id = c2.teacher_id
+            t1_code = (usernames_map.get(t1_id, "") if t1_id is not None else "").strip()
+            t2_code = (usernames_map.get(t2_id, "") if t2_id is not None else "").strip()
+            t1_name = (users_map.get(t1_id, "") if t1_id is not None else "").strip()
+            t2_name = (users_map.get(t2_id, "") if t2_id is not None else "").strip()
+            same_teacher = (
+                (t1_id is not None and t2_id is not None and t1_id == t2_id)
+                or (bool(t1_code) and t1_code == t2_code)
+                or (bool(t1_name) and t1_name == t2_name)
+            )
+            if same_teacher:
+                t_ids = [tid for tid in (t1_id, t2_id) if tid is not None]
                 conflicts.append({
                     "type": "教師時間衝突",
                     "date": str(c1.course_date),
                     "detail": f"{users_map.get(c1.teacher_id)} 同時段有「{c1.course_name}」({c1.start_time}-{c1.end_time}) 與「{c2.course_name}」({c2.start_time}-{c2.end_time})",
                     "course_ids": [c1.id, c2.id],
+                    "teacher_ids": t_ids,
+                    "teacher_codes": [usernames_map[tid] for tid in t_ids if usernames_map.get(tid)],
+                    "teacher_names": [users_map[tid] for tid in t_ids if users_map.get(tid)],
                 })
 
-            # 條件 2：同一間教室在同一時段被兩門課佔用
-            if c1.classroom_id and c2.classroom_id and c1.classroom_id == c2.classroom_id:
+            # 條件 2：同一間教室在同一時段被兩門課佔用（排除未定教室）
+            r1_code = rooms_map.get(c1.classroom_id, "") if c1.classroom_id else ""
+            if c1.classroom_id and c2.classroom_id and c1.classroom_id == c2.classroom_id and r1_code and r1_code != "未定教室":
+                t_ids = [tid for tid in (t1_id, t2_id) if tid is not None]
                 conflicts.append({
                     "type": "教室排課衝突",
                     "date": str(c1.course_date),
-                    "detail": f"教室 {rooms_map.get(c1.classroom_id)} 同時段有「{c1.course_name}」({c1.start_time}-{c1.end_time}) 與「{c2.course_name}」({c2.start_time}-{c2.end_time})",
+                    "detail": f"教室 {r1_code} 同時段有「{c1.course_name}」({c1.start_time}-{c1.end_time}) 與「{c2.course_name}」({c2.start_time}-{c2.end_time})",
                     "course_ids": [c1.id, c2.id],
+                    "teacher_ids": t_ids,
+                    "teacher_codes": [usernames_map[tid] for tid in t_ids if usernames_map.get(tid)],
+                    "teacher_names": [users_map[tid] for tid in t_ids if users_map.get(tid)],
                 })
 
-    # B. Cross-module conflicts between confirmed courses and approved bookings.
+    # B. Cross-module conflicts between active courses and approved bookings.
     for c in courses:
-        if c.status != "confirmed" or not c.classroom_id:
+        if c.status not in ACTIVE_COURSE_STATUSES or not c.classroom_id:
             continue
         for b in bookings:
             if c.course_date == b.booking_date and c.classroom_id == b.classroom_id:
                 if is_overlap(c.start_time, c.end_time, b.start_time, b.end_time):
+                    t_ids = [c.teacher_id] if c.teacher_id is not None else []
                     conflicts.append({
                         "type": "空間借用衝突",
                         "date": str(c.course_date),
                         "detail": f"教室 {rooms_map.get(c.classroom_id)} 排課「{c.course_name}」({c.start_time}-{c.end_time}) 與活動借用「{b.purpose}」({b.start_time}-{b.end_time}) 衝堂",
                         "course_ids": [c.id],
                         "booking_id": b.id,
+                        "teacher_ids": t_ids,
+                        "teacher_codes": [usernames_map[tid] for tid in t_ids if usernames_map.get(tid)],
+                        "teacher_names": [users_map[tid] for tid in t_ids if users_map.get(tid)],
+                        "booking_user_id": b.user_id,
+                        "booking_username": usernames_map.get(b.user_id, "") if b.user_id is not None else "",
+                        "booking_applicant_name": users_map.get(b.user_id, "") if b.user_id is not None else "",
                     })
 
     return {"total_conflicts": len(conflicts), "conflicts": conflicts}

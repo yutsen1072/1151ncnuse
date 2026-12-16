@@ -38,6 +38,7 @@
   let sessionUser = null;
   let sessionToken = null;
   let reviewNotifications = [];
+  let teacherConflictNotifications = [];
   let reviewReadKeys = new Set();
   let reviewReadStorageKey = "";
   let reviewNotificationUserKey = "";
@@ -144,6 +145,36 @@
     return `${booking.id}:${booking.notificationStatus}`;
   }
 
+  function getTeacherConflictKey(conflict) {
+    const cIds = Array.isArray(conflict.course_ids) ? conflict.course_ids.join(",") : "";
+    return `conflict:${conflict.type || ""}:${conflict.date || ""}:${cIds}:${conflict.booking_id ?? ""}`;
+  }
+
+  function isConflictRelevantToTeacher(conflict, user) {
+    if (!user || user.role !== "teacher") return false;
+    const userId = String(user.id ?? "").trim();
+    const userCode = String(user.teacher_code ?? user.username ?? "").trim();
+    const userName = String(user.name ?? "").trim();
+
+    if (Array.isArray(conflict.teacher_ids) && userId) {
+      if (conflict.teacher_ids.some((tid) => String(tid ?? "").trim() === userId)) return true;
+    }
+    if (Array.isArray(conflict.teacher_codes) && userCode) {
+      if (conflict.teacher_codes.some((code) => String(code ?? "").trim() === userCode)) return true;
+    }
+    if (Array.isArray(conflict.teacher_names) && userName) {
+      if (conflict.teacher_names.some((name) => String(name ?? "").trim() === userName)) return true;
+    }
+    if (
+      (conflict.booking_user_id !== undefined && userId && String(conflict.booking_user_id).trim() === userId) ||
+      (conflict.booking_username && userCode && String(conflict.booking_username).trim() === userCode) ||
+      (conflict.booking_applicant_name && userName && String(conflict.booking_applicant_name).trim() === userName)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   function setUserDetailsOpen(open) {
     userDetailsPanel.hidden = !open;
     userMenuToggle.setAttribute("aria-expanded", String(open));
@@ -161,7 +192,10 @@
     const unread = reviewNotifications.filter(
       (booking) => !reviewReadKeys.has(getReviewNotificationKey(booking)),
     );
-    const totalBadgeCount = unread.length + adminPendingUsers.length;
+    const unreadConflicts = teacherConflictNotifications.filter(
+      (conflict) => !reviewReadKeys.has(getTeacherConflictKey(conflict)),
+    );
+    const totalBadgeCount = unread.length + unreadConflicts.length + adminPendingUsers.length;
     notificationCount.textContent = totalBadgeCount > 99 ? "99+" : String(totalBadgeCount);
     notificationCount.hidden = totalBadgeCount === 0;
     notificationToggle.setAttribute(
@@ -173,10 +207,48 @@
     notificationSummary.textContent = reviewNotificationError
       ? `無法載入審核通知：${reviewNotificationError}`
       : totalBadgeCount
-        ? `您有 ${unread.length} 則未讀通知${adminPendingUsers.length ? `、${adminPendingUsers.length} 筆待審核帳號` : ""}。`
-        : `共 ${reviewNotifications.length} 則審核紀錄。`;
-    markAllNotificationsRead.disabled = unread.length === 0;
+        ? `您有 ${unread.length + unreadConflicts.length} 則未讀通知${adminPendingUsers.length ? `、${adminPendingUsers.length} 筆待審核帳號` : ""}。`
+        : `共 ${reviewNotifications.length + teacherConflictNotifications.length} 則通知紀錄。`;
+    markAllNotificationsRead.disabled = unread.length + unreadConflicts.length === 0;
     notificationList.replaceChildren();
+
+    teacherConflictNotifications.forEach((conflict) => {
+      const key = getTeacherConflictKey(conflict);
+      const isRead = reviewReadKeys.has(key);
+      const conflictCard = document.createElement("article");
+      conflictCard.className = `review-notice-card${isRead ? " is-read" : ""}`;
+      conflictCard.setAttribute("role", "listitem");
+
+      const content = document.createElement("div");
+      content.className = "review-notice-content";
+      const titleRow = document.createElement("div");
+      titleRow.className = "review-notice-title";
+      const titleText = document.createElement("strong");
+      titleText.textContent = `【${conflict.type || "衝堂警示"}】${conflict.date || ""}`;
+      const badge = document.createElement("span");
+      badge.className = "review-notice-status rejected";
+      badge.textContent = "衝堂警示";
+      titleRow.append(titleText, badge);
+
+      const detail = document.createElement("p");
+      detail.className = "review-notice-detail";
+      detail.textContent = conflict.detail || "請至排課總覽確認衝突時段。";
+      content.append(titleRow, detail);
+
+      const gotoBtn = document.createElement("button");
+      gotoBtn.type = "button";
+      gotoBtn.className = "button-secondary review-notice-read";
+      gotoBtn.textContent = "前往排課日曆";
+      gotoBtn.addEventListener("click", () => {
+        reviewReadKeys.add(key);
+        saveReviewReadKeys();
+        reviewNotificationsExpanded = false;
+        renderReviewNotifications();
+        setActivePage("schedule");
+      });
+      conflictCard.append(content, gotoBtn);
+      notificationList.appendChild(conflictCard);
+    });
 
     if (adminPendingUsers.length > 0) {
       const pendingCard = document.createElement("article");
@@ -207,7 +279,7 @@
       notificationList.appendChild(pendingCard);
     }
 
-    if (!reviewNotifications.length && !adminPendingUsers.length) {
+    if (!reviewNotifications.length && !teacherConflictNotifications.length && !adminPendingUsers.length) {
       const empty = document.createElement("p");
       empty.className = "review-notice-empty";
       empty.textContent = reviewNotificationError || "目前沒有審核通知。";
@@ -304,6 +376,7 @@
     const requestId = ++reviewNotificationRequest;
     if (!user) {
       reviewNotifications = [];
+      teacherConflictNotifications = [];
       reviewReadKeys = new Set();
       reviewReadStorageKey = "";
       reviewNotificationUserKey = "";
@@ -344,6 +417,21 @@
           return rightTime - leftTime;
         });
       reviewNotifications = nextNotifications;
+      if (user.role === "teacher") {
+        try {
+          const conflictRes = await fetch(`${apiRoot}/courses/conflicts`, {
+            headers: getBookingHeaders(user),
+          });
+          const conflictData = await conflictRes.json().catch(() => ({}));
+          if (requestId !== reviewNotificationRequest) return;
+          const rawConflicts = Array.isArray(conflictData.conflicts) ? conflictData.conflicts : [];
+          teacherConflictNotifications = rawConflicts.filter((c) => isConflictRelevantToTeacher(c, user));
+        } catch (_conflictErr) {
+          teacherConflictNotifications = [];
+        }
+      } else {
+        teacherConflictNotifications = [];
+      }
       renderReviewNotifications();
     } catch (error) {
       if (requestId !== reviewNotificationRequest) return;
@@ -523,6 +611,9 @@
     event.stopPropagation();
     reviewNotifications.forEach((booking) => {
       reviewReadKeys.add(getReviewNotificationKey(booking));
+    });
+    teacherConflictNotifications.forEach((conflict) => {
+      reviewReadKeys.add(getTeacherConflictKey(conflict));
     });
     saveReviewReadKeys();
     renderReviewNotifications();

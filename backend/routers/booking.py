@@ -121,6 +121,29 @@ def current_taiwan_naive() -> datetime:
     return datetime.now(TAIWAN_TZ).replace(tzinfo=None)
 
 
+def format_utc_iso(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        dt = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+        return dt.isoformat().replace("+00:00", "Z")
+    if isinstance(value, str):
+        text_val = value.strip().replace(" ", "T")
+        if text_val and "T" in text_val and not (
+            text_val.endswith(("Z", "z")) or "+" in text_val[10:] or "-" in text_val[10:]
+        ):
+            return f"{text_val}Z"
+        return text_val
+    return value
+
+
+def serialize_booking_record(row_dict: dict) -> dict:
+    for field in ("checked_out_at", "returned_at", "reviewed_at", "created_at"):
+        if field in row_dict and row_dict[field] is not None:
+            row_dict[field] = format_utc_iso(row_dict[field])
+    return row_dict
+
+
 def is_booking_no_show(booking_date: date, end_time: time, status: str) -> bool:
     if str(status or "").lower() != "approved":
         return False
@@ -704,7 +727,7 @@ def list_bookings(
         elif str(d.get("status") or "").lower() == "checked_out":
             d["status"] = "borrowed"
         d["items"] = items_map.get(r["id"], [])
-        output.append(d)
+        output.append(serialize_booking_record(d))
     return output
 
 
@@ -798,7 +821,7 @@ def review_booking(
     ).mappings().first()
 
     db.commit()
-    return dict(updated)
+    return serialize_booking_record(dict(updated))
 
 
 @router.patch("/{booking_id}/handover")
@@ -861,7 +884,7 @@ def handover_booking(
         ).mappings().first()
 
     db.commit()
-    return dict(updated)
+    return serialize_booking_record(dict(updated))
 
 
 @router.delete("/{booking_id}")

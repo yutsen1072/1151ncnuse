@@ -945,10 +945,6 @@ function isCurrentTeacherCourse(event) {
   const eventTeacherName = String(props.teacher_name ?? event.teacher_name ?? "").trim();
   const userName = String(currentUser.name ?? "").trim();
 
-  if (eventTeacherId && userId && eventTeacherId !== userId) return false;
-  if (eventTeacherCode && userCode && eventTeacherCode !== userCode) return false;
-  if (eventTeacherName && userName && eventTeacherName !== userName) return false;
-
   return Boolean(
     (eventTeacherId && userId && eventTeacherId === userId) ||
     (eventTeacherCode && userCode && eventTeacherCode === userCode) ||
@@ -1955,6 +1951,15 @@ function setConflictPanelState(state, summaryText) {
   if (!panel || !summary) return;
 
   panel.classList.remove("checking", "clean");
+  if (state === "hidden") {
+    panel.classList.add("hidden");
+    if (list) list.innerHTML = "";
+    summary.textContent = "";
+    return;
+  }
+  if (currentUser?.role !== "student") {
+    panel.classList.remove("hidden");
+  }
   if (state === "checking") {
     panel.classList.add("checking");
     if (list) list.innerHTML = "";
@@ -1967,7 +1972,11 @@ function setConflictPanelState(state, summaryText) {
 
 // 載入課程與已核准空間借用日曆資料
 async function loadAllScheduleData() {
-  setConflictPanelState("checking", "正在檢查排課與空間借用衝突...");
+  if (currentUser?.role === "teacher" || currentUser?.role === "student") {
+    setConflictPanelState("hidden", "");
+  } else {
+    setConflictPanelState("checking", "正在檢查排課與空間借用衝突...");
+  }
   try {
     const token = localStorage.getItem("authToken") || localStorage.getItem("token");
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -1996,20 +2005,99 @@ async function loadAllScheduleData() {
   }
 }
 
+function isCurrentTeacherBooking(event) {
+  if (!currentUser || currentUser.role !== "teacher" || !isBookingEvent(event)) return false;
+  const props = event.extendedProps || event;
+  const eventUserId = String(props.user_id ?? props.applicant_id ?? event.user_id ?? "").trim();
+  const userId = String(currentUser.id ?? "").trim();
+  const eventUsername = String(
+    props.username ?? props.applicant_username ?? props.teacher_code ?? event.username ?? ""
+  ).trim();
+  const userCode = String(currentUser.teacher_code ?? currentUser.username ?? "").trim();
+  const rawPurpose = String(props.purpose ?? event.purpose ?? "");
+  const purposeMatch = rawPurpose.match(/（借用人：(.+?)\s*\/\s*(.+)）$/);
+  const applicantName = String(
+    props.applicant_name ?? event.applicant_name ?? (purposeMatch ? purposeMatch[1] : "")
+  ).trim();
+  const applicantUsername = String(
+    eventUsername || (purposeMatch ? purposeMatch[2] : "")
+  ).trim();
+  const userName = String(currentUser.name ?? "").trim();
+
+  return Boolean(
+    (eventUserId && userId && eventUserId === userId) ||
+    (applicantUsername && userCode && applicantUsername === userCode) ||
+    (applicantName && userName && applicantName === userName)
+  );
+}
+
+function isConflictRelevantToCurrentTeacher(conflict) {
+  if (!currentUser || currentUser.role !== "teacher") return true;
+  const userId = String(currentUser.id ?? "").trim();
+  const userCode = String(currentUser.teacher_code ?? currentUser.username ?? "").trim();
+  const userName = String(currentUser.name ?? "").trim();
+
+  if (Array.isArray(conflict.teacher_ids) && userId) {
+    if (conflict.teacher_ids.some((tid) => String(tid ?? "").trim() === userId)) return true;
+  }
+  if (Array.isArray(conflict.teacher_codes) && userCode) {
+    if (conflict.teacher_codes.some((code) => String(code ?? "").trim() === userCode)) return true;
+  }
+  if (Array.isArray(conflict.teacher_names) && userName) {
+    if (conflict.teacher_names.some((name) => String(name ?? "").trim() === userName)) return true;
+  }
+  if (
+    (conflict.booking_user_id !== undefined && userId && String(conflict.booking_user_id).trim() === userId) ||
+    (conflict.booking_username && userCode && String(conflict.booking_username).trim() === userCode) ||
+    (conflict.booking_applicant_name && userName && String(conflict.booking_applicant_name).trim() === userName)
+  ) {
+    return true;
+  }
+
+  const courseIds = (conflict.course_ids || []).map(String);
+  const hasOwnCourse = courseIds.some((cid) => {
+    const matched = scheduleEvents.find(
+      (event) => !isBookingEvent(event) && String(event.id) === cid
+    );
+    return matched ? isCurrentTeacherCourse(matched) : false;
+  });
+  if (hasOwnCourse) return true;
+
+  if (conflict.booking_id !== undefined) {
+    const targetBookingId = String(conflict.booking_id);
+    const matchedBooking = scheduleEvents.find(
+      (event) =>
+        isBookingEvent(event) &&
+        String(event.booking_id ?? String(event.id).replace(/^booking-/, "")) === targetBookingId
+    );
+    if (matchedBooking && isCurrentTeacherBooking(matchedBooking)) return true;
+  }
+
+  return false;
+}
+
 // 取得並渲染時間衝突警告 (GET /api/courses/conflicts)
 async function loadConflicts() {
   const list = document.getElementById("conflict-list");
-  setConflictPanelState("checking", "正在檢查排課與空間借用衝突...");
+  const isAdmin = currentUser?.role === "admin";
+  const isTeacher = currentUser?.role === "teacher";
+  if (isTeacher) {
+    setConflictPanelState("hidden", "");
+  } else {
+    setConflictPanelState("checking", "正在檢查排課與空間借用衝突...");
+  }
   try {
-    const isAdmin = currentUser?.role === "admin";
-    const res = await fetch(`${COURSE_API}/conflicts${isAdmin ? "" : "?confirmed_only=true"}`);
+    const res = await fetch(`${COURSE_API}/conflicts${isAdmin || isTeacher ? "" : "?confirmed_only=true"}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "衝突偵測載入失敗");
     const visibleBookingIds = new Set(scheduleEvents
       .filter(isBookingEvent)
       .map((event) => String(event.booking_id ?? String(event.id).replace(/^booking-/, ""))));
-    const conflicts = (data.conflicts || []).filter((conflict) =>
+    const allConflicts = (data.conflicts || []).filter((conflict) =>
       conflict.booking_id === undefined || visibleBookingIds.has(String(conflict.booking_id)));
+    const conflicts = isTeacher
+      ? allConflicts.filter(isConflictRelevantToCurrentTeacher)
+      : allConflicts;
     conflictingEventIds = new Set(
       conflicts.flatMap((conflict) => [
         ...(conflict.course_ids || []).map(String),
@@ -2021,18 +2109,34 @@ async function loadConflicts() {
     renderWeekGrid();
     renderMonthGrid();
 
+    if (isTeacher) {
+      if (conflicts.length === 0) {
+        setConflictPanelState("hidden", "");
+      } else {
+        setConflictPanelState("error", `偵測到 ${conflicts.length} 筆與您相關的排課／空間衝堂，請確認以下時段：`);
+        if (list) {
+          list.innerHTML = "";
+          conflicts.forEach((c) => {
+            const li = document.createElement("li");
+            li.textContent = `【${c.type}】(${c.date}) ${c.detail}`;
+            list.appendChild(li);
+          });
+        }
+      }
+      return;
+    }
+
     if (conflicts.length === 0) {
       setConflictPanelState("clean", "目前排課與空間借用均無任何時間衝突");
-    } else {
-      if (currentUser.role === "admin") {
-        setConflictPanelState("error", `偵測到 ${conflicts.length} 筆排課／空間衝堂，請拖曳課表或調整時段：`);
+    } else if (isAdmin) {
+      setConflictPanelState("error", `偵測到 ${conflicts.length} 筆排課／空間衝堂，請拖曳課表或調整時段：`);
+      if (list) {
+        list.innerHTML = "";
         conflicts.forEach((c) => {
           const li = document.createElement("li");
           li.textContent = `【${c.type}】(${c.date}) ${c.detail}`;
           list.appendChild(li);
         });
-      } else {
-        setConflictPanelState("error", `偵測到 ${conflicts.length} 筆排課／空間衝堂，管理員正在確認。`);
       }
     }
   } catch (err) {
