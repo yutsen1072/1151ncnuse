@@ -1079,7 +1079,6 @@ def move_courses_batch(
         course.course_date = course.course_date + timedelta(days=payload.day_shift)
         course.start_time = payload.start_time
         course.end_time = payload.end_time
-        course.status = "confirmed"
         session.add(course)
 
         batch_key = (course.teacher_id, course.course_code, course.course_name)
@@ -1145,7 +1144,6 @@ def move_course_schedule(
     course.course_date = payload.course_date
     course.start_time = payload.start_time
     course.end_time = payload.end_time
-    course.status = "confirmed"  # 拖曳調整後自動標記為已排定
 
     if viewer is None or (viewer.role == "admin" and viewer.id != course.teacher_id):
         record_course_change_notification(
