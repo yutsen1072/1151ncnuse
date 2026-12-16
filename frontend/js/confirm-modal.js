@@ -370,6 +370,8 @@
             okBtn.textContent = "處理中...";
             try {
               await onConfirm({ confirmed: true, value: val });
+            } catch (err) {
+              console.error("confirm modal onConfirm error:", err);
             } finally {
               okBtn.disabled = false;
               cancelBtn.disabled = false;
@@ -388,6 +390,8 @@
           okBtn.textContent = "處理中...";
           try {
             await onConfirm(true);
+          } catch (err) {
+            console.error("confirm modal onConfirm error:", err);
           } finally {
             okBtn.disabled = false;
             cancelBtn.disabled = false;
@@ -413,7 +417,6 @@
       };
 
       document.addEventListener("keydown", onKeyDown);
-      if (choiceCloseBtn) choiceCloseBtn.addEventListener("click", () => cleanup("cancel"));
       backdrop.addEventListener("click", (event) => {
         if (event.target === backdrop) handleCancel();
       });
@@ -541,6 +544,8 @@
             btn.textContent = "處理中...";
             try {
               await onSelect(ch.value);
+            } catch (err) {
+              console.error("choice modal onSelect error:", err);
             } finally {
               choiceButtons.forEach((b) => { b.disabled = false; });
               if (choiceCloseBtn) choiceCloseBtn.disabled = false;

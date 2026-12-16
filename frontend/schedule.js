@@ -1821,10 +1821,15 @@ function bindCalendarCardInteractions(card, event) {
             return;
           }
           try {
-            await saveCourseMove(event, targetDate, droppedTarget.startTime, droppedTarget.endTime, {
-              skipConfirm: true,
-              moveMode: "single",
-            });
+            const origStatus = getNormalizedCourseStatus(event);
+            if (origStatus === "pending") {
+              await saveCourseMove(event, targetDate, droppedTarget.startTime, droppedTarget.endTime, {
+                skipConfirm: true,
+                moveMode: "single",
+              });
+            } else {
+              await promptAndSaveCourseMove(event, targetDate, droppedTarget.startTime, droppedTarget.endTime);
+            }
           } catch (err) {
             console.error("課程拖曳更新失敗", err);
             showToast(err?.message || "課程拖曳更新失敗，請稍後再試", true);
@@ -2243,15 +2248,21 @@ async function promptAndSaveCourseMove(course, targetDate, startTime, endTime) {
       showCloseButton: true,
       choices: [
         { label: "僅調整此單週", value: "single", variant: "secondary" },
-        { label: "確認更改（同步全學期）", value: "batch", variant: "primary" },
+        { label: "確定更改（同步全學期）", value: "batch", variant: "primary" },
         { label: "取消", value: "cancel", variant: "cancel" },
       ],
       onSelect: async (moveMode) => {
-        await saveCourseMove(course, targetDate, startTime, endTime, {
-          skipConfirm: true,
-          moveMode,
-          siblings,
-        });
+        try {
+          await saveCourseMove(course, targetDate, startTime, endTime, {
+            skipConfirm: true,
+            moveMode,
+            siblings,
+          });
+        } catch (err) {
+          console.error("課程時間更新失敗", err);
+          showToast(err?.message || "課程時間更新失敗，請稍後再試", true);
+          await loadAllScheduleData();
+        }
       },
     });
     return;
@@ -2261,15 +2272,21 @@ async function promptAndSaveCourseMove(course, targetDate, startTime, endTime) {
     title: "確認更改課程時間",
     message: "確定要更改此課程的上課時間嗎？",
     details,
-    confirmText: "確認更改",
+    confirmText: "確定更改",
     cancelText: "取消",
     showCloseButton: true,
     onConfirm: async () => {
-      await saveCourseMove(course, targetDate, startTime, endTime, {
-        skipConfirm: true,
-        moveMode: "single",
-        siblings,
-      });
+      try {
+        await saveCourseMove(course, targetDate, startTime, endTime, {
+          skipConfirm: true,
+          moveMode: "single",
+          siblings,
+        });
+      } catch (err) {
+        console.error("課程時間更新失敗", err);
+        showToast(err?.message || "課程時間更新失敗，請稍後再試", true);
+        await loadAllScheduleData();
+      }
     },
   });
 }
