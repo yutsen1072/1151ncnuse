@@ -20,7 +20,7 @@ class BookingCreate(BaseModel):
     end_time: time
 
 
-@router.post("")
+@router.post("", operation_id="legacy_create_space_booking")
 def create_booking(payload: BookingCreate, session: Session = Depends(get_session)):
     if payload.start_time >= payload.end_time:
         raise HTTPException(status_code=400, detail="結束時間必須晚於開始時間")
@@ -106,7 +106,7 @@ def approve_booking(
     return {"message": "空間借用已核准", "booking": booking}
 
 
-@router.delete("/{booking_id}")
+@router.delete("/{booking_id}", operation_id="legacy_delete_space_booking")
 def delete_booking(
     booking_id: int,
     operator_id: int = Query(...),

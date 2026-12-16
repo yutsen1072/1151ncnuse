@@ -1,10 +1,16 @@
+import base64
+import binascii
+import hashlib
+import hmac
+import json
+import time as _time
 from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from backend.classrooms_seed import OFFICIAL_ROOM_SET, classroom_sort_key
@@ -25,32 +31,58 @@ def get_current_user(
     x_dev_user_id: Optional[int] = Header(default=None),
     db: Session = Depends(get_db),
 ) -> CurrentUser:
-    try:
-        import auth_utils  # type: ignore
-
-        if authorization and authorization.startswith("Bearer "):
-            token = authorization.removeprefix("Bearer ").strip()
-            payload = auth_utils.verify_token(token)
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.removeprefix("Bearer ").strip()
+        try:
+            payload_segment, signature = token.split(".", 1)
+            padding = "=" * (-len(payload_segment) % 4)
+            payload = json.loads(base64.urlsafe_b64decode(payload_segment + padding))
             user_id = payload.get("sub") or payload.get("user_id")
-            if user_id:
-                row = db.execute(
-                    text("SELECT id, username, name, role, status FROM users WHERE id = :uid"),
-                    {"uid": int(user_id)},
-                ).mappings().first()
-                if not row or row["status"] != "active":
-                    raise HTTPException(status_code=401, detail="帳號尚未啟用或無效")
-                return CurrentUser(
-                    id=row["id"],
-                    username=row["username"],
-                    name=row["name"],
-                    role=row["role"],
-                )
-    except ImportError:
-        pass
-    except HTTPException:
-        raise
-    except Exception:
-        pass
+            expires_at = payload.get("exp")
+        except (ValueError, TypeError, binascii.Error):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="登入憑證無效",
+            )
+
+        if (
+            isinstance(user_id, bool)
+            or not isinstance(user_id, int)
+            or not isinstance(expires_at, int)
+            or expires_at <= int(_time.time())
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="登入憑證無效或已過期",
+            )
+
+        row = db.execute(
+            text("SELECT id, username, name, role, status, password_hash FROM users WHERE id = :uid"),
+            {"uid": user_id},
+        ).mappings().first()
+        if not row or row["status"] != "active":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="帳號尚未啟用或登入憑證無效",
+            )
+
+        expected_signature = hmac.new(
+            str(row["password_hash"]).encode(),
+            payload_segment.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(expected_signature, signature):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="登入憑證無效",
+            )
+
+        return CurrentUser(
+            id=row["id"],
+            username=row["username"],
+            name=row["name"],
+            role=row["role"],
+        )
 
     if x_dev_user_id is not None:
         row = db.execute(
@@ -146,12 +178,30 @@ def serialize_booking_record(row_dict: dict) -> dict:
     return row_dict
 
 
+def _as_date(value) -> Optional[date]:
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        return date.fromisoformat(value[:10])
+    return None
+
+
+def _as_time(value) -> Optional[time]:
+    if isinstance(value, time):
+        return value
+    if isinstance(value, str):
+        return time.fromisoformat(value[:8])
+    return None
+
+
 def is_booking_no_show(booking_date: date, end_time: time, status: str) -> bool:
     if str(status or "").lower() != "approved":
         return False
-    if booking_date is None or end_time is None:
+    d_val = _as_date(booking_date)
+    t_val = _as_time(end_time)
+    if d_val is None or t_val is None:
         return False
-    return datetime.combine(booking_date, end_time) <= current_taiwan_naive()
+    return datetime.combine(d_val, t_val) <= current_taiwan_naive()
 
 
 def sync_expired_bookings(db: Session) -> None:
@@ -189,7 +239,9 @@ def sync_expired_bookings(db: Session) -> None:
 
 
 def has_time_overlap(s1: time, e1: time, s2: time, e2: time) -> bool:
-    return s1 < e2 and e1 > s2
+    t_s1, t_e1 = _as_time(s1), _as_time(e1)
+    t_s2, t_e2 = _as_time(s2), _as_time(e2)
+    return t_s1 < t_e2 and t_e1 > t_s2
 
 
 def check_classroom_conflicts(
@@ -249,8 +301,10 @@ def is_booking_inactive_for_stock(booking_date: date, end_time: time, status: st
     normalized = str(status or "").lower()
     if normalized in ("returned", "completed", "rejected", "cancelled", "expired", "no_show", "overdue_unclaimed"):
         return True
-    if normalized in ("pending", "approved") and booking_date is not None and end_time is not None:
-        return datetime.combine(booking_date, end_time) <= current_taiwan_naive()
+    d_val = _as_date(booking_date)
+    t_val = _as_time(end_time)
+    if normalized in ("pending", "approved") and d_val is not None and t_val is not None:
+        return datetime.combine(d_val, t_val) <= current_taiwan_naive()
     return False
 
 
@@ -271,7 +325,7 @@ def check_equipment_availability(
         FROM bookings b
         JOIN booking_items bi ON bi.booking_id = b.id
         WHERE b.returned_at IS NULL
-          AND bi.item_id = ANY(:item_ids)
+          AND bi.item_id IN :item_ids
           AND (
             (b.booking_date = :bdate AND b.status IN ('pending', 'approved', 'borrowed', 'checked_out'))
             OR (b.booking_date < :bdate AND b.status IN ('borrowed', 'checked_out'))
@@ -285,13 +339,15 @@ def check_equipment_availability(
         sql += " AND b.id != :exclude_id"
         params["exclude_id"] = exclude_booking_id
 
-    overlapping_rows = db.execute(text(sql), params).mappings().all()
+    stmt = text(sql).bindparams(bindparam("item_ids", expanding=True))
+    overlapping_rows = db.execute(stmt, params).mappings().all()
 
     reserved_qty: dict[int, int] = {}
     for row in overlapping_rows:
         if is_booking_inactive_for_stock(row["booking_date"], row["end_time"], row["status"]):
             continue
-        if row["booking_date"] < target_date or has_time_overlap(start_t, end_t, row["start_time"], row["end_time"]):
+        row_date = _as_date(row["booking_date"])
+        if row_date < target_date or has_time_overlap(start_t, end_t, row["start_time"], row["end_time"]):
             iid = row["item_id"]
             reserved_qty[iid] = reserved_qty.get(iid, 0) + int(row["quantity"] or 0)
 
@@ -324,9 +380,9 @@ def attach_items_to_bookings(db: Session, booking_ids: List[int]) -> dict[int, l
             SELECT bi.booking_id, bi.item_id, ei.name AS item_name, bi.quantity
             FROM booking_items bi
             JOIN equipment_items ei ON ei.id = bi.item_id
-            WHERE bi.booking_id = ANY(:bids)
+            WHERE bi.booking_id IN :bids
             """
-        ),
+        ).bindparams(bindparam("bids", expanding=True)),
         {"bids": booking_ids},
     ).mappings().all()
 
@@ -693,10 +749,10 @@ def create_booking(
         text(
             """
             INSERT INTO bookings (
-                user_id, classroom_id, booking_date, start_time, end_time, purpose, note, status
+                user_id, classroom_id, booking_date, start_time, end_time, purpose, note, status, created_at
             )
             VALUES (
-                :uid, :cid, :bdate, :stime, :etime, :purpose, :note, 'pending'
+                :uid, :cid, :bdate, :stime, :etime, :purpose, :note, 'pending', :created_at
             )
             RETURNING id, user_id, classroom_id, booking_date, start_time, end_time,
                       purpose, note, status, admin_comment, review_status, reviewed_at,
@@ -712,6 +768,7 @@ def create_booking(
             "etime": payload.end_time,
             "purpose": purpose_text,
             "note": note_text,
+            "created_at": datetime.now(timezone.utc),
         },
     ).mappings().first()
 
@@ -1030,4 +1087,3 @@ def delete_booking(
     db.execute(text("DELETE FROM bookings WHERE id = :bid"), {"bid": booking_id})
     db.commit()
     return {"message": "已刪除待審核借用申請", "id": booking_id}
-    return dict(updated)
