@@ -1,12 +1,13 @@
+import json
 import re
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional, Union
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from backend.database import get_session
-from backend.models import Booking, Course, Classroom, SemesterSetting, User, utc_now
+from backend.models import Booking, Course, Classroom, CourseChangeNotification, SemesterSetting, User, utc_now
 from backend.routers.auth import get_authenticated_user, require_admin_account
 
 router = APIRouter(prefix="/api/courses", tags=["Schedule (志願排課模組)"])
@@ -698,6 +699,195 @@ def approve_courses_batch(
     return {"message": f"共 {len(courses)} 筆課程已核定", "ids": payload.ids}
 
 
+def _format_utc_z(value: Optional[datetime]) -> Optional[str]:
+    if value is None:
+        return None
+    dt = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return dt.isoformat().replace("+00:00", "Z")
+
+
+def _weekday_zh(d: Optional[date]) -> str:
+    if d is None:
+        return ""
+    names = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
+    return names[d.weekday()]
+
+
+def record_course_change_notification(
+    session: Session,
+    *,
+    teacher_id: Optional[int],
+    action_type: str,
+    before_snapshot: dict,
+    after_snapshot: Optional[dict] = None,
+    rooms_map: Optional[dict[int, str]] = None,
+    week_count: int = 1,
+) -> None:
+    if not teacher_id or before_snapshot.get("status") != "confirmed":
+        return
+
+    if rooms_map is None:
+        rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
+
+    before_room = rooms_map.get(before_snapshot.get("classroom_id"), "未定教室") if before_snapshot.get("classroom_id") else "未定教室"
+    before_date = before_snapshot.get("course_date")
+    before_start = str(before_snapshot.get("start_time") or "")[:5]
+    before_end = str(before_snapshot.get("end_time") or "")[:5]
+
+    changes = []
+    if action_type == "deleted":
+        changes.append({
+            "field": "狀態",
+            "kind": "text",
+            "before": "已核定課程",
+            "after": f"已刪除／取消{f'（共 {week_count} 週）' if week_count > 1 else ''}",
+        })
+        changes.append({
+            "field": "教室",
+            "kind": "text",
+            "before": before_room,
+            "after": "已釋出",
+        })
+        changes.append({
+            "field": "時段",
+            "kind": "schedule",
+            "before_date": str(before_date or ""),
+            "before_weekday": _weekday_zh(before_date),
+            "before_start": before_start,
+            "before_end": before_end,
+            "after_date": "",
+            "after_weekday": "",
+            "after_start": "",
+            "after_end": "",
+        })
+    elif after_snapshot is not None:
+        if before_snapshot.get("course_code") != after_snapshot.get("course_code"):
+            changes.append({
+                "field": "代碼",
+                "kind": "text",
+                "before": before_snapshot.get("course_code") or "-",
+                "after": after_snapshot.get("course_code") or "-",
+            })
+        if before_snapshot.get("course_name") != after_snapshot.get("course_name"):
+            changes.append({
+                "field": "課程名稱",
+                "kind": "text",
+                "before": before_snapshot.get("course_name") or "-",
+                "after": after_snapshot.get("course_name") or "-",
+            })
+        after_room = rooms_map.get(after_snapshot.get("classroom_id"), "未定教室") if after_snapshot.get("classroom_id") else "未定教室"
+        if before_snapshot.get("classroom_id") != after_snapshot.get("classroom_id"):
+            changes.append({
+                "field": "教室",
+                "kind": "text",
+                "before": before_room,
+                "after": after_room,
+            })
+        after_date = after_snapshot.get("course_date")
+        after_start = str(after_snapshot.get("start_time") or "")[:5]
+        after_end = str(after_snapshot.get("end_time") or "")[:5]
+        if before_date != after_date or before_start != after_start or before_end != after_end:
+            changes.append({
+                "field": "時段",
+                "kind": "schedule",
+                "before_date": str(before_date or ""),
+                "before_weekday": _weekday_zh(before_date),
+                "before_start": before_start,
+                "before_end": before_end,
+                "after_date": str(after_date or ""),
+                "after_weekday": _weekday_zh(after_date),
+                "after_start": after_start,
+                "after_end": after_end,
+            })
+
+    if not changes:
+        return
+
+    notif = CourseChangeNotification(
+        teacher_id=teacher_id,
+        course_code=str(before_snapshot.get("course_code") or ""),
+        course_name=str(before_snapshot.get("course_name") or ""),
+        action_type=action_type,
+        changes_json=json.dumps(changes, ensure_ascii=False),
+        summary=f"{before_snapshot.get('course_code', '')} {before_snapshot.get('course_name', '')}".strip(),
+        is_read=False,
+    )
+    session.add(notif)
+
+
+@router.get("/notifications")
+def list_course_change_notifications(
+    user: User = Depends(get_authenticated_user),
+    session: Session = Depends(get_session),
+):
+    rows = session.exec(
+        select(CourseChangeNotification)
+        .where(CourseChangeNotification.teacher_id == user.id)
+        .order_by(CourseChangeNotification.created_at.desc(), CourseChangeNotification.id.desc())
+    ).all()
+    return [
+        {
+            "id": row.id,
+            "teacher_id": row.teacher_id,
+            "course_code": row.course_code,
+            "course_name": row.course_name,
+            "action_type": row.action_type,
+            "changes": json.loads(row.changes_json or "[]"),
+            "summary": row.summary,
+            "is_read": bool(row.is_read),
+            "created_at": _format_utc_z(row.created_at),
+        }
+        for row in rows
+    ]
+
+
+@router.patch("/notifications/read-all")
+def mark_all_course_notifications_read(
+    user: User = Depends(get_authenticated_user),
+    session: Session = Depends(get_session),
+):
+    rows = session.exec(
+        select(CourseChangeNotification).where(
+            CourseChangeNotification.teacher_id == user.id,
+            CourseChangeNotification.is_read == False,  # noqa: E712
+        )
+    ).all()
+    for row in rows:
+        row.is_read = True
+        session.add(row)
+    session.commit()
+    return {"message": "已全部標記為已讀", "count": len(rows)}
+
+
+@router.patch("/notifications/{notif_id}/read")
+def mark_course_notification_read(
+    notif_id: int,
+    user: User = Depends(get_authenticated_user),
+    session: Session = Depends(get_session),
+):
+    row = session.get(CourseChangeNotification, notif_id)
+    if row is None or row.teacher_id != user.id:
+        raise HTTPException(status_code=404, detail="找不到該通知")
+    row.is_read = True
+    session.add(row)
+    session.commit()
+    return {"message": "已標記為已讀", "id": notif_id}
+
+
+@router.delete("/notifications")
+def delete_all_course_notifications(
+    user: User = Depends(get_authenticated_user),
+    session: Session = Depends(get_session),
+):
+    rows = session.exec(
+        select(CourseChangeNotification).where(CourseChangeNotification.teacher_id == user.id)
+    ).all()
+    for row in rows:
+        session.delete(row)
+    session.commit()
+    return {"message": "已清空課程異動通知", "count": len(rows)}
+
+
 # ==========================================
 # 4. 修改課程 (老師僅能改自己課程 / 管理員可改全部並指派老師)
 # ==========================================
@@ -761,8 +951,38 @@ def update_course(
                     detail=f"教室已被已核准空間借用「{booking.purpose or '未命名活動'}」佔用，無法排課",
                 )
 
+    before_snapshot = {
+        "course_code": course.course_code,
+        "course_name": course.course_name,
+        "teacher_id": course.teacher_id,
+        "classroom_id": course.classroom_id,
+        "course_date": course.course_date,
+        "start_time": course.start_time,
+        "end_time": course.end_time,
+        "status": course.status,
+    }
+
     for key, value in update_data.items():
         setattr(course, key, value)
+
+    if operator_role == "admin" and operator_id != before_snapshot["teacher_id"]:
+        after_snapshot = {
+            "course_code": course.course_code,
+            "course_name": course.course_name,
+            "teacher_id": course.teacher_id,
+            "classroom_id": course.classroom_id,
+            "course_date": course.course_date,
+            "start_time": course.start_time,
+            "end_time": course.end_time,
+            "status": course.status,
+        }
+        record_course_change_notification(
+            session,
+            teacher_id=before_snapshot["teacher_id"],
+            action_type="updated",
+            before_snapshot=before_snapshot,
+            after_snapshot=after_snapshot,
+        )
 
     session.add(course)
     session.commit()
@@ -844,12 +1064,41 @@ def move_courses_batch(
             },
         )
 
+    notified_batches: set[tuple] = set()
     for course in courses:
+        before_snapshot = {
+            "course_code": course.course_code,
+            "course_name": course.course_name,
+            "teacher_id": course.teacher_id,
+            "classroom_id": course.classroom_id,
+            "course_date": course.course_date,
+            "start_time": course.start_time,
+            "end_time": course.end_time,
+            "status": course.status,
+        }
         course.course_date = course.course_date + timedelta(days=payload.day_shift)
         course.start_time = payload.start_time
         course.end_time = payload.end_time
         course.status = "confirmed"
         session.add(course)
+
+        batch_key = (course.teacher_id, course.course_code, course.course_name)
+        if _admin.id != course.teacher_id and batch_key not in notified_batches:
+            notified_batches.add(batch_key)
+            record_course_change_notification(
+                session,
+                teacher_id=course.teacher_id,
+                action_type="moved",
+                before_snapshot=before_snapshot,
+                after_snapshot={
+                    **before_snapshot,
+                    "course_date": course.course_date,
+                    "start_time": course.start_time,
+                    "end_time": course.end_time,
+                    "status": course.status,
+                },
+                rooms_map=rooms_map,
+            )
 
     session.commit()
     return {"message": f"已批次調整全學期共 {len(courses)} 週課程", "count": len(courses)}
@@ -859,6 +1108,7 @@ def move_courses_batch(
 def move_course_schedule(
     course_id: int,
     payload: CourseMove,
+    viewer: Optional[User] = Depends(get_optional_viewer),
     session: Session = Depends(get_session),
 ):
     course = session.get(Course, course_id)
@@ -881,10 +1131,36 @@ def move_course_schedule(
                 detail=f"無法移動課程：該教室於此時段已有已核准空間借用「{booking.purpose or '未命名活動'}」",
             )
 
+    before_snapshot = {
+        "course_code": course.course_code,
+        "course_name": course.course_name,
+        "teacher_id": course.teacher_id,
+        "classroom_id": course.classroom_id,
+        "course_date": course.course_date,
+        "start_time": course.start_time,
+        "end_time": course.end_time,
+        "status": course.status,
+    }
+
     course.course_date = payload.course_date
     course.start_time = payload.start_time
     course.end_time = payload.end_time
     course.status = "confirmed"  # 拖曳調整後自動標記為已排定
+
+    if viewer is None or (viewer.role == "admin" and viewer.id != course.teacher_id):
+        record_course_change_notification(
+            session,
+            teacher_id=course.teacher_id,
+            action_type="moved",
+            before_snapshot=before_snapshot,
+            after_snapshot={
+                **before_snapshot,
+                "course_date": course.course_date,
+                "start_time": course.start_time,
+                "end_time": course.end_time,
+                "status": course.status,
+            },
+        )
 
     session.add(course)
     session.commit()
@@ -916,8 +1192,34 @@ def delete_courses_batch(
     elif operator_role != "admin":
         raise HTTPException(status_code=403, detail="權限不足：只有教師或管理員可以刪除課程")
 
+    rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
+    notified_batches: dict[tuple, list[Course]] = {}
     for course in courses:
+        if operator_role == "admin" and operator_id != course.teacher_id and course.status == "confirmed":
+            key = (course.teacher_id, course.course_code, course.course_name)
+            notified_batches.setdefault(key, []).append(course)
         session.delete(course)
+
+    for (teacher_id, _code, _name), group_courses in notified_batches.items():
+        first = group_courses[0]
+        record_course_change_notification(
+            session,
+            teacher_id=teacher_id,
+            action_type="deleted",
+            before_snapshot={
+                "course_code": first.course_code,
+                "course_name": first.course_name,
+                "teacher_id": first.teacher_id,
+                "classroom_id": first.classroom_id,
+                "course_date": first.course_date,
+                "start_time": first.start_time,
+                "end_time": first.end_time,
+                "status": first.status,
+            },
+            rooms_map=rooms_map,
+            week_count=len(group_courses),
+        )
+
     session.commit()
     return {"message": f"共 {len(courses)} 筆課程已刪除", "ids": payload.ids}
 
@@ -935,6 +1237,23 @@ def delete_course(
 
     if operator_role == "teacher" and course.teacher_id != operator_id:
         raise HTTPException(status_code=403, detail="權限不足：老師只能刪除自己的課程")
+
+    if operator_role == "admin" and operator_id != course.teacher_id:
+        record_course_change_notification(
+            session,
+            teacher_id=course.teacher_id,
+            action_type="deleted",
+            before_snapshot={
+                "course_code": course.course_code,
+                "course_name": course.course_name,
+                "teacher_id": course.teacher_id,
+                "classroom_id": course.classroom_id,
+                "course_date": course.course_date,
+                "start_time": course.start_time,
+                "end_time": course.end_time,
+                "status": course.status,
+            },
+        )
 
     session.delete(course)
     session.commit()

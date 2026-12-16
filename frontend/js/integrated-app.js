@@ -19,6 +19,12 @@
   const notificationSummary = document.getElementById("review-notification-summary");
   const notificationList = document.getElementById("review-notification-list");
   const markAllNotificationsRead = document.getElementById("review-notification-mark-all");
+  const teacherToastEl = document.getElementById("teacher-course-change-toast");
+  const teacherToastList = document.getElementById("teacher-course-change-list");
+  const teacherToastCount = document.getElementById("teacher-course-toast-count");
+  const teacherToastCloseBtn = document.getElementById("teacher-course-toast-close");
+  const teacherToastAckBtn = document.getElementById("teacher-course-ack-btn");
+  const teacherToastViewAllBtn = document.getElementById("teacher-course-view-all-btn");
   const roleLabels = {
     student: "學生",
     teacher: "老師",
@@ -39,6 +45,8 @@
   let sessionToken = null;
   let reviewNotifications = [];
   let teacherConflictNotifications = [];
+  let teacherCourseChangeNotifications = [];
+  let teacherCourseToastDismissed = false;
   let reviewReadKeys = new Set();
   let reviewReadStorageKey = "";
   let reviewDeletedKeys = new Set();
@@ -213,6 +221,76 @@
     return Number.isNaN(time.valueOf()) ? "" : time.toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
   }
 
+  function formatCourseChangeLine(change) {
+    if (!change) return "";
+    if (change.kind === "schedule") {
+      const fmtClock = (t) => (window.NcnuTimeFormat ? window.NcnuTimeFormat.formatClockTime(t) : String(t || "").slice(0, 5));
+      const beforeText = [
+        change.before_weekday || change.before_date,
+        change.before_start && change.before_end ? `${fmtClock(change.before_start)}-${fmtClock(change.before_end)}` : "",
+      ].filter(Boolean).join(" ");
+      if (!change.after_date && !change.after_start) {
+        return `原時段：${beforeText}`;
+      }
+      const afterText = [
+        change.after_weekday || change.after_date,
+        change.after_start && change.after_end ? `${fmtClock(change.after_start)}-${fmtClock(change.after_end)}` : "",
+      ].filter(Boolean).join(" ");
+      return `時段：${beforeText} → ${afterText}`;
+    }
+    return `${change.field || "項目"}：${change.before || "-"} → ${change.after || "-"}`;
+  }
+
+  function renderTeacherCourseChangeToast() {
+    if (!teacherToastEl || !teacherToastList) return;
+    const user = readUser();
+    const unreadChanges = teacherCourseChangeNotifications.filter((n) => !n.is_read);
+    if (!user || user.role !== "teacher" || unreadChanges.length === 0 || teacherCourseToastDismissed || reviewNotificationsExpanded) {
+      teacherToastEl.hidden = true;
+      return;
+    }
+
+    if (teacherToastCount) {
+      teacherToastCount.textContent = `共 ${unreadChanges.length} 筆`;
+    }
+    teacherToastList.replaceChildren();
+
+    const actionLabels = { updated: "已修改", moved: "已改期", deleted: "已取消" };
+    unreadChanges.forEach((notif) => {
+      const item = document.createElement("div");
+      item.className = "teacher-course-toast-item";
+
+      const head = document.createElement("div");
+      head.className = "teacher-course-toast-item-head";
+      const title = document.createElement("strong");
+      title.textContent = [notif.course_code, notif.course_name].filter(Boolean).join(" · ") || "課程異動";
+      const tag = document.createElement("span");
+      tag.className = `teacher-course-toast-tag is-${notif.action_type || "updated"}`;
+      tag.textContent = actionLabels[notif.action_type] || "已異動";
+      head.append(title, tag);
+      item.appendChild(head);
+
+      (Array.isArray(notif.changes) ? notif.changes : []).forEach((chg) => {
+        const line = document.createElement("div");
+        line.className = "teacher-course-toast-diff";
+        line.textContent = formatCourseChangeLine(chg);
+        item.appendChild(line);
+      });
+
+      const timeStr = formatReviewTime(notif.created_at);
+      if (timeStr) {
+        const timeEl = document.createElement("div");
+        timeEl.className = "teacher-course-toast-diff";
+        timeEl.textContent = `異動時間：${timeStr}`;
+        item.appendChild(timeEl);
+      }
+
+      teacherToastList.appendChild(item);
+    });
+
+    teacherToastEl.hidden = false;
+  }
+
   function renderReviewNotifications() {
     if (!notificationShell || notificationShell.hidden) return;
 
@@ -222,7 +300,8 @@
     const unreadConflicts = teacherConflictNotifications.filter(
       (conflict) => !reviewReadKeys.has(getTeacherConflictKey(conflict)),
     );
-    const totalBadgeCount = unread.length + unreadConflicts.length + adminPendingUsers.length;
+    const unreadCourseChanges = teacherCourseChangeNotifications.filter((n) => !n.is_read);
+    const totalBadgeCount = unread.length + unreadConflicts.length + unreadCourseChanges.length + adminPendingUsers.length;
     notificationCount.textContent = totalBadgeCount > 99 ? "99+" : String(totalBadgeCount);
     notificationCount.hidden = totalBadgeCount === 0;
     notificationToggle.setAttribute(
@@ -234,10 +313,10 @@
     notificationSummary.textContent = reviewNotificationError
       ? `無法載入審核通知：${reviewNotificationError}`
       : totalBadgeCount
-        ? `您有 ${unread.length + unreadConflicts.length} 則未讀通知${adminPendingUsers.length ? `、${adminPendingUsers.length} 筆待審核帳號` : ""}。`
-        : `共 ${reviewNotifications.length + teacherConflictNotifications.length} 則通知紀錄。`;
-    const unreadCount = unread.length + unreadConflicts.length;
-    const clearableCount = reviewNotifications.length + teacherConflictNotifications.length;
+        ? `您有 ${unread.length + unreadConflicts.length + unreadCourseChanges.length} 則未讀通知${adminPendingUsers.length ? `、${adminPendingUsers.length} 筆待審核帳號` : ""}。`
+        : `共 ${reviewNotifications.length + teacherConflictNotifications.length + teacherCourseChangeNotifications.length} 則通知紀錄。`;
+    const unreadCount = unread.length + unreadConflicts.length + unreadCourseChanges.length;
+    const clearableCount = reviewNotifications.length + teacherConflictNotifications.length + teacherCourseChangeNotifications.length;
     if (clearableCount === 0) {
       markAllNotificationsRead.hidden = true;
       markAllNotificationsRead.classList.remove("is-delete-all");
@@ -324,13 +403,62 @@
       notificationList.appendChild(pendingCard);
     }
 
-    if (!reviewNotifications.length && !teacherConflictNotifications.length && !adminPendingUsers.length) {
+    if (!reviewNotifications.length && !teacherConflictNotifications.length && !teacherCourseChangeNotifications.length && !adminPendingUsers.length) {
       const empty = document.createElement("p");
       empty.className = "review-notice-empty";
       empty.textContent = reviewNotificationError || "目前尚無通知紀錄。";
       notificationList.appendChild(empty);
+      renderTeacherCourseChangeToast();
       return;
     }
+
+    const changeActionLabels = { updated: "已修改", moved: "已改期", deleted: "已取消" };
+    teacherCourseChangeNotifications.forEach((notif) => {
+      const card = document.createElement("article");
+      card.className = `review-notice-card${notif.is_read ? " is-read" : ""}`;
+      card.setAttribute("role", "listitem");
+
+      const content = document.createElement("div");
+      content.className = "review-notice-content";
+      const titleRow = document.createElement("div");
+      titleRow.className = "review-notice-title";
+      const titleText = document.createElement("strong");
+      titleText.textContent = [notif.course_code, notif.course_name].filter(Boolean).join(" · ") || "已核定課程異動";
+      const badge = document.createElement("span");
+      badge.className = `review-notice-status ${notif.action_type === "deleted" ? "rejected" : "approved"}`;
+      badge.textContent = changeActionLabels[notif.action_type] || "已異動";
+      titleRow.append(titleText, badge);
+      content.appendChild(titleRow);
+
+      (Array.isArray(notif.changes) ? notif.changes : []).forEach((chg) => {
+        const line = document.createElement("p");
+        line.className = "review-notice-detail";
+        line.textContent = formatCourseChangeLine(chg);
+        content.appendChild(line);
+      });
+
+      const timeStr = formatReviewTime(notif.created_at);
+      if (timeStr) {
+        const timeEl = document.createElement("p");
+        timeEl.className = "review-notice-detail";
+        timeEl.textContent = `異動時間：${timeStr}`;
+        content.appendChild(timeEl);
+      }
+
+      if (!notif.is_read) {
+        const readBtn = document.createElement("button");
+        readBtn.type = "button";
+        readBtn.className = "button-secondary review-notice-read";
+        readBtn.textContent = "標記已讀";
+        readBtn.addEventListener("click", async () => {
+          await markTeacherCourseNotificationRead(notif.id);
+        });
+        card.append(content, readBtn);
+      } else {
+        card.append(content);
+      }
+      notificationList.appendChild(card);
+    });
 
     const statusLabels = {
       approved: "已通過",
@@ -422,6 +550,8 @@
     if (!user) {
       reviewNotifications = [];
       teacherConflictNotifications = [];
+      teacherCourseChangeNotifications = [];
+      teacherCourseToastDismissed = false;
       reviewReadKeys = new Set();
       reviewReadStorageKey = "";
       reviewDeletedKeys = new Set();
@@ -430,6 +560,7 @@
       reviewNotificationsExpanded = false;
       reviewNotificationError = "";
       notificationShell.hidden = true;
+      renderTeacherCourseChangeToast();
       return;
     }
 
@@ -441,6 +572,8 @@
       reviewDeletedStorageKey = getReviewDeletedStorageKey(user);
       reviewDeletedKeys = loadReviewDeletedKeys(user);
       reviewNotifications = [];
+      teacherCourseChangeNotifications = [];
+      teacherCourseToastDismissed = false;
       reviewNotificationsExpanded = false;
     }
     notificationShell.hidden = false;
@@ -469,22 +602,32 @@
       reviewNotifications = nextNotifications;
       if (user.role === "teacher") {
         try {
-          const conflictRes = await fetch(`${apiRoot}/courses/conflicts`, {
-            headers: getBookingHeaders(user),
-          });
+          const [conflictRes, changeNotifRes] = await Promise.all([
+            fetch(`${apiRoot}/courses/conflicts?confirmed_only=true`, {
+              headers: getBookingHeaders(user),
+            }),
+            fetch(`${apiRoot}/courses/notifications`, {
+              headers: getBookingHeaders(user),
+            }),
+          ]);
           const conflictData = await conflictRes.json().catch(() => ({}));
+          const changeNotifData = await changeNotifRes.json().catch(() => []);
           if (requestId !== reviewNotificationRequest) return;
           const rawConflicts = Array.isArray(conflictData.conflicts) ? conflictData.conflicts : [];
           teacherConflictNotifications = rawConflicts.filter(
             (c) => isConflictRelevantToTeacher(c, user) && !reviewDeletedKeys.has(getTeacherConflictKey(c)),
           );
+          teacherCourseChangeNotifications = Array.isArray(changeNotifData) ? changeNotifData : [];
         } catch (_conflictErr) {
           teacherConflictNotifications = [];
+          teacherCourseChangeNotifications = [];
         }
       } else {
         teacherConflictNotifications = [];
+        teacherCourseChangeNotifications = [];
       }
       renderReviewNotifications();
+      renderTeacherCourseChangeToast();
     } catch (error) {
       if (requestId !== reviewNotificationRequest) return;
       reviewNotificationError = error.message || "讀取審核通知失敗。";
@@ -654,12 +797,69 @@
     refreshReviewNotifications();
   }
 
+  async function markTeacherCourseNotificationRead(notifId) {
+    const user = readUser();
+    if (!user) return;
+    try {
+      await fetch(`${apiRoot}/courses/notifications/${encodeURIComponent(notifId)}/read`, {
+        method: "PATCH",
+        headers: getBookingHeaders(user),
+      });
+      teacherCourseChangeNotifications = teacherCourseChangeNotifications.map((n) =>
+        n.id === notifId ? { ...n, is_read: true } : n,
+      );
+      renderReviewNotifications();
+      renderTeacherCourseChangeToast();
+    } catch (_) {}
+  }
+
+  async function markAllTeacherCourseNotificationsRead() {
+    const user = readUser();
+    if (!user || user.role !== "teacher") return;
+    try {
+      await fetch(`${apiRoot}/courses/notifications/read-all`, {
+        method: "PATCH",
+        headers: getBookingHeaders(user),
+      });
+      teacherCourseChangeNotifications = teacherCourseChangeNotifications.map((n) => ({ ...n, is_read: true }));
+    } catch (_) {}
+  }
+
+  async function deleteAllTeacherCourseNotifications() {
+    const user = readUser();
+    if (!user || user.role !== "teacher") return;
+    try {
+      await fetch(`${apiRoot}/courses/notifications`, {
+        method: "DELETE",
+        headers: getBookingHeaders(user),
+      });
+      teacherCourseChangeNotifications = [];
+    } catch (_) {}
+  }
+
   notificationToggle.addEventListener("click", (event) => {
     event.stopPropagation();
     reviewNotificationsExpanded = !reviewNotificationsExpanded;
     renderReviewNotifications();
+    renderTeacherCourseChangeToast();
   });
-  markAllNotificationsRead.addEventListener("click", (event) => {
+  teacherToastCloseBtn?.addEventListener("click", () => {
+    teacherCourseToastDismissed = true;
+    renderTeacherCourseChangeToast();
+  });
+  teacherToastAckBtn?.addEventListener("click", async () => {
+    teacherCourseToastDismissed = true;
+    await markAllTeacherCourseNotificationsRead();
+    renderReviewNotifications();
+    renderTeacherCourseChangeToast();
+  });
+  teacherToastViewAllBtn?.addEventListener("click", () => {
+    teacherCourseToastDismissed = true;
+    reviewNotificationsExpanded = true;
+    renderReviewNotifications();
+    renderTeacherCourseChangeToast();
+  });
+  markAllNotificationsRead.addEventListener("click", async (event) => {
     event.stopPropagation();
     if (markAllNotificationsRead.dataset.mode === "delete-all") {
       reviewNotifications.forEach((booking) => {
@@ -671,7 +871,9 @@
       saveReviewDeletedKeys();
       reviewNotifications = [];
       teacherConflictNotifications = [];
+      await deleteAllTeacherCourseNotifications();
       renderReviewNotifications();
+      renderTeacherCourseChangeToast();
       return;
     }
 
@@ -682,10 +884,13 @@
       reviewReadKeys.add(getTeacherConflictKey(conflict));
     });
     saveReviewReadKeys();
+    await markAllTeacherCourseNotificationsRead();
     renderReviewNotifications();
+    renderTeacherCourseChangeToast();
   });
   window.addEventListener("ncnu:time-format-changed", () => {
     renderReviewNotifications();
+    renderTeacherCourseChangeToast();
   });
   notificationPanel.addEventListener("click", (event) => event.stopPropagation());
   userMenu.addEventListener("mouseenter", () => setUserDetailsOpen(true));

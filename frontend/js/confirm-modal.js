@@ -62,11 +62,33 @@
       }
       .ncnu-confirm-title {
         margin: 0;
+        flex: 1;
         font-family: 'Plus Jakarta Sans', 'Noto Sans TC', sans-serif;
         font-size: 18px;
         font-weight: 700;
         color: #2F3532;
         line-height: 1.35;
+      }
+      .ncnu-confirm-close {
+        margin-left: auto;
+        width: 28px;
+        height: 28px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: #6B7570;
+        font-size: 16px;
+        line-height: 1;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+      .ncnu-confirm-close:hover {
+        background: #EEF3F0;
+        color: #2F3532;
       }
       .ncnu-confirm-message {
         margin: 0 0 14px;
@@ -209,6 +231,8 @@
       details = null,
       warningText = "",
       requireInput = null,
+      showCloseButton = false,
+      onConfirm = null,
     } = options;
 
     return new Promise((resolve) => {
@@ -235,6 +259,15 @@
       titleEl.textContent = title;
 
       header.append(badge, titleEl);
+      let closeBtn = null;
+      if (showCloseButton) {
+        closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "ncnu-confirm-close";
+        closeBtn.setAttribute("aria-label", "關閉");
+        closeBtn.textContent = "✕";
+        header.appendChild(closeBtn);
+      }
       dialog.appendChild(header);
 
       if (message) {
@@ -320,7 +353,7 @@
         resolve(result);
       };
 
-      const handleConfirm = () => {
+      const handleConfirm = async () => {
         if (requireInput && inputEl) {
           const val = inputEl.value.trim();
           if (!val) {
@@ -329,8 +362,38 @@
             inputEl.focus();
             return;
           }
+          if (typeof onConfirm === "function") {
+            okBtn.disabled = true;
+            cancelBtn.disabled = true;
+            if (closeBtn) closeBtn.disabled = true;
+            const origText = okBtn.textContent;
+            okBtn.textContent = "處理中...";
+            try {
+              await onConfirm({ confirmed: true, value: val });
+            } finally {
+              okBtn.disabled = false;
+              cancelBtn.disabled = false;
+              if (closeBtn) closeBtn.disabled = false;
+              okBtn.textContent = origText;
+            }
+          }
           cleanup({ confirmed: true, value: val });
           return;
+        }
+        if (typeof onConfirm === "function") {
+          okBtn.disabled = true;
+          cancelBtn.disabled = true;
+          if (closeBtn) closeBtn.disabled = true;
+          const origText = okBtn.textContent;
+          okBtn.textContent = "處理中...";
+          try {
+            await onConfirm(true);
+          } finally {
+            okBtn.disabled = false;
+            cancelBtn.disabled = false;
+            if (closeBtn) closeBtn.disabled = false;
+            okBtn.textContent = origText;
+          }
         }
         cleanup(true);
       };
@@ -350,10 +413,12 @@
       };
 
       document.addEventListener("keydown", onKeyDown);
+      if (choiceCloseBtn) choiceCloseBtn.addEventListener("click", () => cleanup("cancel"));
       backdrop.addEventListener("click", (event) => {
         if (event.target === backdrop) handleCancel();
       });
       cancelBtn.addEventListener("click", handleCancel);
+      if (closeBtn) closeBtn.addEventListener("click", handleCancel);
       okBtn.addEventListener("click", handleConfirm);
 
       if (inputEl) {
@@ -373,6 +438,8 @@
       message = "",
       details = null,
       choices = [],
+      showCloseButton = false,
+      onSelect = null,
     } = options;
 
     return new Promise((resolve) => {
@@ -397,6 +464,15 @@
       titleEl.className = "ncnu-confirm-title";
       titleEl.textContent = title;
       header.append(badge, titleEl);
+      let choiceCloseBtn = null;
+      if (showCloseButton) {
+        choiceCloseBtn = document.createElement("button");
+        choiceCloseBtn.type = "button";
+        choiceCloseBtn.className = "ncnu-confirm-close";
+        choiceCloseBtn.setAttribute("aria-label", "關閉");
+        choiceCloseBtn.textContent = "✕";
+        header.appendChild(choiceCloseBtn);
+      }
       dialog.appendChild(header);
 
       if (message) {
@@ -444,6 +520,7 @@
         }
       };
 
+      const choiceButtons = [];
       choices.forEach((ch) => {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -456,7 +533,23 @@
           btn.style.borderColor = "#C3D8CD";
         }
         btn.textContent = ch.label;
-        btn.addEventListener("click", () => cleanup(ch.value));
+        btn.addEventListener("click", async () => {
+          if (ch.value !== "cancel" && typeof onSelect === "function") {
+            choiceButtons.forEach((b) => { b.disabled = true; });
+            if (choiceCloseBtn) choiceCloseBtn.disabled = true;
+            const origText = btn.textContent;
+            btn.textContent = "處理中...";
+            try {
+              await onSelect(ch.value);
+            } finally {
+              choiceButtons.forEach((b) => { b.disabled = false; });
+              if (choiceCloseBtn) choiceCloseBtn.disabled = false;
+              btn.textContent = origText;
+            }
+          }
+          cleanup(ch.value);
+        });
+        choiceButtons.push(btn);
         actions.appendChild(btn);
       });
 
@@ -465,6 +558,7 @@
       document.body.appendChild(backdrop);
 
       document.addEventListener("keydown", onKeyDown);
+      if (choiceCloseBtn) choiceCloseBtn.addEventListener("click", () => cleanup("cancel"));
       backdrop.addEventListener("click", (event) => {
         if (event.target === backdrop) cleanup("cancel");
       });

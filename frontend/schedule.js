@@ -886,21 +886,39 @@ function getEventDate(event) {
   return "";
 }
 
-function getEventPeriodSpan(event) {
-  const startTime = getEventClock(event, "start");
-  const endTime = getEventClock(event, "end");
-  if (!startTime || !endTime) return null;
-  const startMinute = timeToMinutes(startTime);
-  const endMinute = timeToMinutes(endTime);
+function findPeriodSpanForTimes(startTime, endTime) {
+  const startClock = String(startTime || "").slice(0, 5);
+  const endClock = String(endTime || "").slice(0, 5);
+  if (!startClock || !endClock) return null;
+  const startMinute = timeToMinutes(startClock);
+  const endMinute = timeToMinutes(endClock);
+  if (!Number.isFinite(startMinute) || !Number.isFinite(endMinute) || endMinute <= startMinute) {
+    return null;
+  }
   const occupied = LESSON_PERIODS
     .map((period, index) => ({
       index,
+      code: period.code,
       start: timeToMinutes(period.start),
       end: timeToMinutes(period.end),
     }))
     .filter((period) => startMinute < period.end && endMinute > period.start);
   if (occupied.length === 0) return null;
-  return { first: occupied[0].index, last: occupied[occupied.length - 1].index };
+  const first = occupied[0].index;
+  const last = occupied[occupied.length - 1].index;
+  const startPeriod = LESSON_PERIODS[first].code;
+  const endPeriod = LESSON_PERIODS[last].code;
+  return {
+    first,
+    last,
+    startPeriod,
+    endPeriod,
+    label: startPeriod === endPeriod ? startPeriod : `${startPeriod}-${endPeriod}`,
+  };
+}
+
+function getEventPeriodSpan(event) {
+  return findPeriodSpanForTimes(getEventClock(event, "start"), getEventClock(event, "end"));
 }
 
 function formatPeriodSpan(span) {
@@ -1566,21 +1584,270 @@ function handleCalendarEventClick(event) {
   locateCourseInTable(event);
 }
 
+function computeWeekDropTargetFromCenter(centerX, centerY, periodCount) {
+  const grid = document.getElementById("period-grid");
+  if (!grid) return null;
+
+  const dayHeaders = Array.from(grid.querySelectorAll(".period-grid-day"));
+  if (dayHeaders.length !== 7) return null;
+
+  const firstDayRect = dayHeaders[0].getBoundingClientRect();
+  const lastDayRect = dayHeaders[dayHeaders.length - 1].getBoundingClientRect();
+  if (centerX < firstDayRect.left || centerX > lastDayRect.right) return null;
+
+  let dayIndex = -1;
+  let minDayDist = Infinity;
+  for (let i = 0; i < dayHeaders.length; i += 1) {
+    const r = dayHeaders[i].getBoundingClientRect();
+    if (centerX >= r.left && centerX <= r.right) {
+      dayIndex = i;
+      break;
+    }
+    const dist = Math.abs(centerX - (r.left + r.width / 2));
+    if (dist < minDayDist) {
+      minDayDist = dist;
+      dayIndex = i;
+    }
+  }
+  if (dayIndex === -1) return null;
+
+  const rowLabels = Array.from(grid.querySelectorAll(".period-label"));
+  if (rowLabels.length !== LESSON_PERIODS.length) return null;
+
+  const firstRect = rowLabels[0].getBoundingClientRect();
+  const lastRect = rowLabels[rowLabels.length - 1].getBoundingClientRect();
+  if (centerY < firstRect.top || centerY > lastRect.bottom) return null;
+
+  let exactRow = -1;
+  let minRowDist = Infinity;
+  let nearestRow = 0;
+  for (let i = 0; i < rowLabels.length; i += 1) {
+    const r = rowLabels[i].getBoundingClientRect();
+    if (centerY >= r.top && centerY <= r.bottom) {
+      exactRow = i + (centerY - r.top) / Math.max(r.height, 1);
+      break;
+    }
+    const dist = Math.abs(centerY - (r.top + r.height / 2));
+    if (dist < minRowDist) {
+      minRowDist = dist;
+      nearestRow = i + 0.5;
+    }
+  }
+  if (exactRow === -1) {
+    exactRow = nearestRow;
+  }
+
+  const maxStart = Math.max(0, LESSON_PERIODS.length - periodCount);
+  const startPeriodIndex = Math.min(maxStart, Math.max(0, Math.round(exactRow - periodCount / 2)));
+  const endPeriodIndex = startPeriodIndex + periodCount - 1;
+  const startTime = LESSON_PERIODS[startPeriodIndex].start;
+  const endTime = LESSON_PERIODS[endPeriodIndex].end;
+
+  return {
+    dayIndex,
+    startPeriodIndex,
+    endPeriodIndex,
+    startTime,
+    endTime,
+    isLunchInvalid: overlapsLunchBreak(startTime, endTime),
+  };
+}
+
+function isAdminUser() {
+  const stored = loadStoredUser();
+  const role = String(
+    currentUser?.role ??
+    currentUser?.user?.role ??
+    stored?.role ??
+    stored?.user?.role ??
+    ""
+  ).trim().toLowerCase();
+  return role === "admin";
+}
+
 function bindCalendarCardInteractions(card, event) {
   let isDraggingCard = false;
-  if (currentUser.role === "admin" && !isBookingEvent(event)) {
-    card.draggable = true;
-    card.addEventListener("dragstart", (dragEvent) => {
-      isDraggingCard = true;
-      hideCourseTooltip();
-      dragEvent.dataTransfer.setData("text/plain", String(event.id));
-      dragEvent.dataTransfer.effectAllowed = "move";
-    });
-    card.addEventListener("dragend", () => {
-      setTimeout(() => {
-        isDraggingCard = false;
-      }, 50);
-    });
+  const isMonthCard = card.classList.contains("month-event");
+
+  if (isAdminUser() && !isBookingEvent(event)) {
+    if (isMonthCard) {
+      card.draggable = true;
+      card.setAttribute("draggable", "true");
+      card.addEventListener("dragstart", (dragEvent) => {
+        isDraggingCard = true;
+        hideCourseTooltip();
+        dragEvent.dataTransfer.setData("text/plain", String(event.id));
+        dragEvent.dataTransfer.effectAllowed = "move";
+      });
+      card.addEventListener("dragend", () => {
+        setTimeout(() => {
+          isDraggingCard = false;
+        }, 50);
+      });
+    } else {
+      card.draggable = false;
+      card.setAttribute("draggable", "false");
+      card.classList.add("is-draggable-course");
+      card.addEventListener("dragstart", (dragEvent) => {
+        dragEvent.preventDefault();
+      });
+
+      let sessionActive = false;
+
+      const startDragSession = (downEvent) => {
+        if (sessionActive) return;
+        if (typeof downEvent.button === "number" && downEvent.button !== 0) return;
+        if (downEvent.target && downEvent.target.closest("button, a, input, select")) return;
+        const grid = document.getElementById("period-grid");
+        if (!grid) return;
+
+        sessionActive = true;
+        downEvent.preventDefault();
+
+        const origDayIndex = Number(card.dataset.dayIndex ?? -1);
+        const spanFirst = Number(card.dataset.spanFirst ?? 0);
+        const spanLast = Number(card.dataset.spanLast ?? spanFirst);
+        const periodCount = Math.max(1, spanLast - spanFirst + 1);
+        const origRect = card.getBoundingClientRect();
+        const startX = downEvent.clientX;
+        const startY = downEvent.clientY;
+        const offsetToCenterX = (origRect.left + origRect.width / 2) - startX;
+        const offsetToCenterY = (origRect.top + origRect.height / 2) - startY;
+
+        let activeDrag = false;
+        let dragClone = null;
+        let previewEl = null;
+        let currentTarget = null;
+        let settled = false;
+
+        const cleanup = () => {
+          sessionActive = false;
+          document.removeEventListener("pointermove", onMove, true);
+          document.removeEventListener("mousemove", onMove, true);
+          document.removeEventListener("pointerup", onEnd, true);
+          document.removeEventListener("mouseup", onEnd, true);
+          window.removeEventListener("blur", onAbort);
+          if (dragClone) dragClone.remove();
+          if (previewEl) previewEl.remove();
+          card.style.opacity = "";
+          document.body.classList.remove("is-pointer-dragging");
+          setTimeout(() => {
+            isDraggingCard = false;
+          }, 60);
+        };
+
+        const updatePreview = (clientX, clientY) => {
+          if (!dragClone) return;
+          dragClone.style.left = `${origRect.left + (clientX - startX)}px`;
+          dragClone.style.top = `${origRect.top + (clientY - startY)}px`;
+
+          const dropCenterX = clientX + offsetToCenterX;
+          const dropCenterY = clientY + offsetToCenterY;
+          currentTarget = computeWeekDropTargetFromCenter(dropCenterX, dropCenterY, periodCount);
+
+          if (!currentTarget) {
+            if (previewEl) previewEl.hidden = true;
+            return;
+          }
+          if (!previewEl) {
+            previewEl = document.createElement("div");
+            previewEl.className = "period-drop-preview";
+            grid.appendChild(previewEl);
+          }
+          previewEl.hidden = false;
+          previewEl.classList.toggle("is-invalid", currentTarget.isLunchInvalid);
+          previewEl.style.gridColumn = String(currentTarget.dayIndex + 2);
+          previewEl.style.gridRow = `${currentTarget.startPeriodIndex + 2} / ${currentTarget.endPeriodIndex + 3}`;
+        };
+
+        const onMove = (moveEvent) => {
+          if (settled) return;
+          const clientX = moveEvent.clientX;
+          const clientY = moveEvent.clientY;
+          if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
+
+          const dist = Math.hypot(clientX - startX, clientY - startY);
+          if (!activeDrag) {
+            if (dist <= 4) return;
+            activeDrag = true;
+            isDraggingCard = true;
+            hideCourseTooltip();
+
+            dragClone = card.cloneNode(true);
+            dragClone.style.position = "fixed";
+            dragClone.style.left = `${origRect.left}px`;
+            dragClone.style.top = `${origRect.top}px`;
+            dragClone.style.width = `${origRect.width}px`;
+            dragClone.style.height = `${origRect.height}px`;
+            dragClone.style.margin = "0";
+            dragClone.style.zIndex = "9999";
+            dragClone.style.opacity = "0.9";
+            dragClone.style.boxShadow = "0 14px 32px rgba(63, 60, 58, 0.24)";
+            dragClone.style.pointerEvents = "none";
+            document.body.appendChild(dragClone);
+
+            card.style.opacity = "0.28";
+            document.body.classList.add("is-pointer-dragging");
+          }
+          updatePreview(clientX, clientY);
+        };
+
+        const onEnd = async (upEvent) => {
+          if (settled) return;
+          settled = true;
+          const wasDragging = activeDrag;
+          const dropCenterX = Number.isFinite(upEvent?.clientX)
+            ? upEvent.clientX + offsetToCenterX
+            : null;
+          const dropCenterY = Number.isFinite(upEvent?.clientY)
+            ? upEvent.clientY + offsetToCenterY
+            : null;
+          const droppedTarget = wasDragging && dropCenterX !== null && dropCenterY !== null
+            ? (computeWeekDropTargetFromCenter(dropCenterX, dropCenterY, periodCount) || currentTarget)
+            : currentTarget;
+          cleanup();
+          if (!wasDragging || !droppedTarget) return;
+          if (droppedTarget.dayIndex === origDayIndex && droppedTarget.startPeriodIndex === spanFirst) {
+            return;
+          }
+          if (droppedTarget.isLunchInvalid) {
+            showToast(LUNCH_BREAK_MESSAGE, true);
+            return;
+          }
+          const weekDates = getWeekDates(scheduleWeekDate);
+          const targetDate = weekDates[droppedTarget.dayIndex];
+          if (!targetDate) {
+            showToast("無法辨識目標日期，請重新拖曳", true);
+            return;
+          }
+          try {
+            await saveCourseMove(event, targetDate, droppedTarget.startTime, droppedTarget.endTime, {
+              skipConfirm: true,
+              moveMode: "single",
+            });
+          } catch (err) {
+            console.error("課程拖曳更新失敗", err);
+            showToast(err?.message || "課程拖曳更新失敗，請稍後再試", true);
+            await loadAllScheduleData();
+          }
+        };
+
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+        };
+
+        document.addEventListener("pointermove", onMove, true);
+        document.addEventListener("mousemove", onMove, true);
+        document.addEventListener("pointerup", onEnd, true);
+        document.addEventListener("mouseup", onEnd, true);
+        window.addEventListener("blur", onAbort);
+      };
+
+      card.addEventListener("pointerdown", startDragSession);
+      card.addEventListener("mousedown", startDragSession);
+    }
   }
   if (currentUser?.role === "student") return;
   card.addEventListener("click", (clickEvent) => {
@@ -1600,6 +1867,10 @@ function createPeriodEventCard(item, colorMap = null) {
   const span = item.span;
   const card = document.createElement("article");
   card.className = "period-event";
+  card.dataset.eventId = String(event.id);
+  card.dataset.dayIndex = String(item.dayIndex);
+  card.dataset.spanFirst = String(span.first);
+  card.dataset.spanLast = String(span.last);
   if (item.overlapCount >= 2) card.classList.add("compact-card");
   applyCalendarEventClasses(card, event, colorMap);
   card.style.gridColumn = String(item.dayIndex + 2);
@@ -1860,48 +2131,165 @@ function findMultiWeekCourseSiblings(course) {
   return siblings.length > 1 ? siblings : [course];
 }
 
-async function saveCourseMove(course, date, startTime, endTime) {
-  const courseDate = localDateString(date);
+function checkCourseConflict(course, targetDate, startTime, endTime, excludeIds = []) {
+  const targetDateStr = typeof targetDate === "string" ? targetDate : localDateString(targetDate);
+  const startClock = String(startTime || "").slice(0, 5);
+  const endClock = String(endTime || "").slice(0, 5);
+  const startMin = timeToMinutes(startClock);
+  const endMin = timeToMinutes(endClock);
+  if (!targetDateStr || !Number.isFinite(startMin) || !Number.isFinite(endMin) || endMin <= startMin) {
+    return { hasConflict: false, conflicts: [] };
+  }
+
+  const props = course?.extendedProps || course || {};
+  const courseId = String(course?.id ?? props.id ?? "");
+  const excluded = new Set([courseId, ...excludeIds.map(String)].filter(Boolean));
+  const targetRoomId = String(props.classroom_id ?? course?.classroom_id ?? "").trim();
+  const targetRoomCode = String(props.room_code ?? course?.room_code ?? "").trim();
+  const targetTeacherId = String(props.teacher_id ?? course?.teacher_id ?? "").trim();
+
+  const conflicts = [];
+  for (const candidate of scheduleEvents || []) {
+    const cProps = candidate.extendedProps || candidate;
+    const cid = String(candidate.id ?? cProps.id ?? "");
+    if (excluded.has(cid)) continue;
+    if (getEventDate(candidate) !== targetDateStr) continue;
+
+    const cStart = timeToMinutes(getEventClock(candidate, "start"));
+    const cEnd = timeToMinutes(getEventClock(candidate, "end"));
+    if (!Number.isFinite(cStart) || !Number.isFinite(cEnd)) continue;
+    if (!(startMin < cEnd && endMin > cStart)) continue;
+
+    const cRoomId = String(cProps.classroom_id ?? candidate.classroom_id ?? "").trim();
+    const cRoomCode = String(cProps.room_code ?? candidate.room_code ?? "").trim();
+    const sameRoom = (targetRoomId && cRoomId && targetRoomId === cRoomId) ||
+      (targetRoomCode && cRoomCode && targetRoomCode === cRoomCode);
+
+    if (isBookingEvent(candidate)) {
+      if (sameRoom) {
+        conflicts.push({ type: "空間借用衝堂", event: candidate });
+      }
+      continue;
+    }
+
+    const cTeacherId = String(cProps.teacher_id ?? candidate.teacher_id ?? "").trim();
+    const sameTeacher = targetTeacherId && cTeacherId && targetTeacherId === cTeacherId;
+    if (sameRoom || sameTeacher) {
+      conflicts.push({
+        type: sameRoom ? "教室衝堂" : "教師衝堂",
+        event: candidate,
+      });
+    }
+  }
+
+  return { hasConflict: conflicts.length > 0, conflicts };
+}
+
+function detectCourseConflict(course, targetDate, startTime, endTime, excludeIds = []) {
+  return checkCourseConflict(course, targetDate, startTime, endTime, excludeIds);
+}
+
+function hasCourseConflict(course, targetDate, startTime, endTime, excludeIds = []) {
+  return checkCourseConflict(course, targetDate, startTime, endTime, excludeIds).hasConflict;
+}
+
+function formatCourseScheduleLabel(dateStr, startTime, endTime) {
+  const weekdayNames = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
+  const dateObj = dateStr ? new Date(`${dateStr}T00:00:00`) : null;
+  const weekday = dateObj && !Number.isNaN(dateObj.getTime()) ? (weekdayNames[dateObj.getDay()] || "") : "";
+  const startClock = String(startTime || "").slice(0, 5);
+  const endClock = String(endTime || "").slice(0, 5);
+  const span = findPeriodSpanForTimes(startClock, endClock);
+  const periodPrefix = span ? `${formatPeriodSpan(span)} ` : "";
+  const formattedRange = startClock && endClock
+    ? `${formatPeriodTime(startClock)}-${formatPeriodTime(endClock)}`
+    : "-";
+  return `${dateStr || "-"}${weekday ? `（${weekday}）` : ""} ${periodPrefix}${formattedRange}`.trim();
+}
+
+async function promptAndSaveCourseMove(course, targetDate, startTime, endTime) {
+  const props = course.extendedProps || course;
+  const courseCode = props.course_code || course.course_code || "";
+  const courseName = props.course_name || course.course_name || course.title || "未命名課程";
+  const courseLabel = courseCode ? `${courseCode}・${courseName}` : courseName;
+  const teacherLabel = props.teacher_name || course.teacher_name || "未指定";
+
+  const origDateStr = getEventDate(course);
+  const origStart = getEventClock(course, "start");
+  const origEnd = getEventClock(course, "end");
+  const targetDateStr = localDateString(targetDate);
+
+  const origText = formatCourseScheduleLabel(origDateStr, origStart, origEnd);
+  const newText = formatCourseScheduleLabel(targetDateStr, startTime, endTime);
+
   const siblings = findMultiWeekCourseSiblings(course);
   const isMultiWeek = siblings.length > 1;
+  const details = [
+    { label: "課程", value: courseLabel },
+    { label: "授課教師", value: teacherLabel },
+    { label: "原時段", value: origText },
+    { label: "新時段", value: newText },
+    {
+      label: "調整範圍",
+      value: isMultiWeek ? `全學期多週次課程（共 ${siblings.length} 週）` : "單次課程調整",
+    },
+  ];
+
+  if (isMultiWeek) {
+    await window.showChoiceModal({
+      title: "確認更改課程時間",
+      message: `此課程為全學期多週次課程，確認後可同步調整對應週次（共 ${siblings.length} 週）的上課時間：`,
+      details,
+      showCloseButton: true,
+      choices: [
+        { label: "僅調整此單週", value: "single", variant: "secondary" },
+        { label: "確認更改（同步全學期）", value: "batch", variant: "primary" },
+        { label: "取消", value: "cancel", variant: "cancel" },
+      ],
+      onSelect: async (moveMode) => {
+        await saveCourseMove(course, targetDate, startTime, endTime, {
+          skipConfirm: true,
+          moveMode,
+          siblings,
+        });
+      },
+    });
+    return;
+  }
+
+  await window.showConfirmModal({
+    title: "確認更改課程時間",
+    message: "確定要更改此課程的上課時間嗎？",
+    details,
+    confirmText: "確認更改",
+    cancelText: "取消",
+    showCloseButton: true,
+    onConfirm: async () => {
+      await saveCourseMove(course, targetDate, startTime, endTime, {
+        skipConfirm: true,
+        moveMode: "single",
+        siblings,
+      });
+    },
+  });
+}
+
+async function saveCourseMove(course, date, startTime, endTime, options = {}) {
+  if (!options.skipConfirm) {
+    await promptAndSaveCourseMove(course, date, startTime, endTime);
+    return;
+  }
+
+  const courseDate = localDateString(date);
+  const siblings = Array.isArray(options.siblings) ? options.siblings : findMultiWeekCourseSiblings(course);
   const weekdayNames = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
   const targetWeekday = weekdayNames[date.getDay()] || "";
   const targetSpan = findPeriodSpanForTimes(startTime, endTime);
   const targetPeriodText = targetSpan
-    ? `${formatPeriodSpan(targetSpan)} 節（${startTime.slice(0, 5)}-${endTime.slice(0, 5)}）`
-    : `${startTime.slice(0, 5)}-${endTime.slice(0, 5)}`;
+    ? `${formatPeriodSpan(targetSpan)} 節（${formatPeriodTime(startTime.slice(0, 5))}-${formatPeriodTime(endTime.slice(0, 5))}）`
+    : `${formatPeriodTime(startTime.slice(0, 5))}-${formatPeriodTime(endTime.slice(0, 5))}`;
 
-  let moveMode = "single";
-  if (isMultiWeek) {
-    moveMode = await window.showChoiceModal({
-      title: "多週課程拖曳調整確認",
-      message: `「${course.course_name || course.title}」屬於多週固定課程（共 ${siblings.length} 週），請選擇調整範圍：`,
-      details: [
-        { label: "目標日期 / 星期", value: `${courseDate}（${targetWeekday}）` },
-        { label: "目標節次 / 時間", value: targetPeriodText },
-      ],
-      choices: [
-        { label: "僅調整此單週（單次調整）", value: "single", variant: "secondary" },
-        { label: "套用至全學期所有週次（批次調整）", value: "batch", variant: "primary" },
-        { label: "取消", value: "cancel", variant: "cancel" },
-      ],
-    });
-    if (moveMode === "cancel") {
-      await loadAllScheduleData();
-      return;
-    }
-  } else {
-    const confirmed = await window.showConfirmModal({
-      title: "確認調整課程時段",
-      message: `確定要調整此課程時間嗎？\n將「${course.course_name || course.title}」調整至 ${courseDate}（${targetWeekday}）${targetPeriodText}`,
-      confirmText: "確認修改",
-      cancelText: "取消",
-    });
-    if (!confirmed) {
-      await loadAllScheduleData();
-      return;
-    }
-  }
+  const moveMode = options.moveMode || "single";
 
   try {
     if (moveMode === "batch") {
@@ -1945,24 +2333,42 @@ async function saveCourseMove(course, date, startTime, endTime) {
       return;
     }
 
+    const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+    const singleMoveHeaders = { "Content-Type": "application/json" };
+    if (token) singleMoveHeaders.Authorization = `Bearer ${token}`;
     const res = await fetch(`${COURSE_API}/${course.id}/move`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: singleMoveHeaders,
       body: JSON.stringify({ course_date: courseDate, start_time: `${startTime}:00`, end_time: `${endTime}:00` }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      showToast(data.detail || "拖曳更新失敗", true);
+      const errMsg = Array.isArray(data.detail)
+        ? data.detail.map((item) => item?.msg || JSON.stringify(item)).join("；")
+        : (typeof data.detail === "string"
+          ? data.detail
+          : (data.detail?.message || "拖曳更新失敗"));
+      showToast(errMsg, true);
       await loadAllScheduleData();
       return;
     }
-    showToast(`已將「${course.course_name || course.title}」調整至 ${courseDate} ${startTime.slice(0, 5)}-${endTime.slice(0, 5)}`);
+    showToast(`已將「${course.course_name || course.title}」調整至 ${courseDate} ${formatPeriodTime(startTime.slice(0, 5))}-${formatPeriodTime(endTime.slice(0, 5))}`);
     await loadAllScheduleData();
   } catch (error) {
-    showToast("連線後端失敗，課程時段未更新", true);
+    console.error("saveCourseMove error:", error);
+    showToast(error?.message || "連線後端失敗，課程時段未更新", true);
     await loadAllScheduleData();
   }
 }
+
+window.checkCourseConflict = checkCourseConflict;
+window.detectCourseConflict = detectCourseConflict;
+window.hasCourseConflict = hasCourseConflict;
+window.promptAndSaveCourseMove = promptAndSaveCourseMove;
+window.saveCourseMove = saveCourseMove;
+window.loadConflicts = loadConflicts;
+window.loadAllScheduleData = loadAllScheduleData;
+window.setConflictPanelState = setConflictPanelState;
 
 function setConflictPanelState(state, summaryText) {
   const panel = document.getElementById("conflict-panel");

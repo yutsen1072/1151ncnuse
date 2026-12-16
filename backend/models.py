@@ -78,3 +78,16 @@ class SemesterSetting(SQLModel, table=True):
     total_weeks: int = Field(default=18)
     is_active: bool = Field(default=False)
     updated_at: datetime = Field(default_factory=utc_now)
+
+
+class CourseChangeNotification(SQLModel, table=True):
+    __tablename__ = "course_change_notifications"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    teacher_id: int = Field(foreign_key="users.id", index=True)
+    course_code: str = Field(max_length=20)
+    course_name: str = Field(max_length=100)
+    action_type: str = Field(max_length=20)  # updated / moved / deleted
+    changes_json: str = Field(default="[]")
+    summary: str = Field(default="")
+    is_read: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=utc_now)

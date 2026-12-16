@@ -94,8 +94,11 @@ def get_db():
 
 def ensure_booking_review_columns(database_engine=None):
     target_engine = database_engine or engine
-    from backend.models import SemesterSetting
-    SQLModel.metadata.create_all(target_engine, tables=[SemesterSetting.__table__])
+    from backend.models import CourseChangeNotification, SemesterSetting
+    SQLModel.metadata.create_all(
+        target_engine,
+        tables=[SemesterSetting.__table__, CourseChangeNotification.__table__],
+    )
     inspector = inspect(target_engine)
     if not inspector.has_table("bookings"):
         return

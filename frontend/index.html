@@ -990,6 +990,69 @@
     @media (max-width: 600px) {
       .admin-pending-toast { right: 16px; top: 72px; }
     }
+    .teacher-course-toast {
+      position: fixed;
+      top: 72px;
+      right: 24px;
+      z-index: 1050;
+      width: min(410px, calc(100vw - 32px));
+      padding: 14px 16px;
+      background: #FFFFFF;
+      border: 1px solid #DFC9A6;
+      border-radius: 14px;
+      box-shadow: 0 14px 36px rgba(38, 35, 32, 0.16);
+      animation: toastSlideIn 0.22s ease-out;
+    }
+    .teacher-course-toast[hidden] { display: none; }
+    .teacher-course-toast-list {
+      display: grid;
+      gap: 8px;
+      max-height: 280px;
+      overflow-y: auto;
+      margin: 8px 0 12px;
+    }
+    .teacher-course-toast-item {
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: #FAF8F4;
+      border: 1px solid #EAE4D9;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .teacher-course-toast-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .teacher-course-toast-item-head strong {
+      font-size: 13px;
+      color: var(--text);
+    }
+    .teacher-course-toast-tag {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .teacher-course-toast-tag.is-updated,
+    .teacher-course-toast-tag.is-moved {
+      background: #F9EED7;
+      color: #7A5C29;
+    }
+    .teacher-course-toast-tag.is-deleted {
+      background: #F7E8E8;
+      color: #8E3B3B;
+    }
+    .teacher-course-toast-diff {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    @media (max-width: 600px) {
+      .teacher-course-toast { right: 16px; top: 72px; }
+    }
     @media (max-width: 780px) {
       .other-panel { padding: 0 12px 20px; }
       .other-layout { grid-template-columns: 1fr; gap: 12px; }
@@ -1378,6 +1441,21 @@
     <div class="pending-toast-actions">
       <button type="button" class="button-secondary" id="admin-pending-later">稍後再說</button>
       <button type="button" class="button-primary" id="admin-pending-goto">前往審核</button>
+    </div>
+  </aside>
+
+  <aside class="teacher-course-toast" id="teacher-course-change-toast" hidden role="status" aria-live="polite" aria-label="已核定課程異動通知">
+    <div class="pending-toast-head">
+      <div class="pending-toast-title">
+        <span>已核定課程異動通知</span>
+        <span class="pending-toast-badge" id="teacher-course-toast-count">共 0 筆</span>
+      </div>
+      <button class="pending-toast-close" id="teacher-course-toast-close" type="button" aria-label="關閉通知">&times;</button>
+    </div>
+    <div class="teacher-course-toast-list" id="teacher-course-change-list"></div>
+    <div class="pending-toast-actions">
+      <button type="button" class="button-secondary" id="teacher-course-view-all-btn">查看全部通知</button>
+      <button type="button" class="button-primary" id="teacher-course-ack-btn">我知道了</button>
     </div>
   </aside>
 

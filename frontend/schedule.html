@@ -471,13 +471,46 @@
     }
     .period-grid-cell:hover, .period-grid-cell.drag-over { background: rgba(244, 246, 242, 0.85); }
     .period-event {
-      position: relative; box-sizing: border-box; z-index: 2; opacity: 1; align-self: stretch; min-width: 0;
+      position: relative; box-sizing: border-box; z-index: 2; pointer-events: auto;
+      opacity: 1; align-self: stretch; min-width: 0;
       margin: 4px; padding: 6px 8px; overflow: hidden;
       border-radius: 8px; border-left: 4px solid;
       box-shadow: 0 1px 3px rgba(63, 60, 58, 0.12); line-height: 1.2; cursor: pointer;
       word-break: break-word; overflow-wrap: break-word;
+      user-select: none;
     }
-    .period-event[draggable="true"]:active { cursor: grabbing; }
+    .period-event.is-draggable-course,
+    .month-event[draggable="true"] {
+      position: relative;
+      z-index: 5;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .period-event.is-draggable-course:active,
+    .month-event[draggable="true"]:active,
+    body.is-pointer-dragging,
+    body.is-pointer-dragging * {
+      cursor: grabbing !important;
+    }
+    .period-drop-preview {
+      margin: 4px;
+      border: 2px dashed #5D7E6E;
+      border-radius: 8px;
+      background: rgba(127, 152, 141, 0.16);
+      z-index: 3;
+      pointer-events: none;
+    }
+    .period-drop-preview.is-invalid {
+      border-color: #B8504A;
+      background: rgba(184, 80, 74, 0.14);
+    }
+    .period-event-range,
+    .period-event-name,
+    .period-event-meta {
+      pointer-events: none;
+    }
     .period-event-range {
       margin-bottom: 1px; font-size: 0.7rem; font-weight: 700; white-space: nowrap;
     }
@@ -1160,8 +1193,8 @@
     </div>
   </div>
 
-  <script src="js/time-format.js"></script>
-  <script src="js/confirm-modal.js"></script>
-  <script src="schedule.js"></script>
+  <script src="js/time-format.js?v=20261216"></script>
+  <script src="js/confirm-modal.js?v=20261216"></script>
+  <script src="schedule.js?v=20261216"></script>
 </body>
 </html>
