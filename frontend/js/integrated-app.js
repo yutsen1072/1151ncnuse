@@ -1011,10 +1011,14 @@
     ) {
       pendingRoomSelection = null;
       clearPendingBookingRoom();
-    } else if (event.data?.type === "ncnu:locate-booking") {
+    } else if (
+      event.data?.type === "ncnu:locate-booking" ||
+      (event.data?.type === "navigate" && event.data?.tab === "space-management")
+    ) {
       const bookingId = event.data.bookingId == null ? "" : String(event.data.bookingId).trim();
-      if (!bookingId) return;
-      pendingBookingLocate = { bookingId, timestamp: Date.now() };
+      if (bookingId) {
+        pendingBookingLocate = { bookingId, timestamp: Date.now() };
+      }
       currentPage = "booking";
       if (!readUser()) openAuth();
       updateView();

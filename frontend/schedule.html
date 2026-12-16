@@ -422,7 +422,7 @@
       background: #8F3D37; color: #FFFFFF; font-weight: 700;
     }
     .period-grid {
-      grid-template-rows: 52px repeat(12, 80px);
+      grid-template-rows: 52px repeat(4, 80px) 68px repeat(8, 80px);
       width: 100%; position: relative; isolation: isolate;
       border-top: 1px solid var(--border); border-left: 1px solid var(--border);
       background: var(--surface);
@@ -470,6 +470,26 @@
       background: transparent; cursor: pointer;
     }
     .period-grid-cell:hover, .period-grid-cell.drag-over { background: rgba(244, 246, 242, 0.85); }
+    .period-label-lunch {
+      background: rgba(247, 244, 238, 0.72);
+      color: #6B655E;
+      border-right: 1px solid #E2DDD5;
+      border-bottom: 1px solid #E2DDD5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 4px;
+      font-size: 0.76rem;
+      line-height: 1.15;
+    }
+    .period-grid-cell-lunch {
+      background: rgba(247, 244, 238, 0.45);
+      border-right: 1px solid #ECE7DF;
+      border-bottom: 1px solid #ECE7DF;
+      cursor: default;
+    }
     .period-event {
       position: relative; box-sizing: border-box; z-index: 2; pointer-events: auto;
       opacity: 1; align-self: stretch; min-width: 0;
@@ -673,9 +693,15 @@
       margin-top: 7px;
       padding-top: 5px;
       border-top: 1px dashed #E2DDD5;
-      color: #7C7771;
+      color: #5C766B;
       font-size: 0.72rem;
+      font-weight: 600;
       line-height: 1.35;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .course-hover-hint:hover {
+      text-decoration: underline;
     }
     @keyframes morandiRowFlash {
       0% { background-color: #E3EDE6; }
@@ -882,7 +908,7 @@
       min-width: 0;
       min-height: unset;
       grid-template-columns: var(--period-label-width) repeat(7, minmax(0, 1fr));
-      grid-template-rows: 52px repeat(12, minmax(80px, auto));
+      grid-template-rows: 52px repeat(4, minmax(80px, auto)) minmax(68px, auto) repeat(8, minmax(80px, auto));
     }
     .student-view .period-weekday-header {
       min-width: 0;

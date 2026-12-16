@@ -553,7 +553,10 @@ async function handleLogin(e) {
 
 function handleLogout() {
   if (window.parent !== window) {
-    window.parent.postMessage({ type: "ncnu:logout" }, location.origin === "null" ? "*" : location.origin);
+    window.parent.postMessage(
+      { type: "ncnu:logout" },
+      window.location.protocol === "file:" || location.origin === "null" ? "*" : location.origin
+    );
     return;
   }
   currentUser = null;
@@ -601,7 +604,7 @@ function selectRoomByCode(selection) {
   if (roomSelection.requestId && window.parent !== window) {
     window.parent.postMessage(
       { type: "ncnu:booking-room-selected", requestId: roomSelection.requestId },
-      location.origin === "null" ? "*" : location.origin,
+      window.location.protocol === "file:" || location.origin === "null" ? "*" : location.origin,
     );
   }
   return true;

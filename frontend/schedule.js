@@ -54,7 +54,10 @@ let studentHeightReportPending = false;
 document.addEventListener("DOMContentLoaded", () => {
   if (!currentUser) {
     if (window.parent !== window) {
-      window.parent.postMessage({ type: "ncnu:auth-required" }, location.origin === "null" ? "*" : location.origin);
+      window.parent.postMessage(
+        { type: "ncnu:auth-required" },
+        window.location.protocol === "file:" || location.origin === "null" ? "*" : location.origin
+      );
     } else {
       window.location.replace("index.html");
     }
@@ -511,7 +514,10 @@ function applyRoleUI() {
 
 function logout() {
   if (window.parent !== window) {
-    window.parent.postMessage({ type: "ncnu:logout" }, location.origin === "null" ? "*" : location.origin);
+    window.parent.postMessage(
+      { type: "ncnu:logout" },
+      window.location.protocol === "file:" || location.origin === "null" ? "*" : location.origin
+    );
     return;
   }
   localStorage.removeItem("currentUser");
@@ -917,11 +923,29 @@ function findPeriodSpanForTimes(startTime, endTime) {
   };
 }
 
+function periodIndexToGridRow(periodIndex) {
+  return periodIndex >= 4 ? periodIndex + 3 : periodIndex + 2;
+}
+
 function getEventPeriodSpan(event) {
-  return findPeriodSpanForTimes(getEventClock(event, "start"), getEventClock(event, "end"));
+  const startClock = getEventClock(event, "start");
+  const endClock = getEventClock(event, "end");
+  const span = findPeriodSpanForTimes(startClock, endClock);
+  if (span) return span;
+  if (isBookingEvent(event) && startClock && endClock) {
+    const startMinute = timeToMinutes(startClock);
+    const endMinute = timeToMinutes(endClock);
+    if (Number.isFinite(startMinute) && Number.isFinite(endMinute) && endMinute > startMinute) {
+      if (startMinute < 13 * 60 + 30 && endMinute > 12 * 60) {
+        return { first: 3.5, last: 3.5, startPeriod: "", endPeriod: "", label: "", isLunchOnly: true };
+      }
+    }
+  }
+  return null;
 }
 
 function formatPeriodSpan(span) {
+  if (span?.isLunchOnly) return "";
   const startCode = LESSON_PERIODS[span.first].code;
   const endCode = LESSON_PERIODS[span.last].code;
   return startCode === endCode ? startCode : `${startCode}–${endCode}`;
@@ -1195,8 +1219,9 @@ function showCourseTooltip(item, pointerEvent) {
   period.className = "course-hover-detail";
   const formattedStart = startTime ? formatPeriodTime(startTime) : "";
   const formattedEnd = endTime ? formatPeriodTime(endTime) : "";
-  period.textContent = item.span
-    ? `${formatPeriodSpan(item.span)} (${formattedStart} - ${formattedEnd})`
+  const spanText = item.span ? formatPeriodSpan(item.span) : "";
+  period.textContent = spanText
+    ? `${spanText} (${formattedStart} - ${formattedEnd})`
     : `${formattedStart} - ${formattedEnd}`;
   tooltip.appendChild(period);
 
@@ -1224,6 +1249,10 @@ function showCourseTooltip(item, pointerEvent) {
     const hint = document.createElement("div");
     hint.className = "course-hover-hint";
     hint.textContent = "點擊前往「空間與物品管理」檢視借用紀錄";
+    hint.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
+      handleCalendarEventClick(event);
+    });
     tooltip.appendChild(hint);
   }
 
@@ -1375,7 +1404,7 @@ function createPeriodGridCell(date, period, dayIndex) {
   cell.className = "period-grid-cell";
   cell.style.gridColumn = String(dayIndex + 2);
   const periodIndex = LESSON_PERIODS.indexOf(period);
-  cell.style.gridRow = String(periodIndex + 2);
+  cell.style.gridRow = String(periodIndexToGridRow(periodIndex));
   cell.setAttribute("aria-label", `${localDateString(date)} ${period.code} 節`);
   cell.addEventListener("click", () => fillCourseForm(date, period));
   cell.addEventListener("dragover", (event) => {
@@ -1571,7 +1600,7 @@ function handleCalendarEventClick(event) {
       if (window.parent !== window) {
         window.parent.postMessage(
           { type: "ncnu:locate-booking", bookingId },
-          location.origin === "null" ? "*" : location.origin
+          window.location.protocol === "file:" || location.origin === "null" ? "*" : location.origin
         );
       } else {
         window.location.href = `booking.html?locateBookingId=${encodeURIComponent(bookingId)}`;
@@ -1757,7 +1786,7 @@ function bindCalendarCardInteractions(card, event) {
           previewEl.hidden = false;
           previewEl.classList.toggle("is-invalid", currentTarget.isLunchInvalid);
           previewEl.style.gridColumn = String(currentTarget.dayIndex + 2);
-          previewEl.style.gridRow = `${currentTarget.startPeriodIndex + 2} / ${currentTarget.endPeriodIndex + 3}`;
+          previewEl.style.gridRow = `${periodIndexToGridRow(currentTarget.startPeriodIndex)} / ${periodIndexToGridRow(currentTarget.endPeriodIndex) + 1}`;
         };
 
         const onMove = (moveEvent) => {
@@ -1881,14 +1910,30 @@ function createPeriodEventCard(item, colorMap = null) {
   if (item.overlapCount >= 2) card.classList.add("compact-card");
   applyCalendarEventClasses(card, event, colorMap);
   card.style.gridColumn = String(item.dayIndex + 2);
-  card.style.gridRow = `${span.first + 2} / ${span.last + 3}`;
+  if (span?.isLunchOnly) {
+    card.style.gridRow = "6 / 7";
+  } else {
+    let rowStart = periodIndexToGridRow(span.first);
+    let rowEnd = periodIndexToGridRow(span.last) + 1;
+    if (isBookingEvent(event)) {
+      if (item.endMinute > 12 * 60 && span.last === 3) {
+        rowEnd = 7;
+      }
+      if (item.startMinute < 13 * 60 + 30 && span.first === 4) {
+        rowStart = 6;
+      }
+    }
+    card.style.gridRow = `${rowStart} / ${rowEnd}`;
+  }
   const laneCount = item.laneCount || 1;
   card.style.width = `calc(${100 / laneCount}% - 8px)`;
   card.style.marginLeft = `calc(${(item.lane || 0) * 100 / laneCount}% + 4px)`;
   if (item.overlapCount < 2 && span) {
     const range = document.createElement("div");
     range.className = "period-event-range";
-    range.textContent = formatPeriodSpan(span);
+    range.textContent = span.isLunchOnly
+      ? `${formatPeriodTime(getEventClock(event, "start"))}–${formatPeriodTime(getEventClock(event, "end"))}`
+      : formatPeriodSpan(span);
     card.appendChild(range);
   }
   const title = document.createElement("div");
@@ -1944,7 +1989,7 @@ function renderWeekGrid() {
   });
 
   LESSON_PERIODS.forEach((period, index) => {
-    const row = index + 2;
+    const row = periodIndexToGridRow(index);
     const label = document.createElement("div");
     label.className = "period-label";
     label.style.gridColumn = "1";
@@ -1960,6 +2005,29 @@ function renderWeekGrid() {
     label.append(code, startTime, endTime);
     grid.appendChild(label);
     dates.forEach((date, dayIndex) => grid.appendChild(createPeriodGridCell(date, period, dayIndex)));
+
+    if (index === 3) {
+      const lunchLabel = document.createElement("div");
+      lunchLabel.className = "period-label-lunch";
+      lunchLabel.style.gridColumn = "1";
+      lunchLabel.style.gridRow = "6";
+      const lunchStart = document.createElement("span");
+      lunchStart.className = "period-time";
+      lunchStart.textContent = formatPeriodTime("12:00");
+      const lunchEnd = document.createElement("span");
+      lunchEnd.className = "period-time";
+      lunchEnd.textContent = formatPeriodTime("13:30");
+      lunchLabel.append(lunchStart, lunchEnd);
+      grid.appendChild(lunchLabel);
+      dates.forEach((_, dayIndex) => {
+        const lunchCell = document.createElement("div");
+        lunchCell.className = "period-grid-cell-lunch";
+        lunchCell.style.gridColumn = String(dayIndex + 2);
+        lunchCell.style.gridRow = "6";
+        lunchCell.title = "12:00 - 13:30 午間時段僅開放借用，不開放排課";
+        grid.appendChild(lunchCell);
+      });
+    }
   });
 
   const weekDateSet = new Set(dates.map((date) => localDateString(date)));
@@ -1985,7 +2053,9 @@ function createMonthEventCard(event, colorMap = null) {
   const span = getEventPeriodSpan(event);
   if (span) {
     const range = document.createElement("div");
-    range.textContent = formatPeriodSpan(span);
+    range.textContent = span.isLunchOnly
+      ? `${formatPeriodTime(getEventClock(event, "start"))}–${formatPeriodTime(getEventClock(event, "end"))}`
+      : formatPeriodSpan(span);
     card.appendChild(range);
   }
   const title = document.createElement("div");
@@ -2479,7 +2549,7 @@ async function loadAllScheduleData() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "無法讀取排課資料");
     scheduleEvents = data.filter((event) => {
-      if (isBookingEvent(event)) return getNormalizedCourseStatus(event) === "approved";
+      if (isBookingEvent(event)) return ["approved", "checked_out"].includes(getNormalizedCourseStatus(event));
       if (currentUser?.role === "teacher") {
         return String(event.teacher_id) === String(currentUser.id) || getNormalizedCourseStatus(event) === "confirmed";
       }

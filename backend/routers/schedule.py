@@ -327,9 +327,9 @@ def get_courses(
             "textColor": "#34475C" if is_confirmed else "#663B26",
         })
 
-    # Only approved bookings are shown; booking records remain read-only in this module.
+    # Approved and checked-out bookings are shown; booking records remain read-only in this module.
     calendar_bookings = session.exec(
-        select(Booking).where(Booking.status == "approved")
+        select(Booking).where(Booking.status.in_(["approved", "checked_out"]))
     ).all()
 
     for b in calendar_bookings:
