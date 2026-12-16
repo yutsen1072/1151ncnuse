@@ -76,19 +76,6 @@
       font-size: 0.85rem; color: var(--text);
     }
     .btn-outline:hover { background: #F8F7F4; }
-    #timeFormatSegmented {
-      display: inline-flex; border: 1px solid var(--border);
-      border-radius: 6px; overflow: hidden;
-    }
-    #timeFormatSegmented button {
-      padding: 7px 10px; border: 0; background: transparent;
-      color: var(--muted); cursor: pointer; font-size: 0.85rem;
-    }
-    #timeFormatSegmented button + button { border-left: 1px solid var(--border); }
-    #timeFormatSegmented button:hover:not(.active) { background: #F8F7F4; }
-    #timeFormatSegmented button.active {
-      background: #7F988D; color: #FFFFFF; font-weight: 700;
-    }
 
     /* 主版面網格 */
     .main-layout {
@@ -831,7 +818,6 @@
       display: none;
     }
     .embedded .user-bar { width: auto; }
-    .embedded #timeFormatSegmented { display: inline-flex; }
     body.student-view {
       min-height: 0;
       height: auto;
@@ -885,10 +871,6 @@
     <div class="user-bar">
       <span id="user-info">載入中...</span>
       <span class="badge" id="user-role-badge">role</span>
-      <div id="timeFormatSegmented" role="group" aria-label="時間格式">
-        <button type="button" data-format="12" aria-pressed="false">12 小時制</button>
-        <button type="button" data-format="24" aria-pressed="false">24 小時制</button>
-      </div>
     </div>
   </header>
 
@@ -1178,6 +1160,7 @@
     </div>
   </div>
 
+  <script src="js/time-format.js"></script>
   <script src="js/confirm-modal.js"></script>
   <script src="schedule.js"></script>
 </body>

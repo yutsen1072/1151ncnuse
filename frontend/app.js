@@ -384,10 +384,10 @@ function showPendingUsers(users) {
     addAdminCell(row, user.name);
     addAdminCell(row, user.email);
     addAdminCell(row, roleLabels[user.role] || user.role);
-    const createdAt = user.created_at ? new Date(user.created_at) : null;
-    addAdminCell(row, createdAt && !Number.isNaN(createdAt.valueOf())
-      ? createdAt.toLocaleString("zh-TW")
-      : "-");
+    const createdAtText = user.created_at
+      ? (window.NcnuTimeFormat?.formatDateTimeFull(user.created_at) || new Date(user.created_at).toLocaleString("zh-TW"))
+      : "-";
+    addAdminCell(row, createdAtText);
     const statusCell = document.createElement("td");
     const statusBadge = document.createElement("span");
     statusBadge.className = `admin-status admin-status-${user.status}`;
@@ -1326,13 +1326,10 @@ function renderAccountManageTable() {
     addAdminCell(row, isSelf ? `${u.name || "-"}（目前登入）` : u.name);
     addAdminCell(row, u.email);
     addAdminCell(row, roleLabels[u.role] || u.role);
-    const createdAt = u.created_at ? new Date(u.created_at) : null;
-    addAdminCell(
-      row,
-      createdAt && !Number.isNaN(createdAt.valueOf())
-        ? createdAt.toLocaleString("zh-TW")
-        : "-"
-    );
+    const createdAtText = u.created_at
+      ? (window.NcnuTimeFormat?.formatDateTimeFull(u.created_at) || new Date(u.created_at).toLocaleString("zh-TW"))
+      : "-";
+    addAdminCell(row, createdAtText);
 
     const statusCell = document.createElement("td");
     const statusBadge = document.createElement("span");
@@ -1685,7 +1682,49 @@ window.addEventListener("auth-state-changed", (event) => {
   const panel = document.getElementById("other-panel");
   if (panel && !panel.hidden) refreshOtherPanel(event.detail?.user || getStoredUser());
 });
+function syncGlobalTimeFormatButton() {
+  const btn = document.getElementById("global-time-format-toggle");
+  const label = document.getElementById("global-time-format-label");
+  const fmt = window.NcnuTimeFormat?.getTimeFormat() || "24";
+  if (label) label.textContent = fmt === "12" ? "12H" : "24H";
+  if (btn) {
+    btn.title = fmt === "12"
+      ? "目前為 12 小時制（上午/下午），點擊切換為 24 小時制"
+      : "目前為 24 小時制，點擊切換為 12 小時制";
+    btn.setAttribute("aria-pressed", String(fmt === "12"));
+  }
+}
+
+function broadcastGlobalTimeFormat(format) {
+  const moduleFrame = document.getElementById("module-frame");
+  if (moduleFrame?.contentWindow) {
+    moduleFrame.contentWindow.postMessage(
+      { type: "ncnu:time-format-changed", format },
+      location.origin === "null" ? "*" : location.origin
+    );
+  }
+}
+
+document.getElementById("global-time-format-toggle")?.addEventListener("click", () => {
+  const next = window.NcnuTimeFormat ? window.NcnuTimeFormat.toggleTimeFormat() : "24";
+  syncGlobalTimeFormatButton();
+  broadcastGlobalTimeFormat(next);
+  renderAccountManageTable();
+  loadPendingUsers().catch(() => {});
+});
+
+document.getElementById("module-frame")?.addEventListener("load", () => {
+  broadcastGlobalTimeFormat(window.NcnuTimeFormat?.getTimeFormat() || "24");
+});
+
+syncGlobalTimeFormatButton();
+
 window.addEventListener("storage", (event) => {
   if (event.key === "currentUser") refreshAdminPanel(getStoredUser());
+  if (event.key === "ncnuTimeFormat" || event.key === "scheduleTimeFormat") {
+    syncGlobalTimeFormatButton();
+    broadcastGlobalTimeFormat(window.NcnuTimeFormat?.getTimeFormat() || "24");
+    renderAccountManageTable();
+  }
 });
 refreshAdminPanel(getStoredUser());

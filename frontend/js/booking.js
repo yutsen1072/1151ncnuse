@@ -12,6 +12,7 @@ let activeBookingStatusFilter = "all";
 let availabilityRequestSequence = 0;
 let equipmentRequestSequence = 0;
 let allBookingsCache = [];
+let lastWeeklySchedulePayload = null;
 let pendingLocateBookingId = new URLSearchParams(window.location.search).get("locateBookingId") || null;
 
 function escapeHtml(value) {
@@ -51,7 +52,181 @@ function parseUtcTimestamp(value) {
   return Number.isNaN(date.valueOf()) ? null : date;
 }
 
+let activeTimePickerTargetId = null;
+
+function parseHHMM(value, fallback = "09:00") {
+  const match = String(value || "").trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return parseHHMM(fallback);
+  const hour = Math.min(23, Math.max(0, Number.parseInt(match[1], 10)));
+  const minute = Math.min(59, Math.max(0, Number.parseInt(match[2], 10)));
+  return { hour, minute };
+}
+
+function formatHHMM(hour, minute) {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function syncBookingTimeDisplays() {
+  [
+    { inputId: "stime", textId: "stime-display-text" },
+    { inputId: "etime", textId: "etime-display-text" },
+  ].forEach(({ inputId, textId }) => {
+    const hiddenEl = document.getElementById(inputId);
+    const textEl = document.getElementById(textId);
+    if (!hiddenEl || !textEl) return;
+    const val = hiddenEl.value || (inputId === "stime" ? "09:00" : "11:00");
+    textEl.textContent = window.NcnuTimeFormat ? window.NcnuTimeFormat.formatClockTime(val) : val;
+  });
+}
+
+function renderTimePickerPopoverColumns() {
+  const colsEl = document.getElementById("booking-time-columns");
+  const hiddenEl = activeTimePickerTargetId ? document.getElementById(activeTimePickerTargetId) : null;
+  if (!colsEl || !hiddenEl) return;
+
+  const is12h = (window.NcnuTimeFormat?.getTimeFormat() || "24") === "12";
+  const { hour, minute } = parseHHMM(hiddenEl.value, activeTimePickerTargetId === "stime" ? "09:00" : "11:00");
+  colsEl.replaceChildren();
+
+  const applyTimeChange = (nextHour, nextMinute) => {
+    hiddenEl.value = formatHHMM(nextHour, nextMinute);
+    syncBookingTimeDisplays();
+    renderTimePickerPopoverColumns();
+    hiddenEl.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  if (is12h) {
+    const isPm = hour >= 12;
+    const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+
+    const periodCol = document.createElement("div");
+    periodCol.className = "time-picker-col";
+    [
+      { label: "上午", pm: false },
+      { label: "下午", pm: true },
+    ].forEach((entry) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `time-picker-item${isPm === entry.pm ? " is-selected" : ""}`;
+      btn.textContent = entry.label;
+      btn.addEventListener("click", () => {
+        const nextHour = entry.pm ? (hour12 === 12 ? 12 : hour12 + 12) : (hour12 === 12 ? 0 : hour12);
+        applyTimeChange(nextHour, minute);
+      });
+      periodCol.appendChild(btn);
+    });
+    colsEl.appendChild(periodCol);
+
+    const hourCol = document.createElement("div");
+    hourCol.className = "time-picker-col";
+    for (let h = 1; h <= 12; h += 1) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `time-picker-item${hour12 === h ? " is-selected" : ""}`;
+      btn.textContent = String(h).padStart(2, "0");
+      btn.addEventListener("click", () => {
+        const nextHour = isPm ? (h === 12 ? 12 : h + 12) : (h === 12 ? 0 : h);
+        applyTimeChange(nextHour, minute);
+      });
+      hourCol.appendChild(btn);
+    }
+    colsEl.appendChild(hourCol);
+  } else {
+    const hourCol = document.createElement("div");
+    hourCol.className = "time-picker-col";
+    for (let h = 0; h <= 23; h += 1) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `time-picker-item${hour === h ? " is-selected" : ""}`;
+      btn.textContent = String(h).padStart(2, "0");
+      btn.addEventListener("click", () => {
+        applyTimeChange(h, minute);
+      });
+      hourCol.appendChild(btn);
+    }
+    colsEl.appendChild(hourCol);
+  }
+
+  const minCol = document.createElement("div");
+  minCol.className = "time-picker-col";
+  for (let m = 0; m < 60; m += 1) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `time-picker-item${minute === m ? " is-selected" : ""}`;
+    btn.textContent = String(m).padStart(2, "0");
+    btn.addEventListener("click", () => {
+      applyTimeChange(hour, m);
+    });
+    minCol.appendChild(btn);
+  }
+  colsEl.appendChild(minCol);
+
+  requestAnimationFrame(() => {
+    colsEl.querySelectorAll(".time-picker-col").forEach((col) => {
+      const selected = col.querySelector(".is-selected");
+      if (selected) {
+        col.scrollTop = Math.max(0, selected.offsetTop - col.clientHeight / 2 + selected.offsetHeight / 2);
+      }
+    });
+  });
+}
+
+function positionTimePickerPopover(triggerEl) {
+  const popover = document.getElementById("booking-time-popover");
+  if (!popover || !triggerEl) return;
+  const rect = triggerEl.getBoundingClientRect();
+  const popWidth = popover.offsetWidth || 196;
+  const popHeight = popover.offsetHeight || 222;
+  const edge = 10;
+  let left = rect.left;
+  if (left + popWidth > window.innerWidth - edge) {
+    left = Math.max(edge, rect.right - popWidth);
+  }
+  let top = rect.bottom + 6;
+  if (top + popHeight > window.innerHeight - edge) {
+    top = Math.max(edge, rect.top - popHeight - 6);
+  }
+  popover.style.left = `${left}px`;
+  popover.style.top = `${top}px`;
+}
+
+function closeBookingTimePopover() {
+  const popover = document.getElementById("booking-time-popover");
+  if (popover) popover.classList.add("hidden");
+  document.getElementById("stime-display")?.setAttribute("aria-expanded", "false");
+  document.getElementById("etime-display")?.setAttribute("aria-expanded", "false");
+  activeTimePickerTargetId = null;
+}
+
+function openBookingTimePopover(targetInputId, triggerEl) {
+  const popover = document.getElementById("booking-time-popover");
+  if (!popover || !triggerEl) return;
+  if (activeTimePickerTargetId === targetInputId && !popover.classList.contains("hidden")) {
+    closeBookingTimePopover();
+    return;
+  }
+  activeTimePickerTargetId = targetInputId;
+  document.getElementById("stime-display")?.setAttribute("aria-expanded", String(targetInputId === "stime"));
+  document.getElementById("etime-display")?.setAttribute("aria-expanded", String(targetInputId === "etime"));
+  popover.classList.remove("hidden");
+  renderTimePickerPopoverColumns();
+  positionTimePickerPopover(triggerEl);
+}
+
+function renderBookingTimeSelects() {
+  syncBookingTimeDisplays();
+  if (activeTimePickerTargetId) {
+    renderTimePickerPopoverColumns();
+  }
+}
+
+function formatDisplayClock(value) {
+  if (window.NcnuTimeFormat) return window.NcnuTimeFormat.formatClockTime(value);
+  return String(value || "").slice(0, 5);
+}
+
 function formatDateTimeShort(value) {
+  if (window.NcnuTimeFormat) return window.NcnuTimeFormat.formatDateTimeShort(value);
   const date = parseUtcTimestamp(value);
   if (!date) return "";
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -68,6 +243,7 @@ function formatDateTimeShort(value) {
 }
 
 function formatDateTimeFull(value) {
+  if (window.NcnuTimeFormat) return window.NcnuTimeFormat.formatDateTimeFull(value);
   const date = parseUtcTimestamp(value);
   return date ? date.toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false }) : "";
 }
@@ -489,7 +665,7 @@ function renderWeeklySchedule(schedule, selectedDate) {
   entries.forEach((entry) => {
     const item = document.createElement("li");
     item.className = `weekly-status-${entry.type}`;
-    item.textContent = `${entry.start}-${entry.end} ${entry.label}`;
+    item.textContent = `${formatDisplayClock(entry.start)}-${formatDisplayClock(entry.end)} ${entry.label}`;
     list.appendChild(item);
   });
 
@@ -527,6 +703,7 @@ async function loadWeeklySchedule() {
     });
     const schedule = await apiFetch(`${BOOKING_API}/weekly?${params}`);
     if (requestSequence !== weeklyRequestSequence) return;
+    lastWeeklySchedulePayload = { schedule, selectedDate };
     renderWeeklySchedule(schedule, selectedDate);
   } catch (error) {
     if (requestSequence !== weeklyRequestSequence) return;
@@ -733,8 +910,18 @@ async function handleBookingSubmit(e) {
     return;
   }
   const bookingStartMs = Date.parse(`${bookingDate}T${startTime}+08:00`);
-  if (!bookingDate || Number.isNaN(bookingStartMs) || bookingStartMs <= Date.now()) {
-    setMsg("無法預約已過去的時段，請選擇未來的日期或時間。", true);
+  const bookingEndMs = Date.parse(`${bookingDate}T${endTime}+08:00`);
+  const nowMs = Date.now();
+  if (!bookingDate || Number.isNaN(bookingStartMs) || Number.isNaN(bookingEndMs)) {
+    setMsg("請選擇有效的預約日期與時段。", true);
+    return;
+  }
+  if (bookingEndMs <= nowMs) {
+    setMsg("所選時段已過，請選擇之後的日期或時段。", true);
+    return;
+  }
+  if (bookingStartMs < nowMs && nowMs < bookingEndMs) {
+    setMsg("開始時間已過，請將開始時間向後調整。", true);
     return;
   }
 
@@ -948,7 +1135,7 @@ function renderBookingsTable() {
           <td>${escapeHtml(b.borrower_name || "")}</td>
           <td>${escapeHtml(b.room_code || "")}</td>
           <td>
-            <div class="booking-time-main">${escapeHtml(b.booking_date)} ${escapeHtml((b.start_time || "").slice(0, 5))}-${escapeHtml((b.end_time || "").slice(0, 5))}</div>
+            <div class="booking-time-main">${escapeHtml(b.booking_date)} ${escapeHtml(formatDisplayClock(b.start_time))}-${escapeHtml(formatDisplayClock(b.end_time))}</div>
             ${handoverHtml}
           </td>
           <td class="items-cell">${itemsMarkup}</td>
@@ -1186,6 +1373,7 @@ window.addEventListener("DOMContentLoaded", () => {
       bdateInput.value = taipeiToday;
     }
   }
+  renderBookingTimeSelects();
 
   document.getElementById("loginForm").addEventListener("submit", handleLogin);
   document.getElementById("logoutBtn").addEventListener("click", handleLogout);
@@ -1205,6 +1393,28 @@ window.addEventListener("DOMContentLoaded", () => {
     refreshRoomAvailability();
     refreshEquipmentAvailability();
   });
+  document.getElementById("stime-display")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openBookingTimePopover("stime", event.currentTarget);
+  });
+  document.getElementById("etime-display")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openBookingTimePopover("etime", event.currentTarget);
+  });
+  document.addEventListener("click", (event) => {
+    const popover = document.getElementById("booking-time-popover");
+    const stimeBtn = document.getElementById("stime-display");
+    const etimeBtn = document.getElementById("etime-display");
+    if (!popover || popover.classList.contains("hidden")) return;
+    if (!popover.contains(event.target) && !stimeBtn?.contains(event.target) && !etimeBtn?.contains(event.target)) {
+      closeBookingTimePopover();
+    }
+  });
+  window.addEventListener("resize", closeBookingTimePopover);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeBookingTimePopover();
+  });
+
   document.getElementById("booking-code-search")?.addEventListener("input", renderBookingsTable);
   document.getElementById("booking-code-clear")?.addEventListener("click", () => {
     const input = document.getElementById("booking-code-search");
@@ -1241,6 +1451,15 @@ window.addEventListener("DOMContentLoaded", () => {
 
 window.addEventListener("message", (event) => {
   if (event.source !== window.parent || (location.protocol !== "file:" && event.origin !== location.origin)) return;
+  if (event.data?.type === "ncnu:time-format-changed" && event.data.format) {
+    window.NcnuTimeFormat?.setTimeFormat(event.data.format);
+    renderBookingTimeSelects();
+    renderBookingsTable();
+    if (lastWeeklySchedulePayload) {
+      renderWeeklySchedule(lastWeeklySchedulePayload.schedule, lastWeeklySchedulePayload.selectedDate);
+    }
+    return;
+  }
   if (event.data?.type === "FILL_BOOKING_FORM" || event.data?.type === "ncnu:select-booking-room") {
     const roomCode = typeof event.data.roomCode === "string" ? event.data.roomCode.trim() : "";
     const roomId = event.data.roomId == null ? "" : String(event.data.roomId).trim();

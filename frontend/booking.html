@@ -62,12 +62,30 @@
               <input id="bdate" type="date" required />
             </div>
             <div class="field">
-              <label for="stime">開始時間</label>
-              <input id="stime" type="time" value="09:00" required />
+              <label for="stime-display">開始時間</label>
+              <div class="time-picker-wrap">
+                <input type="hidden" id="stime" value="09:00" />
+                <button type="button" id="stime-display" class="time-picker-trigger" aria-haspopup="dialog" aria-expanded="false">
+                  <span class="time-picker-value" id="stime-display-text">09:00</span>
+                  <svg class="time-picker-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <polyline points="12 7 12 12 15.5 14"></polyline>
+                  </svg>
+                </button>
+              </div>
             </div>
             <div class="field">
-              <label for="etime">結束時間</label>
-              <input id="etime" type="time" value="11:00" required />
+              <label for="etime-display">結束時間</label>
+              <div class="time-picker-wrap">
+                <input type="hidden" id="etime" value="11:00" />
+                <button type="button" id="etime-display" class="time-picker-trigger" aria-haspopup="dialog" aria-expanded="false">
+                  <span class="time-picker-value" id="etime-display-text">11:00</span>
+                  <svg class="time-picker-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <polyline points="12 7 12 12 15.5 14"></polyline>
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -214,6 +232,11 @@
     </button>
   </div>
 
+  <div class="time-picker-popover hidden" id="booking-time-popover" role="dialog" aria-label="選擇時間">
+    <div class="time-picker-columns" id="booking-time-columns"></div>
+  </div>
+
+  <script src="js/time-format.js"></script>
   <script src="js/confirm-modal.js"></script>
   <script src="js/booking.js"></script>
 </body>

@@ -152,6 +152,38 @@
     }
     .icon-button:hover, .icon-button[aria-expanded="true"] { color: #fff; background: var(--primary-hover); }
     .icon-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .time-format-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 38px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid #D5E4DB;
+      background: #EAF0EC;
+      color: #52685F;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .time-format-btn:hover {
+      color: #fff;
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+    .time-format-btn svg {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
     .user-icon-button { background: #F1EEE8; border-color: var(--border); color: #625E59; }
     .notification-count {
       position: absolute;
@@ -1006,6 +1038,10 @@
     </nav>
     <div class="auth-actions">
       <button class="button-primary" id="open-auth" type="button">登入 / 註冊</button>
+      <button class="time-format-btn" id="global-time-format-toggle" type="button" aria-label="切換 12 / 24 小時制" title="目前為 24 小時制，點擊切換為 12 小時制">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15.5 14" /></svg>
+        <span id="global-time-format-label">24H</span>
+      </button>
       <div class="review-notifications" id="review-notifications" hidden>
         <button class="icon-button" id="review-notification-toggle" type="button" aria-label="審核通知" aria-controls="review-notification-panel" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
@@ -1335,6 +1371,7 @@
     </div>
   </aside>
 
+  <script src="js/time-format.js"></script>
   <script src="js/confirm-modal.js"></script>
   <script src="app.js"></script>
   <script src="js/integrated-app.js"></script>

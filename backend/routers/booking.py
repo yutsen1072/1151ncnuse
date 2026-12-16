@@ -608,8 +608,11 @@ def create_booking(
     taipei_tz = ZoneInfo("Asia/Taipei")
     taipei_now = datetime.now(taipei_tz)
     booking_start_dt = datetime.combine(payload.booking_date, payload.start_time, tzinfo=taipei_tz)
-    if booking_start_dt <= taipei_now:
-        raise HTTPException(status_code=400, detail="無法預約已過去的日期或時段")
+    booking_end_dt = datetime.combine(payload.booking_date, payload.end_time, tzinfo=taipei_tz)
+    if booking_end_dt <= taipei_now:
+        raise HTTPException(status_code=400, detail="所選時段已過，請選擇之後的日期或時段。")
+    if booking_start_dt < taipei_now < booking_end_dt:
+        raise HTTPException(status_code=400, detail="開始時間已過，請將開始時間向後調整。")
 
     room = db.execute(
         text("SELECT id, room_code, name FROM classrooms WHERE id = :cid"),

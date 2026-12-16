@@ -34,7 +34,7 @@ function loadStoredUser() {
 
 let currentUser = loadStoredUser();
 
-let is24Hour = localStorage.getItem("scheduleTimeFormat") !== "12";
+let is24Hour = (window.NcnuTimeFormat?.getTimeFormat() ?? localStorage.getItem("scheduleTimeFormat")) !== "12";
 let scheduleEvents = [];
 let conflictingEventIds = new Set();
 let scheduleWeekDate = new Date();
@@ -910,6 +910,9 @@ function formatPeriodSpan(span) {
 }
 
 function formatPeriodTime(value) {
+  if (window.NcnuTimeFormat) {
+    return window.NcnuTimeFormat.formatClockTime(value, is24Hour ? "24" : "12");
+  }
   const [hours, minutes] = value.split(":").map(Number);
   const date = new Date(2000, 0, 1, hours, minutes);
   return new Intl.DateTimeFormat("zh-TW", is24Hour
@@ -1172,9 +1175,11 @@ function showCourseTooltip(item, pointerEvent) {
 
   const period = document.createElement("div");
   period.className = "course-hover-detail";
+  const formattedStart = startTime ? formatPeriodTime(startTime) : "";
+  const formattedEnd = endTime ? formatPeriodTime(endTime) : "";
   period.textContent = item.span
-    ? `${formatPeriodSpan(item.span)} (${startTime} - ${endTime})`
-    : `${startTime} - ${endTime}`;
+    ? `${formatPeriodSpan(item.span)} (${formattedStart} - ${formattedEnd})`
+    : `${formattedStart} - ${formattedEnd}`;
   tooltip.appendChild(period);
 
   const details = document.createElement("div");
@@ -1218,10 +1223,17 @@ function updateTimeFormatButton() {
 }
 
 function setTimeFormat(format) {
-  is24Hour = format === "24";
-  localStorage.setItem("scheduleTimeFormat", is24Hour ? "24" : "12");
+  is24Hour = format !== "12";
+  if (window.NcnuTimeFormat) {
+    window.NcnuTimeFormat.setTimeFormat(is24Hour ? "24" : "12");
+  } else {
+    localStorage.setItem("scheduleTimeFormat", is24Hour ? "24" : "12");
+  }
   updateTimeFormatButton();
   renderWeekGrid();
+  renderMonthGrid();
+  renderCourseTable(scheduleEvents);
+  renderLegendDetailPanel();
 }
 
 function findMatchingSemesterForWeek(weekStartStr) {
@@ -2205,8 +2217,10 @@ function getSemesterWeekNumber(dateString) {
 }
 
 function formatCourseTableDate(item) {
-  const startTime = typeof item.start_time === "string" ? item.start_time.slice(0, 5) : "";
-  const endTime = typeof item.end_time === "string" ? item.end_time.slice(0, 5) : "";
+  const startRaw = typeof item.start_time === "string" ? item.start_time.slice(0, 5) : "";
+  const endRaw = typeof item.end_time === "string" ? item.end_time.slice(0, 5) : "";
+  const startTime = startRaw ? formatPeriodTime(startRaw) : "";
+  const endTime = endRaw ? formatPeriodTime(endRaw) : "";
   if (!item.is_course_group) {
     const itemDate = item.course_date || "";
     return `${itemDate} ${startTime}~${endTime}`.trim();
@@ -2243,8 +2257,10 @@ function showCourseDatesTooltip(item, dateCell) {
 
   const period = document.createElement("div");
   period.className = "course-dates-tooltip-period";
-  const startTime = typeof item.start_time === "string" ? item.start_time.slice(0, 5) : "";
-  const endTime = typeof item.end_time === "string" ? item.end_time.slice(0, 5) : "";
+  const startRaw = typeof item.start_time === "string" ? item.start_time.slice(0, 5) : "";
+  const endRaw = typeof item.end_time === "string" ? item.end_time.slice(0, 5) : "";
+  const startTime = startRaw ? formatPeriodTime(startRaw) : "";
+  const endTime = endRaw ? formatPeriodTime(endRaw) : "";
   period.textContent = `每週${getCourseWeekdayName(item.grouped_dates[0])} ${startTime}~${endTime}`;
 
   const dates = document.createElement("div");
@@ -2769,10 +2785,15 @@ window.addEventListener("message", (event) => {
     renderWeekPickerOptions();
     initRecurringWeekSelection();
     updateCalendarControls();
+  } else if (event.data?.type === "ncnu:time-format-changed" && event.data.format) {
+    setTimeFormat(event.data.format);
   }
 });
 
 window.addEventListener("storage", (event) => {
+  if (event.key === "ncnuTimeFormat" || event.key === "scheduleTimeFormat") {
+    setTimeFormat(event.newValue || "24");
+  }
   if (event.key === "ncnuSemesterSetting" && event.newValue) {
     try {
       applySemesterSettings(JSON.parse(event.newValue));
