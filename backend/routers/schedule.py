@@ -3,7 +3,7 @@ import re
 from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional, Union
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from backend.database import get_session
@@ -211,7 +211,7 @@ def find_active_booking_conflict(
 # Pydantic 請求 / 回應格式定義 (Schemas)
 # ==========================================
 class CourseCreate(BaseModel):
-    course_code: str
+    course_code: Optional[str] = Field(default="", max_length=20)
     course_name: str
     teacher_id: Union[int, str, None] = None
     classroom_id: Optional[int] = None
@@ -224,9 +224,9 @@ class CourseCreate(BaseModel):
 
 
 class CourseUpdate(BaseModel):
-    course_code: Optional[str] = None
+    course_code: Optional[str] = Field(default=None, max_length=20)
     course_name: Optional[str] = None
-    teacher_id: Optional[int] = None
+    teacher_id: Union[int, str, None] = None
     classroom_id: Optional[int] = None
     course_date: Optional[date] = None
     start_time: Optional[time] = None
@@ -499,9 +499,11 @@ def resolve_target_teacher_id(
 @router.post("")
 def create_course(
     payload: CourseCreate,
-    viewer: Optional[User] = Depends(get_optional_viewer),
+    viewer: User = Depends(get_authenticated_user),
     session: Session = Depends(get_session),
 ):
+    if viewer.role not in {"teacher", "admin"}:
+        raise HTTPException(status_code=403, detail="只有教師或管理員可以新增排課")
     validate_course_time(payload.start_time, payload.end_time)
     resolved_teacher_id = resolve_target_teacher_id(payload.teacher_id, viewer, session)
 
@@ -606,6 +608,7 @@ def create_course(
         )
 
     course_data = payload.model_dump(exclude={"dates", "allow_conflict", "teacher_id"})
+    course_data["course_code"] = (course_data.get("course_code") or "").strip()
     course_data["teacher_id"] = resolved_teacher_id
     new_courses = [
         Course(
@@ -630,12 +633,9 @@ def create_course(
 @router.patch("/batch/approve")
 def approve_courses_batch(
     payload: CourseBatchRequest,
-    operator_id: int = Query(..., description="目前操作者的 user_id"),
-    operator_role: str = Query(..., description="目前操作者的角色"),
+    _admin: User = Depends(require_admin_account),
     session: Session = Depends(get_session),
 ):
-    if operator_role != "admin" or session.get(User, operator_id) is None:
-        raise HTTPException(status_code=403, detail="只有管理員可以核定課程")
     if not payload.ids or len(set(payload.ids)) != len(payload.ids):
         raise HTTPException(status_code=400, detail="批次課程 ID 不可為空或重複")
 
@@ -761,12 +761,14 @@ def record_course_change_notification(
             "after_end": "",
         })
     elif after_snapshot is not None:
-        if before_snapshot.get("course_code") != after_snapshot.get("course_code"):
+        before_code = (before_snapshot.get("course_code") or "").strip()
+        after_code = (after_snapshot.get("course_code") or "").strip()
+        if before_code != after_code:
             changes.append({
                 "field": "代碼",
                 "kind": "text",
-                "before": before_snapshot.get("course_code") or "-",
-                "after": after_snapshot.get("course_code") or "-",
+                "before": before_code or "-",
+                "after": after_code or "-",
             })
         if before_snapshot.get("course_name") != after_snapshot.get("course_name"):
             changes.append({
@@ -809,7 +811,7 @@ def record_course_change_notification(
         course_name=str(before_snapshot.get("course_name") or ""),
         action_type=action_type,
         changes_json=json.dumps(changes, ensure_ascii=False),
-        summary=f"{before_snapshot.get('course_code', '')} {before_snapshot.get('course_name', '')}".strip(),
+        summary=f"{before_snapshot.get('course_code') or ''} {before_snapshot.get('course_name') or ''}".strip(),
         is_read=False,
     )
     session.add(notif)
@@ -895,10 +897,13 @@ def delete_all_course_notifications(
 def update_course(
     course_id: int,
     payload: CourseUpdate,
-    operator_id: int = Query(..., description="目前操作者的 user_id"),
-    operator_role: str = Query(..., description="目前操作者的角色: teacher 或 admin"),
+    current_user: User = Depends(get_authenticated_user),
     session: Session = Depends(get_session),
 ):
+    operator_id = current_user.id
+    operator_role = current_user.role
+    if operator_role not in {"teacher", "admin"}:
+        raise HTTPException(status_code=403, detail="權限不足：只有教師或管理員可以修改課程")
     course = session.get(Course, course_id)
     if not course:
         raise HTTPException(status_code=404, detail="找不到該課程")
@@ -908,6 +913,15 @@ def update_course(
         raise HTTPException(status_code=403, detail="權限不足：老師只能修改自己的課程")
 
     update_data = payload.model_dump(exclude_unset=True)
+    if "course_code" in update_data:
+        update_data["course_code"] = (update_data["course_code"] or "").strip()
+    if "teacher_id" in update_data:
+        if operator_role == "teacher":
+            update_data["teacher_id"] = operator_id
+        else:
+            update_data["teacher_id"] = resolve_target_teacher_id(
+                update_data["teacher_id"], current_user, session
+            )
     if update_data.get("status") == "confirmed" and operator_role != "admin":
         raise HTTPException(status_code=403, detail="只有管理員可以核定課程")
 
@@ -1081,7 +1095,7 @@ def move_courses_batch(
         course.end_time = payload.end_time
         session.add(course)
 
-        batch_key = (course.teacher_id, course.course_code, course.course_name)
+        batch_key = (course.teacher_id, (course.course_code or "").strip(), course.course_name)
         if _admin.id != course.teacher_id and batch_key not in notified_batches:
             notified_batches.add(batch_key)
             record_course_change_notification(
@@ -1107,7 +1121,7 @@ def move_courses_batch(
 def move_course_schedule(
     course_id: int,
     payload: CourseMove,
-    viewer: Optional[User] = Depends(get_optional_viewer),
+    viewer: User = Depends(require_admin_account),
     session: Session = Depends(get_session),
 ):
     course = session.get(Course, course_id)
@@ -1172,10 +1186,11 @@ def move_course_schedule(
 @router.delete("/batch")
 def delete_courses_batch(
     payload: CourseBatchRequest,
-    operator_id: int = Query(..., description="目前操作者的 user_id"),
-    operator_role: str = Query(..., description="目前操作者的角色"),
+    current_user: User = Depends(get_authenticated_user),
     session: Session = Depends(get_session),
 ):
+    operator_id = current_user.id
+    operator_role = current_user.role
     if not payload.ids or len(set(payload.ids)) != len(payload.ids):
         raise HTTPException(status_code=400, detail="批次課程 ID 不可為空或重複")
 
@@ -1194,7 +1209,7 @@ def delete_courses_batch(
     notified_batches: dict[tuple, list[Course]] = {}
     for course in courses:
         if operator_role == "admin" and operator_id != course.teacher_id and course.status == "confirmed":
-            key = (course.teacher_id, course.course_code, course.course_name)
+            key = (course.teacher_id, (course.course_code or "").strip(), course.course_name)
             notified_batches.setdefault(key, []).append(course)
         session.delete(course)
 
@@ -1225,10 +1240,13 @@ def delete_courses_batch(
 @router.delete("/{course_id}")
 def delete_course(
     course_id: int,
-    operator_id: int = Query(..., description="目前操作者的 user_id"),
-    operator_role: str = Query(..., description="目前操作者的角色: teacher 或 admin"),
+    current_user: User = Depends(get_authenticated_user),
     session: Session = Depends(get_session),
 ):
+    operator_id = current_user.id
+    operator_role = current_user.role
+    if operator_role not in {"teacher", "admin"}:
+        raise HTTPException(status_code=403, detail="權限不足：只有教師或管理員可以刪除課程")
     course = session.get(Course, course_id)
     if not course:
         raise HTTPException(status_code=404, detail="找不到該課程")

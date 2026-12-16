@@ -1030,9 +1030,10 @@ function isSemesterCourse(event) {
     return true;
   }
 
-  const courseCode = props.course_code || event.course_code;
+  const courseCode = String(props.course_code ?? event.course_code ?? "").trim();
+  const courseName = String(props.course_name ?? event.course_name ?? event.title ?? "").trim();
   const eventDate = getEventDate(event);
-  if (!courseCode || eventDate < SEMESTER_START_DATE || eventDate > SEMESTER_END_DATE) return false;
+  if ((!courseCode && !courseName) || eventDate < SEMESTER_START_DATE || eventDate > SEMESTER_END_DATE) return false;
 
   const weekday = new Date(`${eventDate}T00:00:00`).getDay();
   const startTime = getEventClock(event, "start");
@@ -1042,9 +1043,14 @@ function isSemesterCourse(event) {
   const recurringDates = new Set(scheduleEvents.flatMap((candidate) => {
     const candidateProps = candidate.extendedProps || candidate;
     const candidateDate = getEventDate(candidate);
+    const candidateCode = String(candidateProps.course_code ?? candidate.course_code ?? "").trim();
+    const candidateName = String(candidateProps.course_name ?? candidate.course_name ?? candidate.title ?? "").trim();
+    const sameCourse = courseCode
+      ? candidateCode === courseCode
+      : (!candidateCode && candidateName === courseName);
     if (getEventText(candidate).isBooking ||
         (candidateProps.status ?? candidate.status) !== "confirmed" ||
-        (candidateProps.course_code || candidate.course_code) !== courseCode ||
+        !sameCourse ||
         candidateDate < SEMESTER_START_DATE || candidateDate > SEMESTER_END_DATE ||
         String(candidateProps.teacher_id ?? candidate.teacher_id ?? "") !== teacherId ||
         String(candidateProps.classroom_id ?? candidate.classroom_id ?? candidateProps.room_code ?? candidate.room_code ?? "") !== classroom ||
@@ -1199,7 +1205,7 @@ function showCourseTooltip(item, pointerEvent) {
   const bookingDetails = isBooking ? getBookingCardDetails(event) : null;
   const baseName = bookingDetails ? bookingDetails.name : eventName;
   const name = !isBooking && isMasked ? `${baseName} [已借用]` : baseName;
-  const courseCode = props.course_code || event.course_code || "";
+  const courseCode = String(props.course_code ?? event.course_code ?? "").trim();
   const startTime = getEventClock(event, "start");
   const endTime = getEventClock(event, "end");
   const person = isMasked
@@ -2218,7 +2224,9 @@ function findMultiWeekCourseSiblings(course) {
 
     const cCode = String(cProps.course_code ?? candidate.course_code ?? "").trim();
     const cName = String(cProps.course_name ?? candidate.course_name ?? candidate.title ?? "").trim();
-    const sameCourse = courseCode ? (cCode === courseCode) : (cName === courseName);
+    const sameCourse = courseCode
+      ? (cCode === courseCode)
+      : (!cCode && Boolean(courseName) && cName === courseName);
     if (!sameCourse) return false;
 
     const cTeacherId = String(cProps.teacher_id ?? candidate.teacher_id ?? "").trim();
@@ -2336,7 +2344,7 @@ function formatCourseScheduleLabel(dateStr, startTime, endTime) {
 
 async function promptAndSaveCourseMove(course, targetDate, startTime, endTime) {
   const props = course.extendedProps || course;
-  const courseCode = props.course_code || course.course_code || "";
+  const courseCode = String(props.course_code ?? course.course_code ?? "").trim();
   const courseName = props.course_name || course.course_name || course.title || "未命名課程";
   const courseLabel = courseCode ? `${courseCode}・${courseName}` : courseName;
   const teacherLabel = props.teacher_name || course.teacher_name || "未指定";
@@ -2806,7 +2814,8 @@ function showCourseDatesTooltip(item, dateCell) {
   const tooltip = document.getElementById("courseDatesTooltip");
   const title = document.createElement("div");
   title.className = "course-dates-tooltip-title";
-  title.textContent = `${[item.course_code, item.course_name].filter(Boolean).join(" ")} · 排課日期明細 (共 ${item.grouped_dates.length} 週)`;
+  const courseCode = String(item.course_code ?? "").trim();
+  title.textContent = `${[courseCode, item.course_name].filter(Boolean).join(" ")} · 排課日期明細 (共 ${item.grouped_dates.length} 週)`;
 
   const period = document.createElement("div");
   period.className = "course-dates-tooltip-period";
@@ -2924,7 +2933,7 @@ function renderCourseTable(items) {
     }
 
     const typeCell = document.createElement("td");
-    typeCell.textContent = item.course_code || "";
+    typeCell.textContent = (item.course_code || "").trim() || "-";
 
     const nameCell = document.createElement("td");
     const nameLabel = document.createElement("strong");
@@ -3044,11 +3053,24 @@ function editCourse(item) {
   syncEndTimeOptions();
   setTimeSelectValue(document.getElementById("end-time"), (course.end_time || "").slice(0, 5), true);
 
-  const classroom = allClassrooms.find((entry) => String(entry.id) === String(course.classroom_id));
+  const rawRoom = course.room_code ?? course.room ?? course.classroom ?? "";
+  const normalizedRoom = typeof rawRoom === "string" ? rawRoom.trim() : "";
+  const isUnassignedRoom =
+    course.classroom_id == null ||
+    !normalizedRoom ||
+    normalizedRoom === "未定" ||
+    normalizedRoom === "未定教室";
+  const classroom = !isUnassignedRoom
+    ? allClassrooms.find((entry) => String(entry.id) === String(course.classroom_id))
+    : null;
   document.getElementById("classroom-search").value = classroom
     ? getClassroomDisplayText(classroom)
-    : course.room_code || "";
-  document.getElementById("classroom-id").value = course.classroom_id == null ? "" : String(course.classroom_id);
+    : isUnassignedRoom
+      ? ""
+      : normalizedRoom;
+  document.getElementById("classroom-id").value = isUnassignedRoom
+    ? ""
+    : String(course.classroom_id);
   document.getElementById("recurring-schedule-section").classList.add("hidden");
   const editScopeSection = document.getElementById("edit-scope-section");
   if (editScopeSection) {
@@ -3101,16 +3123,26 @@ async function updateCourse(item, payload) {
       const [year, month, day] = record.course_date.split("-").map(Number);
       const courseDate = localDateString(new Date(year, month - 1, day + dayShift));
       const updatePayload = { ...payload, course_date: courseDate };
+      const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+      const putHeaders = { "Content-Type": "application/json" };
+      if (token) putHeaders.Authorization = `Bearer ${token}`;
       const res = await fetch(
-        `${COURSE_API}/${record.id}?operator_id=${currentUser.id}&operator_role=${currentUser.role}`,
+        `${COURSE_API}/${record.id}`,
         {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: putHeaders,
           body: JSON.stringify(updatePayload),
         }
       );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "課程修改失敗");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const detail = Array.isArray(data.detail)
+          ? data.detail.map((d) => d?.msg || JSON.stringify(d)).join("；")
+          : (typeof data.detail === "string"
+            ? data.detail
+            : (data.detail?.message || `HTTP ${res.status} 課程修改失敗`));
+        throw new Error(detail);
+      }
       updatedCount += 1;
     }
 
@@ -3118,7 +3150,10 @@ async function updateCourse(item, payload) {
     resetCourseForm();
     await loadAllScheduleData();
   } catch (error) {
-    showToast(`課程修改未完成（${updatedCount}/${records.length} 筆已更新）：${error.message}`, true);
+    const reason = error?.message === "Failed to fetch"
+      ? "無法連線至後端伺服器或被 CORS 阻擋（請確認後端服務已啟動）"
+      : (error?.message || "課程修改失敗");
+    showToast(`課程修改未完成（${updatedCount}/${records.length} 筆已更新）：${reason}`, true);
     await loadAllScheduleData();
   }
 }
@@ -3259,18 +3294,21 @@ async function confirmCourse(item) {
     cancelText: "取消",
   });
   if (!confirmed) return;
+  const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+  const authHeaders = { "Content-Type": "application/json" };
+  if (token) authHeaders.Authorization = `Bearer ${token}`;
   const url = isBatch
-    ? `${COURSE_API}/batch/approve?operator_id=${currentUser.id}&operator_role=${currentUser.role}`
-    : `${COURSE_API}/${courseIds[0]}?operator_id=${currentUser.id}&operator_role=${currentUser.role}`;
+    ? `${COURSE_API}/batch/approve`
+    : `${COURSE_API}/${courseIds[0]}`;
   const options = isBatch
     ? {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({ ids: courseIds }),
       }
     : {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({ status: "confirmed" }),
       };
 
@@ -3308,16 +3346,18 @@ async function deleteCourse(item) {
   if (!confirmed) return;
 
   try {
+    const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+    const delHeaders = token ? { Authorization: `Bearer ${token}` } : {};
     const url = isBatch
-      ? `${COURSE_API}/batch?operator_id=${currentUser.id}&operator_role=${currentUser.role}`
-      : `${COURSE_API}/${courseIds[0]}?operator_id=${currentUser.id}&operator_role=${currentUser.role}`;
+      ? `${COURSE_API}/batch`
+      : `${COURSE_API}/${courseIds[0]}`;
     const options = isBatch
       ? {
           method: "DELETE",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...delHeaders },
           body: JSON.stringify({ ids: courseIds }),
         }
-      : { method: "DELETE" };
+      : { method: "DELETE", headers: delHeaders };
     const res = await fetch(url, options);
     const data = await res.json();
     if (!res.ok) {

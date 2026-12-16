@@ -15,10 +15,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
-from backend.classrooms_seed import OFFICIAL_ROOM_SET, classroom_sort_key, sync_official_classrooms
+from backend.classrooms_seed import classroom_sort_key, sync_official_classrooms
 from backend.database import ensure_booking_review_columns, get_session
 from backend.models import Classroom, User
-from backend.routers import auth, booking, bookings, schedule
+from backend.routers import auth, booking, bookings, classrooms, schedule
 
 
 logger = logging.getLogger(__name__)
@@ -50,7 +50,7 @@ async def global_exception_handler(_request: Request, exc: Exception):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -59,6 +59,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(booking.router, prefix="/api")
 app.include_router(bookings.router)
+app.include_router(classrooms.router)
 app.include_router(schedule.router)
 
 
@@ -66,10 +67,7 @@ app.include_router(schedule.router)
 @app.get("/api/options")
 def get_form_options(session: Session = Depends(get_session)):
     teachers = session.exec(select(User).where(User.role == "teacher")).all()
-    classrooms = [
-        c for c in session.exec(select(Classroom)).all()
-        if c.room_code in OFFICIAL_ROOM_SET
-    ]
+    classrooms = list(session.exec(select(Classroom)).all())
     classrooms.sort(key=lambda c: classroom_sort_key(c.room_code, c.floor))
     return {
         "teachers": [{"id": t.id, "name": t.name, "username": t.username} for t in teachers],

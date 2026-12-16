@@ -650,15 +650,70 @@
     { code: '5F', name: '5F' }
   ];
 
-  // 2. 資料庫本機儲存控制器 (使用 v3 key 以清除舊版含教院與舊設備名稱之快取)
+  const SPACE_API_ROOT = window.location.protocol === 'file:' ? 'http://127.0.0.1:8000/api' : '/api';
+  const CLASSROOM_API = `${SPACE_API_ROOT}/classrooms`;
+
+  function getAuthToken() {
+    try {
+      return localStorage.getItem('authToken') || localStorage.getItem('token') || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function mergeServerClassroom(row, fallbackList) {
+    const seed = (fallbackList || OFFICIAL_CLASSROOMS).find(
+      item => item.room_code === row.room_code || item.id === row.id
+    ) || {};
+    const facilities = row.equipment_desc
+      ? String(row.equipment_desc).split(',').map(s => s.trim()).filter(Boolean)
+      : (Array.isArray(seed.facilities) ? seed.facilities : []);
+    return {
+      ...seed,
+      id: row.id,
+      room_code: row.room_code,
+      name: row.name,
+      floor_code: row.floor || seed.floor_code || '1F',
+      room_type: seed.room_type || '一般教室',
+      capacity: row.capacity ?? seed.capacity ?? 0,
+      facilities,
+      panorama_url: row.panorama_url || seed.panorama_url || 'https://pannellum.org/images/cerro-toco-0.jpg',
+      map_coord_x: row.map_x ?? seed.map_coord_x ?? 50.0,
+      map_coord_y: row.map_y ?? seed.map_coord_y ?? 35.0,
+      description: seed.description || `管理學院 ${row.floor || ''} ${row.name || row.room_code}。`,
+      borrow_info: seed.borrow_info || '依管理學院相關借用辦法辦理。',
+    };
+  }
+
+  function toServerPayload(payload) {
+    return {
+      room_code: payload.room_code,
+      name: payload.name,
+      floor: payload.floor_code || '1F',
+      capacity: Number.isFinite(Number(payload.capacity)) ? Number(payload.capacity) : 0,
+      equipment_desc: Array.isArray(payload.facilities) ? payload.facilities.join(', ') : (payload.equipment_desc || null),
+      panorama_url: payload.panorama_url || null,
+      map_x: Number.isFinite(Number(payload.map_coord_x)) ? Number(payload.map_coord_x) : null,
+      map_y: Number.isFinite(Number(payload.map_coord_y)) ? Number(payload.map_coord_y) : null,
+    };
+  }
+
+  // 2. 資料庫與後端 API 同步控制器
   const DB = {
     key: 'ncnu_official_space_v3',
+    _cache: null,
     getAll: function () {
+      if (Array.isArray(this._cache) && this._cache.length > 0) {
+        return this._cache;
+      }
       try {
         const stored = localStorage.getItem(this.key);
         if (stored) {
           const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            this._cache = parsed;
+            return parsed;
+          }
         }
       } catch (e) {
         console.warn('LocalStorage read error, use memory', e);
@@ -667,9 +722,72 @@
       return [...OFFICIAL_CLASSROOMS];
     },
     save: function (data) {
+      this._cache = data;
       try {
         localStorage.setItem(this.key, JSON.stringify(data));
       } catch (e) {}
+    },
+    syncFromServer: async function () {
+      try {
+        const res = await fetch(CLASSROOM_API);
+        if (!res.ok) return this.getAll();
+        const rows = await res.json();
+        if (!Array.isArray(rows) || rows.length === 0) return this.getAll();
+        const prev = this.getAll();
+        const merged = rows.map(row => mergeServerClassroom(row, prev));
+        this.save(merged);
+        return merged;
+      } catch (e) {
+        return this.getAll();
+      }
+    },
+    addRemote: async function (payload) {
+      const token = getAuthToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(CLASSROOM_API, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(toServerPayload(payload)),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || '新增教室失敗');
+      const merged = { ...payload, ...mergeServerClassroom(data, this.getAll()) };
+      const list = [...this.getAll(), merged];
+      this.save(list);
+      return merged;
+    },
+    updateRemote: async function (id, payload) {
+      const token = getAuthToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(`${CLASSROOM_API}/${id}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(toServerPayload(payload)),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || '更新教室失敗');
+      const list = this.getAll();
+      const idx = list.findIndex(c => c.id === id);
+      const merged = { ...(idx >= 0 ? list[idx] : {}), ...payload, ...mergeServerClassroom(data, list) };
+      if (idx >= 0) list[idx] = merged;
+      else list.push(merged);
+      this.save(list);
+      return merged;
+    },
+    deleteRemote: async function (id) {
+      const token = getAuthToken();
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(`${CLASSROOM_API}/${id}`, {
+        method: 'DELETE',
+        headers,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || '刪除教室失敗');
+      const list = this.getAll().filter(c => c.id !== id);
+      this.save(list);
+      return true;
     },
     add: function (item) {
       const list = this.getAll();
@@ -764,7 +882,7 @@
       }
     }
 
-    init() {
+    async init() {
       this.bindDOMEvents();
       window.addEventListener('storage', (event) => {
         if (event.key !== 'currentUser') return;
@@ -778,9 +896,20 @@
       this.updateAdminState();
 
       // 剛進去時，立即預設選取第一個教室並加載全景與詳細資訊
-      const list = this.getFilteredClassrooms();
-      if (list.length > 0) {
-        this.selectClassroom(list[0], false);
+      const initialList = this.getFilteredClassrooms();
+      if (initialList.length > 0) {
+        this.selectClassroom(initialList[0], false);
+      }
+
+      await DB.syncFromServer();
+      this.renderClassroomList();
+      this.renderFloorMap();
+      const syncedList = this.getFilteredClassrooms();
+      if (syncedList.length > 0) {
+        const currentMatch = this.selectedClassroom
+          ? syncedList.find(c => c.room_code === this.selectedClassroom.room_code || c.id === this.selectedClassroom.id)
+          : null;
+        this.selectClassroom(currentMatch || syncedList[0], false);
       }
     }
 
@@ -891,28 +1020,32 @@
             borrow_info: document.getElementById('form-borrow').value
           };
 
-          if (this.editingId) {
-            const confirmed = await window.showConfirmModal({
-              title: '確認儲存教室修改',
-              message: `確定要儲存對教室【${payload.room_code} ${payload.name}】的修改嗎？`,
-              confirmText: '確認修改',
-              cancelText: '取消',
-            });
-            if (!confirmed) return;
-            const updated = DB.update(this.editingId, payload);
-            if (this.selectedClassroom && this.selectedClassroom.id === this.editingId && updated) {
-              this.selectedClassroom = updated;
-              this.renderDetailCard(updated);
+          try {
+            if (this.editingId) {
+              const confirmed = await window.showConfirmModal({
+                title: '確認儲存教室修改',
+                message: `確定要儲存對教室【${payload.room_code} ${payload.name}】的修改嗎？`,
+                confirmText: '確認修改',
+                cancelText: '取消',
+              });
+              if (!confirmed) return;
+              const updated = await DB.updateRemote(this.editingId, payload);
+              if (this.selectedClassroom && this.selectedClassroom.id === this.editingId && updated) {
+                this.selectedClassroom = updated;
+                this.renderDetailCard(updated);
+              }
+            } else {
+              await DB.addRemote(payload);
             }
-          } else {
-            DB.add(payload);
-          }
 
-          if (editModal) editModal.classList.add('hidden');
-          this.setPickingMode(false);
-          this.renderClassroomList();
-          this.renderFloorMap();
-          alert('教室資料儲存成功！');
+            if (editModal) editModal.classList.add('hidden');
+            this.setPickingMode(false);
+            this.renderClassroomList();
+            this.renderFloorMap();
+            alert('教室資料儲存成功！');
+          } catch (err) {
+            alert(err?.message || '儲存教室資料失敗，請確認管理員登入狀態');
+          }
         };
       }
 
@@ -1091,9 +1224,13 @@
               warningText: '刪除後將無法復原此教室資料。',
             });
             if (confirmed) {
-              DB.delete(classroom.id);
-              this.renderClassroomList();
-              this.renderFloorMap();
+              try {
+                await DB.deleteRemote(classroom.id);
+                this.renderClassroomList();
+                this.renderFloorMap();
+              } catch (err) {
+                alert(err?.message || '刪除教室失敗');
+              }
             }
             return;
           }

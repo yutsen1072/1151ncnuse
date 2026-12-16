@@ -237,8 +237,9 @@ def check_classroom_conflicts(
 
     for course in existing_courses:
         if has_time_overlap(start_t, end_t, course["start_time"], course["end_time"]):
+            course_label = " ".join(part for part in (course["course_code"], course["course_name"]) if part)
             conflicts.append(
-                f"與已核定課程「{course['course_code']} {course['course_name']}」（{str(course['start_time'])[:5]} - {str(course['end_time'])[:5]}）排課時段衝突"
+                f"與已核定課程「{course_label}」（{str(course['start_time'])[:5]} - {str(course['end_time'])[:5]}）排課時段衝突"
             )
 
     return conflicts
@@ -404,7 +405,7 @@ def list_classrooms_for_booking(
             """
         )
     ).mappings().all()
-    official_rows = [dict(r) for r in rows if r["room_code"] in OFFICIAL_ROOM_SET]
+    official_rows = [dict(r) for r in rows]
     official_rows.sort(key=lambda r: classroom_sort_key(r["room_code"], r["floor"]))
     return official_rows
 
