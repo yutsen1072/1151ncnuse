@@ -90,7 +90,8 @@ class BookingCreateRequest(BaseModel):
     booking_date: date
     start_time: time
     end_time: time
-    purpose: str = Field(..., min_length=2, max_length=300)
+    purpose: Optional[str] = Field(default=None, max_length=300)
+    note: Optional[str] = Field(default=None, max_length=500)
     items: List[BookingItemInput] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -605,6 +606,18 @@ def create_booking(
     if payload.end_time <= payload.start_time:
         raise HTTPException(status_code=400, detail="結束時間必須晚於開始時間")
 
+    purpose_text = (payload.purpose or "").strip()
+    note_text = (payload.note or "").strip() or None
+    if user.role == "admin":
+        if len(purpose_text) < 2 and not note_text:
+            raise HTTPException(status_code=400, detail="請至少填寫借用事由或備註內容")
+        if not purpose_text:
+            purpose_text = "管理員預約"
+    else:
+        if len(purpose_text) < 2:
+            raise HTTPException(status_code=400, detail="請選擇課程或輸入至少 2 個字的借用事由")
+        note_text = None
+
     taipei_tz = ZoneInfo("Asia/Taipei")
     taipei_now = datetime.now(taipei_tz)
     booking_start_dt = datetime.combine(payload.booking_date, payload.start_time, tzinfo=taipei_tz)
@@ -665,13 +678,13 @@ def create_booking(
         text(
             """
             INSERT INTO bookings (
-                user_id, classroom_id, booking_date, start_time, end_time, purpose, status
+                user_id, classroom_id, booking_date, start_time, end_time, purpose, note, status
             )
             VALUES (
-                :uid, :cid, :bdate, :stime, :etime, :purpose, 'pending'
+                :uid, :cid, :bdate, :stime, :etime, :purpose, :note, 'pending'
             )
             RETURNING id, user_id, classroom_id, booking_date, start_time, end_time,
-                      purpose, status, admin_comment, review_status, reviewed_at,
+                      purpose, note, status, admin_comment, review_status, reviewed_at,
                       review_note, reject_reason, cancel_reason, checked_out_at,
                       returned_at, created_at
             """
@@ -682,7 +695,8 @@ def create_booking(
             "bdate": payload.booking_date,
             "stime": payload.start_time,
             "etime": payload.end_time,
-            "purpose": payload.purpose.strip(),
+            "purpose": purpose_text,
+            "note": note_text,
         },
     ).mappings().first()
 
@@ -750,7 +764,7 @@ def list_bookings(
             f"""
             SELECT b.id, b.booking_code, b.user_id, u.name AS borrower_name, u.username AS borrower_no,
                    b.classroom_id, c.room_code, c.name AS room_name,
-                   b.booking_date, b.start_time, b.end_time, b.purpose,
+                   b.booking_date, b.start_time, b.end_time, b.purpose, b.note,
                    b.status, b.admin_comment, b.review_status, b.reviewed_at,
                    b.review_note, b.reject_reason, b.cancel_reason,
                    b.checked_out_at, b.returned_at, b.created_at

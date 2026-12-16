@@ -43,6 +43,7 @@ class Booking(SQLModel, table=True):
     start_time: time
     end_time: time
     purpose: Optional[str] = None
+    note: Optional[str] = None
     status: str = Field(default="pending", max_length=20)
     admin_comment: Optional[str] = None
     review_status: Optional[str] = Field(default=None, max_length=20)

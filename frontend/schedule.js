@@ -1189,6 +1189,14 @@ function showCourseTooltip(item, pointerEvent) {
     : `教室：${room} ｜ ${isBooking ? "借用人" : "教師"}：${person}`;
   tooltip.appendChild(details);
 
+  const noteText = isBooking && !isMasked ? (props.note || event.note || "") : "";
+  if (noteText) {
+    const noteEl = document.createElement("div");
+    noteEl.className = "course-hover-detail";
+    noteEl.textContent = `備註：${noteText}`;
+    tooltip.appendChild(noteEl);
+  }
+
   const statusLabel = document.createElement("span");
   statusLabel.className = `course-hover-status ${status.className}`;
   statusLabel.textContent = status.label;

@@ -41,6 +41,8 @@
   let teacherConflictNotifications = [];
   let reviewReadKeys = new Set();
   let reviewReadStorageKey = "";
+  let reviewDeletedKeys = new Set();
+  let reviewDeletedStorageKey = "";
   let reviewNotificationUserKey = "";
   let reviewNotificationsExpanded = false;
   let reviewNotificationError = "";
@@ -136,6 +138,28 @@
     }
   }
 
+  function getReviewDeletedStorageKey(user) {
+    return `ncnu-review-notifications-deleted:${getReviewNotificationUserKey(user)}`;
+  }
+
+  function loadReviewDeletedKeys(user) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(getReviewDeletedStorageKey(user)) || "[]");
+      return new Set(Array.isArray(saved) ? saved.filter((key) => typeof key === "string") : []);
+    } catch (error) {
+      console.warn("無法讀取已刪除通知狀態", error);
+      return new Set();
+    }
+  }
+
+  function saveReviewDeletedKeys() {
+    try {
+      localStorage.setItem(reviewDeletedStorageKey, JSON.stringify([...reviewDeletedKeys]));
+    } catch (error) {
+      console.warn("無法儲存已刪除通知狀態", error);
+    }
+  }
+
   function getReviewStatus(booking) {
     if (booking.review_status) return booking.review_status;
     return ["checked_out", "returned"].includes(booking.status) ? "approved" : booking.status;
@@ -182,8 +206,11 @@
 
   function formatReviewTime(value) {
     if (!value) return "";
+    if (window.NcnuTimeFormat) {
+      return window.NcnuTimeFormat.formatDateTimeFull(value);
+    }
     const time = new Date(value);
-    return Number.isNaN(time.valueOf()) ? "" : time.toLocaleString("zh-TW");
+    return Number.isNaN(time.valueOf()) ? "" : time.toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
   }
 
   function renderReviewNotifications() {
@@ -209,7 +236,25 @@
       : totalBadgeCount
         ? `您有 ${unread.length + unreadConflicts.length} 則未讀通知${adminPendingUsers.length ? `、${adminPendingUsers.length} 筆待審核帳號` : ""}。`
         : `共 ${reviewNotifications.length + teacherConflictNotifications.length} 則通知紀錄。`;
-    markAllNotificationsRead.disabled = unread.length + unreadConflicts.length === 0;
+    const unreadCount = unread.length + unreadConflicts.length;
+    const clearableCount = reviewNotifications.length + teacherConflictNotifications.length;
+    if (clearableCount === 0) {
+      markAllNotificationsRead.hidden = true;
+      markAllNotificationsRead.classList.remove("is-delete-all");
+      delete markAllNotificationsRead.dataset.mode;
+    } else if (unreadCount > 0) {
+      markAllNotificationsRead.hidden = false;
+      markAllNotificationsRead.disabled = false;
+      markAllNotificationsRead.textContent = "全部已讀";
+      markAllNotificationsRead.classList.remove("is-delete-all");
+      markAllNotificationsRead.dataset.mode = "mark-read";
+    } else {
+      markAllNotificationsRead.hidden = false;
+      markAllNotificationsRead.disabled = false;
+      markAllNotificationsRead.textContent = "全部刪除";
+      markAllNotificationsRead.classList.add("is-delete-all");
+      markAllNotificationsRead.dataset.mode = "delete-all";
+    }
     notificationList.replaceChildren();
 
     teacherConflictNotifications.forEach((conflict) => {
@@ -282,7 +327,7 @@
     if (!reviewNotifications.length && !teacherConflictNotifications.length && !adminPendingUsers.length) {
       const empty = document.createElement("p");
       empty.className = "review-notice-empty";
-      empty.textContent = reviewNotificationError || "目前沒有審核通知。";
+      empty.textContent = reviewNotificationError || "目前尚無通知紀錄。";
       notificationList.appendChild(empty);
       return;
     }
@@ -379,6 +424,8 @@
       teacherConflictNotifications = [];
       reviewReadKeys = new Set();
       reviewReadStorageKey = "";
+      reviewDeletedKeys = new Set();
+      reviewDeletedStorageKey = "";
       reviewNotificationUserKey = "";
       reviewNotificationsExpanded = false;
       reviewNotificationError = "";
@@ -391,6 +438,8 @@
       reviewNotificationUserKey = userKey;
       reviewReadStorageKey = getReviewReadStorageKey(user);
       reviewReadKeys = loadReviewReadKeys(user);
+      reviewDeletedStorageKey = getReviewDeletedStorageKey(user);
+      reviewDeletedKeys = loadReviewDeletedKeys(user);
       reviewNotifications = [];
       reviewNotificationsExpanded = false;
     }
@@ -411,6 +460,7 @@
         .filter((booking) => String(booking.user_id) === String(user.id))
         .map((booking) => ({ ...booking, notificationStatus: getReviewStatus(booking) }))
         .filter((booking) => ["approved", "rejected", "cancelled"].includes(booking.notificationStatus))
+        .filter((booking) => !reviewDeletedKeys.has(getReviewNotificationKey(booking)))
         .sort((left, right) => {
           const leftTime = new Date(left.reviewed_at || left.created_at || 0).valueOf();
           const rightTime = new Date(right.reviewed_at || right.created_at || 0).valueOf();
@@ -425,7 +475,9 @@
           const conflictData = await conflictRes.json().catch(() => ({}));
           if (requestId !== reviewNotificationRequest) return;
           const rawConflicts = Array.isArray(conflictData.conflicts) ? conflictData.conflicts : [];
-          teacherConflictNotifications = rawConflicts.filter((c) => isConflictRelevantToTeacher(c, user));
+          teacherConflictNotifications = rawConflicts.filter(
+            (c) => isConflictRelevantToTeacher(c, user) && !reviewDeletedKeys.has(getTeacherConflictKey(c)),
+          );
         } catch (_conflictErr) {
           teacherConflictNotifications = [];
         }
@@ -609,6 +661,20 @@
   });
   markAllNotificationsRead.addEventListener("click", (event) => {
     event.stopPropagation();
+    if (markAllNotificationsRead.dataset.mode === "delete-all") {
+      reviewNotifications.forEach((booking) => {
+        reviewDeletedKeys.add(getReviewNotificationKey(booking));
+      });
+      teacherConflictNotifications.forEach((conflict) => {
+        reviewDeletedKeys.add(getTeacherConflictKey(conflict));
+      });
+      saveReviewDeletedKeys();
+      reviewNotifications = [];
+      teacherConflictNotifications = [];
+      renderReviewNotifications();
+      return;
+    }
+
     reviewNotifications.forEach((booking) => {
       reviewReadKeys.add(getReviewNotificationKey(booking));
     });
@@ -616,6 +682,9 @@
       reviewReadKeys.add(getTeacherConflictKey(conflict));
     });
     saveReviewReadKeys();
+    renderReviewNotifications();
+  });
+  window.addEventListener("ncnu:time-format-changed", () => {
     renderReviewNotifications();
   });
   notificationPanel.addEventListener("click", (event) => event.stopPropagation());

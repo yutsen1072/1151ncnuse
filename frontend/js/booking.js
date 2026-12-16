@@ -363,6 +363,9 @@ function renderAuthUI() {
     if (submitBtn) submitBtn.disabled = true;
     const searchBar = document.getElementById("admin-booking-search-bar");
     if (searchBar) searchBar.hidden = true;
+    document.getElementById("adminNoteWrap")?.classList.add("hidden");
+    const purposeSelect = document.getElementById("purposeSelect");
+    if (purposeSelect) purposeSelect.required = true;
     renderBorrowerInfo(null);
     const weeklyStatus = document.getElementById("weekly-status");
     const weeklyRange = document.getElementById("weekly-status-range");
@@ -374,8 +377,12 @@ function renderAuthUI() {
   infoEl.textContent = `${currentUser.name || currentUser.username}（${currentUser.role || "user"}）`;
   logoutBtn.classList.remove("hidden");
   if (submitBtn) submitBtn.disabled = false;
+  const isAdmin = currentUser.role === "admin";
   const searchBar = document.getElementById("admin-booking-search-bar");
-  if (searchBar) searchBar.hidden = currentUser.role !== "admin";
+  if (searchBar) searchBar.hidden = !isAdmin;
+  document.getElementById("adminNoteWrap")?.classList.toggle("hidden", !isAdmin);
+  const purposeSelect = document.getElementById("purposeSelect");
+  if (purposeSelect) purposeSelect.required = !isAdmin;
   renderBorrowerInfo(currentUser);
   const weeklyStatus = document.getElementById("weekly-status");
   const roomSelect = document.getElementById("room");
@@ -876,8 +883,15 @@ async function handleBookingSubmit(e) {
     return;
   }
 
+  const isAdmin = currentUser.role === "admin";
   const purpose = getSelectedPurpose();
-  if (purpose.length < 2) {
+  const note = isAdmin ? (document.getElementById("bookingNote")?.value.trim() || "") : "";
+  if (isAdmin) {
+    if (purpose.length < 2 && !note) {
+      setMsg("請至少填寫借用事由或備註內容。", true);
+      return;
+    }
+  } else if (purpose.length < 2) {
     setMsg("請選擇課程或輸入至少 2 個字的借用事由。", true);
     return;
   }
@@ -930,7 +944,8 @@ async function handleBookingSubmit(e) {
     booking_date: bookingDate,
     start_time: startTime,
     end_time: endTime,
-    purpose,
+    purpose: purpose || null,
+    note: note || null,
     items,
   };
 
@@ -943,6 +958,8 @@ async function handleBookingSubmit(e) {
     if (purposeSelect) purposeSelect.value = "";
     const customPurpose = document.getElementById("customPurpose");
     if (customPurpose) customPurpose.value = "";
+    const bookingNote = document.getElementById("bookingNote");
+    if (bookingNote) bookingNote.value = "";
     syncCustomPurposeField();
 
     const displayCode = created.booking_code || `#${created.id}`;
@@ -1139,7 +1156,10 @@ function renderBookingsTable() {
             ${handoverHtml}
           </td>
           <td class="items-cell">${itemsMarkup}</td>
-          <td class="purpose-cell">${escapeHtml(b.purpose || "")}</td>
+          <td class="purpose-cell">
+            <div>${escapeHtml(b.purpose || "")}</div>
+            ${b.note ? `<div class="booking-note-sub">備註：${escapeHtml(b.note)}</div>` : ""}
+          </td>
           <td>${statusCellHtml}</td>
           <td>${actions}</td>
         </tr>`;

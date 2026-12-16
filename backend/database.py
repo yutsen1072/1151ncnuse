@@ -106,6 +106,7 @@ def ensure_booking_review_columns(database_engine=None):
         "review_status": "VARCHAR(20) NULL",
         "reviewed_at": "TIMESTAMP NULL",
         "review_note": "TEXT NULL",
+        "note": "TEXT NULL",
         "reject_reason": "TEXT NULL",
         "cancel_reason": "TEXT NULL",
         "checked_out_at": "TIMESTAMP NULL",

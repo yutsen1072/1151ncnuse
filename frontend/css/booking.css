@@ -819,6 +819,13 @@ button.time-picker-item.is-selected {
   font-weight: 700;
 }
 
+.booking-note-sub {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
 button.status-dropdown-trigger {
   display: inline-flex;
   align-items: center;

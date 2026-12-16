@@ -345,6 +345,7 @@ def get_courses(
             "title": f"[{room_code}] {title_prefix} {purpose}",
             "room_code": room_code,
             "purpose": purpose,
+            "note": b.note if (not is_restricted_viewer or b.user_id == viewer.id) else None,
             "applicant_name": applicant_name,
             "username": username,
             "status": b.status,
