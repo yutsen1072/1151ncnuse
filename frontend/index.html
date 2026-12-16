@@ -482,12 +482,21 @@
     .admin-message.success { color: #324A3E; background: #E6F0EB; }
     .admin-message.error { color: #8F3D37; background: #F9DFDD; }
     .admin-table-wrap { width: 100%; overflow-x: auto; }
-    .admin-table { width: 100%; min-width: 900px; border-collapse: collapse; }
+    .admin-table { width: 100%; min-width: 100%; border-collapse: collapse; font-size: 13px; }
     .admin-table th, .admin-table td {
-      padding: 11px 12px;
+      padding: 10px 10px;
       border-bottom: 1px solid var(--border);
       text-align: left;
       white-space: nowrap;
+    }
+    .admin-table th:first-child,
+    .admin-table td:first-child {
+      padding-left: 12px;
+      min-width: max-content;
+    }
+    .admin-table th:last-child,
+    .admin-table td:last-child {
+      padding-right: 12px;
     }
     .admin-table th { color: var(--muted); background: var(--bg); font-size: 12px; }
     .admin-table .empty-row { color: var(--muted); text-align: center; }
@@ -506,9 +515,10 @@
     .admin-status-suspended { color: #6F5233; background: #F3E4D5; }
     .admin-action-group {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       gap: 6px;
       align-items: center;
+      min-width: max-content;
     }
     .admin-action-btn {
       min-height: 32px;
@@ -593,14 +603,14 @@
     }
 
     .other-panel {
-      max-width: 1240px;
+      max-width: 1380px;
       margin: 22px auto;
       padding: 0 20px 28px;
     }
     .other-panel[hidden] { display: none; }
     .other-layout {
       display: grid;
-      grid-template-columns: 240px minmax(0, 1fr);
+      grid-template-columns: 220px minmax(0, 1fr);
       gap: 20px;
       align-items: start;
     }
@@ -1193,10 +1203,15 @@
               <div class="other-filter-bar" style="margin-bottom: 12px;">
                 <select id="account-manage-status" aria-label="依帳號狀態篩選">
                   <option value="all">全部狀態</option>
-                  <option value="active">已啟用</option>
                   <option value="pending">待審核</option>
+                  <option value="active">已啟用</option>
                   <option value="suspended">已停用／凍結</option>
-                  <option value="rejected">已退件</option>
+                </select>
+                <select id="account-manage-role" aria-label="依身份別篩選">
+                  <option value="all">全部身份</option>
+                  <option value="admin">管理員</option>
+                  <option value="teacher">老師</option>
+                  <option value="student">學生</option>
                 </select>
                 <input type="search" id="account-manage-keyword" placeholder="搜尋姓名、學號／教職員編號或信箱..." />
               </div>

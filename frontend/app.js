@@ -1285,11 +1285,13 @@ function renderAccountManageTable() {
   tbody.replaceChildren();
 
   const statusFilter = document.getElementById("account-manage-status")?.value || "all";
+  const roleFilter = document.getElementById("account-manage-role")?.value || "all";
   const keyword = (document.getElementById("account-manage-keyword")?.value || "").trim().toLowerCase();
   const activeAdmin = getStoredUser();
 
   const filtered = allUsersCache.filter((u) => {
     if (statusFilter !== "all" && u.status !== statusFilter) return false;
+    if (roleFilter !== "all" && u.role !== roleFilter) return false;
     if (keyword) {
       const hay = `${u.username || ""} ${u.name || ""} ${u.email || ""}`.toLowerCase();
       if (!hay.includes(keyword)) return false;
@@ -1598,6 +1600,7 @@ document.querySelectorAll(".other-nav-btn[data-other-tab]").forEach((btn) => {
 document.getElementById("other-report-status")?.addEventListener("change", () => renderOtherReportStats(getStoredUser()));
 document.getElementById("other-report-keyword")?.addEventListener("input", () => renderOtherReportStats(getStoredUser()));
 document.getElementById("account-manage-status")?.addEventListener("change", renderAccountManageTable);
+document.getElementById("account-manage-role")?.addEventListener("change", renderAccountManageTable);
 document.getElementById("account-manage-keyword")?.addEventListener("input", renderAccountManageTable);
 
 function buildBookingExportRows(records) {

@@ -1146,16 +1146,10 @@ function showCourseTooltip(item, pointerEvent) {
   statusLabel.textContent = status.label;
   tooltip.appendChild(statusLabel);
 
-  if (currentUser?.role !== "student") {
+  if (currentUser?.role !== "student" && isBooking && canViewBookingRecord(event)) {
     const hint = document.createElement("div");
     hint.className = "course-hover-hint";
-    if (isBooking) {
-      hint.textContent = canViewBookingRecord(event)
-        ? "點擊前往「空間與物品管理」檢視借用紀錄"
-        : "點擊檢視借用時段細節";
-    } else {
-      hint.textContent = "點擊檢視下方清單細節";
-    }
+    hint.textContent = "點擊前往「空間與物品管理」檢視借用紀錄";
     tooltip.appendChild(hint);
   }
 
