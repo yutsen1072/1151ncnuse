@@ -1209,6 +1209,12 @@ td button {
   display: none !important;
 }
 
+button.is-submitting,
+#bookingForm button[type="submit"]:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
 #toast {
   position: fixed;
   bottom: 24px;
@@ -1272,7 +1278,13 @@ html.embedded .topbar {
     padding-top: 12px;
   }
 
-  #toast {
+  button.is-submitting,
+#bookingForm button[type="submit"]:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+#toast {
     right: 12px;
     bottom: 12px;
     left: 12px;

@@ -469,13 +469,8 @@ function setMsg(text, isError = false) {
   const cleanText = String(text || "").trim();
   if (el) {
     el.style.color = "";
-    if (!cleanText) {
-      el.className = "";
-      el.textContent = "";
-    } else {
-      el.className = `msg-banner ${isError ? "is-error" : "is-success"}`;
-      el.textContent = `${isError ? "⚠" : "✓"} ${cleanText}`;
-    }
+    el.className = "";
+    el.textContent = "";
   }
   if (cleanText) {
     showToast(cleanText, isError);
@@ -488,9 +483,9 @@ function setMsg(text, isError = false) {
 }
 
 function clearBookingErrorMsg() {
-  const el = document.getElementById("msg");
-  if (el && el.classList.contains("is-error")) {
-    setMsg("");
+  const toast = document.getElementById("toast");
+  if (toast && toast.dataset.isError === "true") {
+    showToast("");
   }
 }
 
@@ -1331,8 +1326,13 @@ async function handleBookingSubmit(e) {
   };
 
   const submitBtn = document.querySelector('#bookingForm button[type="submit"]');
+  const originalSubmitText = submitBtn ? submitBtn.textContent : "送出預約";
   isBookingSubmitting = true;
-  if (submitBtn) submitBtn.disabled = true;
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "處理中...";
+    submitBtn.classList.add("is-submitting");
+  }
 
   try {
     const created = await apiFetch(BOOKING_API, {
@@ -1346,9 +1346,9 @@ async function handleBookingSubmit(e) {
     const bookingNote = document.getElementById("bookingNote");
     if (bookingNote) bookingNote.value = "";
     syncCustomPurposeField();
+    setMsg("");
 
     const displayCode = created.booking_code || `#${created.id}`;
-    setMsg(`已送出預約！借用代碼：${displayCode}`);
     await Promise.all([
       loadBookings(),
       loadWeeklySchedule(),
@@ -1367,12 +1367,19 @@ async function handleBookingSubmit(e) {
       confirmText: "查看紀錄",
       hideCancel: true,
     });
+    if (currentUser?.role === "admin") {
+      setAdminBookingSubtab("history");
+    }
     document.getElementById("tb")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (err) {
     setMsg(`預約失敗：${err.message}`, true);
   } finally {
     isBookingSubmitting = false;
-    if (submitBtn) submitBtn.disabled = !currentUser;
+    if (submitBtn) {
+      submitBtn.textContent = originalSubmitText || "送出預約";
+      submitBtn.classList.remove("is-submitting");
+      submitBtn.disabled = !currentUser;
+    }
   }
 }
 
