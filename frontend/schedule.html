@@ -176,6 +176,16 @@
       outline: none;
       border-color: #DCD8D0;
     }
+    .course-code-hint {
+      display: block;
+      margin-top: 5px;
+      font-size: 0.78rem;
+      color: #52685F;
+      line-height: 1.4;
+    }
+    .course-code-hint.hidden {
+      display: none;
+    }
     .row-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
     .row-2 .form-group { min-width: 0; }
     .row-2 select {
@@ -954,7 +964,16 @@
         <form id="course-form">
           <div class="form-group">
             <label for="course-code">課程代碼（選填）</label>
-            <input type="text" id="course-code" maxlength="20" placeholder="例如：IM301（可留空）" />
+            <input
+              type="text"
+              id="course-code"
+              maxlength="20"
+              inputmode="latin"
+              lang="en"
+              autocomplete="off"
+              placeholder="例如：IM301（半形英數，可留空）"
+            />
+            <small id="course-code-hint" class="course-code-hint hidden" aria-live="polite"></small>
           </div>
           <div class="form-group">
             <label>課程名稱</label>

@@ -49,6 +49,124 @@ let allClassrooms = [];
 let classroomLoadState = "loading";
 let studentContentObserver = null;
 let studentHeightReportPending = false;
+let courseLookupTimer = null;
+let courseLookupSeq = 0;
+let lastLookedUpCourseCode = "";
+
+function normalizeHalfWidthCourseCode(raw) {
+  return String(raw || "")
+    .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/\u3000/g, "")
+    .replace(/[^\x21-\x7E]/g, "")
+    .slice(0, 20);
+}
+
+function setCourseCodeHint(text) {
+  const hint = document.getElementById("course-code-hint");
+  if (!hint) return;
+  if (!text) {
+    hint.textContent = "";
+    hint.classList.add("hidden");
+    return;
+  }
+  hint.textContent = text;
+  hint.classList.remove("hidden");
+}
+
+function applyCourseLookupResult(course) {
+  if (!course || typeof course !== "object") return;
+  const courseNameInput = document.getElementById("course-name");
+  if (courseNameInput && course.course_name) {
+    courseNameInput.value = course.course_name;
+  }
+
+  if (currentUser?.role === "admin") {
+    const teacherVal = course.teacher_username || (course.teacher_id != null ? String(course.teacher_id) : "");
+    const teacherInput = document.getElementById("teacher-id");
+    const teacherSelect = document.getElementById("teacher-select");
+    if (teacherVal && teacherInput) {
+      teacherInput.value = teacherVal;
+      if (teacherSelect) {
+        teacherSelect.value = Array.from(teacherSelect.options).some((opt) => opt.value === teacherVal)
+          ? teacherVal
+          : "";
+      }
+    }
+  }
+
+  const classroomSearch = document.getElementById("classroom-search");
+  const classroomIdInput = document.getElementById("classroom-id");
+  if (classroomIdInput && classroomSearch && course.classroom_id != null) {
+    const matchedRoom = allClassrooms.find((room) => String(room.id) === String(course.classroom_id));
+    classroomIdInput.value = String(course.classroom_id);
+    classroomSearch.value = matchedRoom
+      ? getClassroomDisplayText(matchedRoom)
+      : (course.room_code || "");
+  }
+
+  setCourseCodeHint(`已從資料庫帶入「${course.course_name || course.course_code}」資訊，可視需要修改`);
+}
+
+function findLocalCourseByCode(code) {
+  const target = normalizeHalfWidthCourseCode(code).toLowerCase();
+  if (!target) return null;
+  for (let i = scheduleEvents.length - 1; i >= 0; i -= 1) {
+    const entry = scheduleEvents[i];
+    if (!entry || isBookingEvent(entry)) continue;
+    const entryCode = normalizeHalfWidthCourseCode(entry.course_code || "").toLowerCase();
+    if (entryCode === target) {
+      const matchedTeacher = allTeachers.find((t) => String(t.id) === String(entry.teacher_id));
+      return {
+        course_code: entry.course_code,
+        course_name: entry.course_name,
+        teacher_id: entry.teacher_id,
+        teacher_username: matchedTeacher?.username || null,
+        classroom_id: entry.classroom_id ?? null,
+        room_code: entry.room_code || entry.classroom || null,
+      };
+    }
+  }
+  return null;
+}
+
+async function lookupAndAutofillCourseCode(rawCode, { force = false } = {}) {
+  const code = normalizeHalfWidthCourseCode(rawCode);
+  if (!code) {
+    lastLookedUpCourseCode = "";
+    setCourseCodeHint("");
+    return;
+  }
+  if (!force && code === lastLookedUpCourseCode) return;
+  lastLookedUpCourseCode = code;
+
+  const seq = ++courseLookupSeq;
+  try {
+    const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+    const res = await fetch(`${COURSE_API}/lookup?course_code=${encodeURIComponent(code)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (seq !== courseLookupSeq) return;
+    if (res.ok) {
+      const data = await res.json();
+      if (seq !== courseLookupSeq) return;
+      if (data?.found && data.course) {
+        applyCourseLookupResult(data.course);
+        return;
+      }
+      setCourseCodeHint("");
+      return;
+    }
+  } catch (_) {
+    if (seq !== courseLookupSeq) return;
+  }
+
+  const localMatch = findLocalCourseByCode(code);
+  if (localMatch) {
+    applyCourseLookupResult(localMatch);
+  } else {
+    setCourseCodeHint("");
+  }
+}
 
 // 初始化頁面
 document.addEventListener("DOMContentLoaded", () => {
@@ -89,6 +207,53 @@ document.addEventListener("DOMContentLoaded", () => {
     const val = event.target.value.trim();
     teacherSelect.value = Array.from(teacherSelect.options).some((opt) => opt.value === val) ? val : "";
   });
+  const courseCodeInput = document.getElementById("course-code");
+  if (courseCodeInput) {
+    let isCourseCodeComposing = false;
+    const syncCourseCodeInput = (triggerLookup = false) => {
+      const prev = courseCodeInput.value;
+      const next = normalizeHalfWidthCourseCode(prev);
+      if (prev !== next) {
+        const start = courseCodeInput.selectionStart ?? next.length;
+        const removedBeforeCursor = prev.slice(0, start).length - normalizeHalfWidthCourseCode(prev.slice(0, start)).length;
+        courseCodeInput.value = next;
+        const nextCursor = Math.max(0, start - removedBeforeCursor);
+        try {
+          courseCodeInput.setSelectionRange(nextCursor, nextCursor);
+        } catch (_) {}
+      }
+      if (triggerLookup) {
+        clearTimeout(courseLookupTimer);
+        lookupAndAutofillCourseCode(next);
+      } else {
+        clearTimeout(courseLookupTimer);
+        if (!next) {
+          lastLookedUpCourseCode = "";
+          setCourseCodeHint("");
+        } else {
+          courseLookupTimer = setTimeout(() => {
+            lookupAndAutofillCourseCode(next);
+          }, 260);
+        }
+      }
+    };
+    courseCodeInput.addEventListener("compositionstart", () => {
+      isCourseCodeComposing = true;
+    });
+    courseCodeInput.addEventListener("compositionend", () => {
+      isCourseCodeComposing = false;
+      syncCourseCodeInput(false);
+    });
+    courseCodeInput.addEventListener("input", (event) => {
+      if (isCourseCodeComposing || event.isComposing) return;
+      syncCourseCodeInput(false);
+    });
+    courseCodeInput.addEventListener("paste", () => {
+      requestAnimationFrame(() => syncCourseCodeInput(true));
+    });
+    courseCodeInput.addEventListener("change", () => syncCourseCodeInput(true));
+    courseCodeInput.addEventListener("blur", () => syncCourseCodeInput(true));
+  }
   document.getElementById("cancel-course-edit").addEventListener("click", resetCourseForm);
   document.querySelectorAll(".calendar-view-btn").forEach((button) => {
     button.addEventListener("click", () => setScheduleView(button.dataset.view));
@@ -3103,6 +3268,9 @@ function renderCourseTable(items) {
 
 function resetCourseForm() {
   editingCourse = null;
+  clearTimeout(courseLookupTimer);
+  lastLookedUpCourseCode = "";
+  setCourseCodeHint("");
   document.getElementById("course-form").reset();
   syncEndTimeOptions();
   document.getElementById("classroom-id").value = "";
@@ -3126,7 +3294,11 @@ function editCourse(item) {
   }
 
   editingCourse = item;
-  document.getElementById("course-code").value = course.course_code || "";
+  clearTimeout(courseLookupTimer);
+  const normalizedEditCode = normalizeHalfWidthCourseCode(course.course_code || "");
+  lastLookedUpCourseCode = normalizedEditCode;
+  setCourseCodeHint("");
+  document.getElementById("course-code").value = normalizedEditCode;
   document.getElementById("course-name").value = course.course_name || "";
   const matchedTeacher = allTeachers.find((t) => String(t.id) === String(course.teacher_id));
   const teacherVal = currentUser.role === "teacher"
@@ -3310,7 +3482,7 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
   }
 
   const payload = {
-    course_code: document.getElementById("course-code").value.trim(),
+    course_code: normalizeHalfWidthCourseCode(document.getElementById("course-code").value),
     course_name: document.getElementById("course-name").value.trim(),
     teacher_id: /^\d+$/.test(rawTeacherVal) ? parseInt(rawTeacherVal, 10) : rawTeacherVal,
     classroom_id: roomVal ? parseInt(roomVal, 10) : null,

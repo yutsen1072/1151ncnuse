@@ -1,9 +1,11 @@
 import json
 import re
+import unicodedata
 from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional, Union
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from backend.database import get_session
@@ -16,6 +18,12 @@ LUNCH_BREAK_END = time(13, 30)
 LUNCH_BREAK_ERROR = "12:00 - 13:30 午間時段僅開放借用，不開放排課"
 SEMESTER_START_DATE = date(2026, 9, 6)
 SEMESTER_WEEK_COUNT = 18
+
+
+def normalize_course_code(raw_code: Optional[str]) -> str:
+    """將課程代碼正規化為半形英數字與常見半形符號。"""
+    normalized = unicodedata.normalize("NFKC", raw_code or "").strip()
+    return "".join(ch for ch in normalized if 0x21 <= ord(ch) <= 0x7E)[:20]
 
 
 def serialize_semester_setting(row: SemesterSetting) -> dict:
@@ -468,6 +476,43 @@ def get_schedule_conflicts(
     return {"total_conflicts": len(conflicts), "conflicts": conflicts}
 
 
+@router.get("/lookup")
+def lookup_course_by_code(
+    course_code: str = Query("", max_length=20, description="依課程代碼查詢既有課程資料"),
+    viewer: Optional[User] = Depends(get_optional_viewer),
+    session: Session = Depends(get_session),
+):
+    normalized_code = normalize_course_code(course_code)
+    if not normalized_code:
+        return {"found": False, "course": None}
+
+    matched = session.exec(
+        select(Course)
+        .where(func.lower(Course.course_code) == normalized_code.lower())
+        .order_by(Course.id.desc())
+    ).first()
+    if matched is None:
+        return {"found": False, "course": None}
+
+    teacher = session.get(User, matched.teacher_id) if matched.teacher_id is not None else None
+    classroom = session.get(Classroom, matched.classroom_id) if matched.classroom_id is not None else None
+    is_privileged = viewer is not None and viewer.role in {"admin", "teacher"}
+
+    return {
+        "found": True,
+        "course": {
+            "course_code": matched.course_code or normalized_code,
+            "course_name": matched.course_name,
+            "teacher_id": matched.teacher_id if is_privileged else None,
+            "teacher_username": teacher.username if (is_privileged and teacher) else None,
+            "teacher_name": teacher.name if (is_privileged and teacher) else None,
+            "classroom_id": matched.classroom_id,
+            "room_code": classroom.room_code if classroom else None,
+            "room_name": classroom.name if classroom else None,
+        },
+    }
+
+
 # ==========================================
 # 3. 老師登記志願 / 管理員新增課程
 # ==========================================
@@ -608,7 +653,7 @@ def create_course(
         )
 
     course_data = payload.model_dump(exclude={"dates", "allow_conflict", "teacher_id"})
-    course_data["course_code"] = (course_data.get("course_code") or "").strip()
+    course_data["course_code"] = normalize_course_code(course_data.get("course_code"))
     course_data["teacher_id"] = resolved_teacher_id
     new_courses = [
         Course(
@@ -914,7 +959,7 @@ def update_course(
 
     update_data = payload.model_dump(exclude_unset=True)
     if "course_code" in update_data:
-        update_data["course_code"] = (update_data["course_code"] or "").strip()
+        update_data["course_code"] = normalize_course_code(update_data["course_code"])
     if "teacher_id" in update_data:
         if operator_role == "teacher":
             update_data["teacher_id"] = operator_id
