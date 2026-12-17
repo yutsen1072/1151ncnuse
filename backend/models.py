@@ -59,7 +59,7 @@ class Booking(SQLModel, table=True):
 class Course(SQLModel, table=True):
     __tablename__ = "courses"
     id: Optional[int] = Field(default=None, primary_key=True)
-    course_code: Optional[str] = Field(default="", max_length=20)
+    course_code: Optional[str] = Field(default="", max_length=20, index=True)
     course_name: str = Field(max_length=100)
     teacher_id: int = Field(foreign_key="users.id")
     classroom_id: Optional[int] = Field(default=None, foreign_key="classrooms.id")

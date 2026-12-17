@@ -6,6 +6,7 @@ from typing import List, Optional, Union
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from backend.database import get_session
@@ -21,9 +22,39 @@ SEMESTER_WEEK_COUNT = 18
 
 
 def normalize_course_code(raw_code: Optional[str]) -> str:
-    """將課程代碼正規化為半形英數字與常見半形符號。"""
+    """將課程代碼正規化為半形大寫英數字與常見半形符號。"""
     normalized = unicodedata.normalize("NFKC", raw_code or "").strip()
-    return "".join(ch for ch in normalized if 0x21 <= ord(ch) <= 0x7E)[:20]
+    return "".join(ch for ch in normalized if 0x21 <= ord(ch) <= 0x7E)[:20].upper()
+
+
+def validate_course_code_consistency(
+    course_code: str,
+    course_name: str,
+    session: Session,
+    exclude_course_id: Optional[int] = None,
+) -> None:
+    if not course_code:
+        return
+    stmt = select(Course).where(func.lower(func.trim(Course.course_code)) == course_code.lower())
+    if exclude_course_id is not None:
+        stmt = stmt.where(Course.id != exclude_course_id)
+    existing = session.exec(stmt.order_by(Course.id.desc())).first()
+    if existing and (existing.course_name or "").strip() != (course_name or "").strip():
+        raise HTTPException(
+            status_code=409,
+            detail=f"課程代碼「{course_code}」已對應課程「{existing.course_name}」，不可重複使用於不同課程名稱",
+        )
+
+
+def commit_course_changes(session: Session) -> None:
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="課程代碼與相同上課時段已存在重複排課紀錄，請確認課程代碼或調整時段後再試",
+        )
 
 
 def serialize_semester_setting(row: SemesterSetting) -> dict:
@@ -654,7 +685,22 @@ def create_course(
 
     course_data = payload.model_dump(exclude={"dates", "allow_conflict", "teacher_id"})
     course_data["course_code"] = normalize_course_code(course_data.get("course_code"))
+    validate_course_code_consistency(course_data["course_code"], course_data.get("course_name", ""), session)
     course_data["teacher_id"] = resolved_teacher_id
+    if course_data["course_code"]:
+        dup_slot = session.exec(
+            select(Course).where(
+                func.lower(func.trim(Course.course_code)) == course_data["course_code"].lower(),
+                Course.course_date.in_(requested_dates),
+                Course.start_time == payload.start_time,
+                Course.end_time == payload.end_time,
+            )
+        ).first()
+        if dup_slot:
+            raise HTTPException(
+                status_code=409,
+                detail=f"課程代碼「{course_data['course_code']}」在 {dup_slot.course_date} {dup_slot.start_time.strftime('%H:%M')}-{dup_slot.end_time.strftime('%H:%M')} 已有重複排課紀錄",
+            )
     new_courses = [
         Course(
             **{
@@ -665,7 +711,7 @@ def create_course(
         for requested_date in requested_dates
     ]
     session.add_all(new_courses)
-    session.commit()
+    commit_course_changes(session)
     for new_course in new_courses:
         session.refresh(new_course)
     if payload.status == "confirmed":
@@ -960,6 +1006,13 @@ def update_course(
     update_data = payload.model_dump(exclude_unset=True)
     if "course_code" in update_data:
         update_data["course_code"] = normalize_course_code(update_data["course_code"])
+        if update_data["course_code"] != normalize_course_code(course.course_code):
+            validate_course_code_consistency(
+                update_data["course_code"],
+                update_data.get("course_name", course.course_name),
+                session,
+                exclude_course_id=course.id,
+            )
     if "teacher_id" in update_data:
         if operator_role == "teacher":
             update_data["teacher_id"] = operator_id
@@ -1055,7 +1108,7 @@ def update_course(
         )
 
     session.add(course)
-    session.commit()
+    commit_course_changes(session)
     session.refresh(course)
     return {"message": "課程更新成功", "course": course}
 
@@ -1169,7 +1222,7 @@ def move_courses_batch(
                 rooms_map=rooms_map,
             )
 
-    session.commit()
+    commit_course_changes(session)
     return {"message": f"已批次調整全學期共 {len(courses)} 週課程", "count": len(courses)}
 
 
@@ -1231,7 +1284,7 @@ def move_course_schedule(
         )
 
     session.add(course)
-    session.commit()
+    commit_course_changes(session)
     session.refresh(course)
     return {"message": "日曆拖曳排課時間已更新", "course": course}
 
