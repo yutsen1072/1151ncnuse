@@ -2182,6 +2182,53 @@ async function moveCourseToDate(course, date) {
   await saveCourseMove(course, date, startTime, endTime);
 }
 
+function getDateDiffDays(dateStrA, dateStrB) {
+  const [ay, am, ad] = String(dateStrA || "").slice(0, 10).split("-").map(Number);
+  const [by, bm, bd] = String(dateStrB || "").slice(0, 10).split("-").map(Number);
+  if (!ay || !am || !ad || !by || !bm || !bd) return null;
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
+}
+
+function getCourseSemesterKey(item, dateStr = "") {
+  if (!item) return "";
+  const props = item.extendedProps || item;
+  const explicitSemester = String(
+    props.semester ?? item.semester ?? props.semester_name ?? item.semester_name ?? ""
+  ).trim();
+  if (explicitSemester) return explicitSemester;
+  const resolvedDate = dateStr || getEventDate(item) || "";
+  if (resolvedDate && typeof findMatchingSemesterForWeek === "function") {
+    const semMatch = findMatchingSemesterForWeek(resolvedDate);
+    if (semMatch?.semester?.semester_name) {
+      return `${semMatch.semester.semester_name}::${semMatch.semester.start_date || ""}`;
+    }
+  }
+  return "";
+}
+
+function splitRecordsByDateGap(records, dateGetter, maxGapDays = 14) {
+  const sorted = records.slice().sort((left, right) =>
+    String(dateGetter(left) || "").localeCompare(String(dateGetter(right) || ""))
+  );
+  const batches = [];
+  let currentBatch = [];
+  let prevDate = "";
+  for (const record of sorted) {
+    const curDate = String(dateGetter(record) || "").slice(0, 10);
+    if (currentBatch.length > 0 && prevDate && curDate) {
+      const diff = getDateDiffDays(prevDate, curDate);
+      if (diff !== null && diff > maxGapDays) {
+        batches.push(currentBatch);
+        currentBatch = [];
+      }
+    }
+    currentBatch.push(record);
+    if (curDate) prevDate = curDate;
+  }
+  if (currentBatch.length > 0) batches.push(currentBatch);
+  return batches;
+}
+
 function findMultiWeekCourseSiblings(course) {
   if (!course || isBookingEvent(course)) return [course].filter(Boolean);
   const props = course.extendedProps || course;
@@ -2210,6 +2257,7 @@ function findMultiWeekCourseSiblings(course) {
     }
   }
 
+  const courseSemesterKey = getCourseSemesterKey(course, eventDate);
   const weekday = new Date(`${eventDate}T00:00:00`).getDay();
   const startTime = getEventClock(course, "start");
   const endTime = getEventClock(course, "end");
@@ -2221,6 +2269,7 @@ function findMultiWeekCourseSiblings(course) {
     const cProps = candidate.extendedProps || candidate;
     const cDate = getEventDate(candidate);
     if (!cDate || cDate < rangeStart || cDate > rangeEnd) return false;
+    if (getCourseSemesterKey(candidate, cDate) !== courseSemesterKey) return false;
 
     const cCode = String(cProps.course_code ?? candidate.course_code ?? "").trim();
     const cName = String(cProps.course_name ?? candidate.course_name ?? candidate.title ?? "").trim();
@@ -2245,8 +2294,22 @@ function findMultiWeekCourseSiblings(course) {
     return new Date(`${cDate}T00:00:00`).getDay() === weekday;
   });
 
-  if (exactSiblings.length > 1) return exactSiblings;
-  if (sameCourseSiblings.length > 1) return sameCourseSiblings;
+  const pickAnchorBatch = (list) => {
+    const batches = splitRecordsByDateGap(list, getEventDate, 14);
+    const targetId = course.id != null ? String(course.id) : null;
+    return (
+      batches.find((batch) =>
+        targetId !== null
+          ? batch.some((item) => String(item.id) === targetId)
+          : batch.some((item) => getEventDate(item) === eventDate)
+      ) || batches.find((batch) => batch.some((item) => getEventDate(item) === eventDate)) || list
+    );
+  };
+
+  const contiguousExact = pickAnchorBatch(exactSiblings);
+  if (contiguousExact.length > 1) return contiguousExact;
+  const contiguousSameCourse = pickAnchorBatch(sameCourseSiblings);
+  if (contiguousSameCourse.length > 1) return contiguousSameCourse;
 
   const hasExplicitMultiWeeks =
     (Array.isArray(props.weeks) && props.weeks.length > 1) ||
@@ -2728,9 +2791,11 @@ function groupCourseTableItems(items) {
     const itemDate = item.course_date || "";
     const parsedDate = new Date(`${itemDate}T00:00:00`);
     const weekday = Number.isNaN(parsedDate.getTime()) ? null : parsedDate.getDay();
+    const semesterKey = getCourseSemesterKey(item, itemDate);
     const key = weekday === null
       ? `unique:${index}`
       : JSON.stringify([
+          semesterKey,
           item.course_code || "",
           item.course_name || "",
           item.teacher_id ?? "",
@@ -2749,18 +2814,19 @@ function groupCourseTableItems(items) {
   });
 
   return [...groupedByKey.values()].flatMap((group) => {
-    const records = group.records.slice().sort((left, right) =>
-      (left.course_date || "").localeCompare(right.course_date || ""));
-    const dates = [...new Set(records.map((record) => record.course_date).filter(Boolean))];
-    if (dates.length < 2) return records.map((record) => ({ ...record, ids: [record.id] }));
+    const batches = splitRecordsByDateGap(group.records, (record) => record.course_date || "", 14);
+    return batches.flatMap((records) => {
+      const dates = [...new Set(records.map((record) => record.course_date).filter(Boolean))];
+      if (dates.length < 2) return records.map((record) => ({ ...record, ids: [record.id] }));
 
-    return [{
-      ...records[0],
-      id: records[0].id,
-      ids: records.map((record) => record.id),
-      grouped_dates: dates,
-      is_course_group: true,
-    }];
+      return [{
+        ...records[0],
+        id: records[0].id,
+        ids: records.map((record) => record.id),
+        grouped_dates: dates,
+        is_course_group: true,
+      }];
+    });
   });
 }
 
