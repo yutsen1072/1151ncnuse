@@ -38,6 +38,20 @@
     other: { title: "其他", adminTitle: "其他", requiresLogin: true, requiresAdmin: true },
   };
 
+  const pageToHash = {
+    space: "#classrooms",
+    booking: "#booking",
+    schedule: "#schedule",
+    other: "#other",
+  };
+  const hashToPage = {
+    classrooms: "space",
+    space: "space",
+    booking: "booking",
+    schedule: "schedule",
+    other: "other",
+  };
+
   let currentPage = "space";
   let pendingBookingLocate = null;
   let pendingRoomSelection = null;
@@ -655,6 +669,67 @@
     }
   }
 
+  function getPageFromUrl() {
+    const rawHash = (window.location.hash || "").replace(/^#/, "").trim().toLowerCase();
+    if (rawHash && hashToPage[rawHash]) {
+      return hashToPage[rawHash];
+    }
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rawTab = (params.get("tab") || "").trim().toLowerCase();
+      if (rawTab && hashToPage[rawTab]) {
+        return hashToPage[rawTab];
+      }
+    } catch (_) {}
+    return "space";
+  }
+
+  function syncUrlForPage(page, { replace = false } = {}) {
+    const targetHash = pageToHash[page];
+    if (!targetHash) return;
+    if (window.location.hash === targetHash && window.history.state?.page === page) return;
+    try {
+      const method = replace ? "replaceState" : "pushState";
+      if (typeof window.history?.[method] === "function") {
+        if (window.location.hash === targetHash) {
+          window.history.replaceState({ page }, "", targetHash);
+        } else {
+          window.history[method]({ page }, "", targetHash);
+        }
+        return;
+      }
+    } catch (_) {}
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  }
+
+  function syncNavActiveState(page = currentPage) {
+    const user = readUser();
+    const isAdmin = user?.role === "admin";
+    if (otherTab) otherTab.hidden = !isAdmin;
+    document.querySelectorAll(".main-tab").forEach((tab) => {
+      const pageKey = tab.dataset.page;
+      const mod = modules[pageKey];
+      if (mod && pageKey !== "other") {
+        tab.textContent = isAdmin ? mod.adminTitle : mod.title;
+      }
+      const active = pageKey === page;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-current", active ? "page" : "false");
+    });
+  }
+
+  function navigateFrame(src) {
+    try {
+      if (frame.contentWindow && frame.contentWindow.location) {
+        frame.contentWindow.location.replace(src);
+        return;
+      }
+    } catch (_) {}
+    frame.src = src;
+  }
+
   function updateView() {
     const user = readUser();
     if (currentPage !== "schedule" || user?.role !== "student") frame.style.height = "";
@@ -662,22 +737,15 @@
     if (otherTab) otherTab.hidden = !isAdmin;
     if (currentPage === "other" && !isAdmin) {
       currentPage = "space";
+      syncUrlForPage("space", { replace: true });
     }
 
     const module = modules[currentPage];
-    document.querySelectorAll(".main-tab").forEach((tab) => {
-      const pageKey = tab.dataset.page;
-      const mod = modules[pageKey];
-      if (mod && pageKey !== "other") {
-        tab.textContent = isAdmin ? mod.adminTitle : mod.title;
-      }
-      const active = pageKey === currentPage;
-      tab.classList.toggle("active", active);
-      tab.setAttribute("aria-current", active ? "page" : "false");
-    });
+    syncNavActiveState(currentPage);
 
     if (module.requiresAdmin && user?.role !== "admin") {
       currentPage = "space";
+      syncUrlForPage("space", { replace: true });
       updateView();
       return;
     }
@@ -710,7 +778,7 @@
     frame.title = isAdmin ? (module.adminTitle || module.title) : module.title;
     if (frame.dataset.page !== currentPage) {
       frame.dataset.page = currentPage;
-      frame.src = module.src;
+      navigateFrame(module.src);
     } else if (currentPage === "booking" && pendingRoomSelection) {
       sendRoomSelection();
     } else if (currentPage === "booking" && pendingBookingLocate) {
@@ -772,6 +840,7 @@
     }
 
     currentPage = "booking";
+    syncUrlForPage("booking");
     if (!readUser()) openAuth();
     updateView();
   }
@@ -785,14 +854,13 @@
     authModal.hidden = true;
   }
 
-  function selectPage(page) {
+  function selectPage(page, { updateHistory = true, replaceHistory = false } = {}) {
     if (!modules[page]) return;
-    if (modules[page].requiresAdmin && readUser()?.role !== "admin") {
-      currentPage = "space";
-      updateView();
-      return;
+    const targetPage = modules[page].requiresAdmin && readUser()?.role !== "admin" ? "space" : page;
+    currentPage = targetPage;
+    if (updateHistory) {
+      syncUrlForPage(targetPage, { replace: replaceHistory });
     }
-    currentPage = page;
     updateView();
     refreshReviewNotifications();
   }
@@ -938,6 +1006,7 @@
     pendingRoomSelection = null;
     sessionToken = null;
     currentPage = "space";
+    syncUrlForPage("space", { replace: true });
     setAuthUI(null);
     updateView();
     window.dispatchEvent(new CustomEvent("auth-state-changed", { detail: null }));
@@ -995,7 +1064,10 @@
     if (event.key !== "currentUser") return;
     const user = readUser();
     setAuthUI(user);
-    if (!user && modules[currentPage].requiresLogin) currentPage = "space";
+    if (!user && modules[currentPage].requiresLogin) {
+      currentPage = "space";
+      syncUrlForPage("space", { replace: true });
+    }
     updateView();
     refreshReviewNotifications();
   });
@@ -1020,10 +1092,12 @@
         pendingBookingLocate = { bookingId, timestamp: Date.now() };
       }
       currentPage = "booking";
+      syncUrlForPage("booking");
       if (!readUser()) openAuth();
       updateView();
     } else if (event.data?.type === "ncnu:auth-required") {
       currentPage = "schedule";
+      syncUrlForPage("schedule", { replace: true });
       updateView();
       openAuth();
     } else if (event.data?.type === "ncnu:schedule-content-height") {
@@ -1047,11 +1121,33 @@
     if (!document.hidden) refreshReviewNotifications();
   });
 
+  function restorePageFromUrl() {
+    currentPage = getPageFromUrl();
+    syncNavActiveState(currentPage);
+    updateView();
+    refreshReviewNotifications();
+  }
+
+  window.addEventListener("popstate", restorePageFromUrl);
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted || getPageFromUrl() !== currentPage) {
+      restorePageFromUrl();
+    } else {
+      syncNavActiveState(currentPage);
+    }
+  });
+
   pendingRoomSelection = readPendingBookingRoom();
   sessionToken = readToken();
-  if (pendingRoomSelection) currentPage = "booking";
+  currentPage = pendingRoomSelection ? "booking" : getPageFromUrl();
+  if (pendingRoomSelection) {
+    syncUrlForPage("booking", { replace: true });
+  } else if (!window.location.hash && !new URLSearchParams(window.location.search).get("tab")) {
+    syncUrlForPage(currentPage, { replace: true });
+  }
   setAuthUI(readUser());
   frame.dataset.page = "space";
+  syncNavActiveState(currentPage);
   updateView();
   refreshReviewNotifications();
   if (pendingRoomSelection && !readUser()) openAuth();
