@@ -13,6 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400&family=Plus+Jakarta+Sans:wght@700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/booking.css" />
+  <script src="js/xlsx.full.min.js"></script>
 </head>
 <body>
   <div class="page-shell">
@@ -148,6 +149,32 @@
           <h2>借用紀錄</h2>
           <p class="section-desc">即時查看預約狀態與借用明細。</p>
         </div>
+
+        <section id="admin-booking-reports-panel" class="admin-booking-reports-panel" aria-labelledby="booking-report-title" hidden>
+          <div class="booking-reports-head">
+            <h3 id="booking-report-title">借用統計與報表匯出</h3>
+            <p class="booking-reports-desc">載入借用統計摘要並依篩選條件匯出報表。</p>
+          </div>
+          <div class="booking-stat-grid" id="booking-report-stat-grid"></div>
+          <div class="booking-report-filter-bar">
+            <select id="booking-report-status" aria-label="依狀態篩選報表">
+              <option value="all">全部狀態</option>
+              <option value="pending">待審核</option>
+              <option value="approved">已核准</option>
+              <option value="borrowed">使用中（未歸還）</option>
+              <option value="returned">已歸還</option>
+              <option value="no_show">逾期未領用／已過期</option>
+              <option value="rejected">已退件</option>
+              <option value="cancelled">已取消</option>
+            </select>
+            <input type="search" id="booking-report-keyword" placeholder="搜尋教室代號、事由或申請人..." />
+            <div class="booking-export-actions">
+              <button type="button" class="btn-secondary" id="booking-export-csv">匯出 CSV</button>
+              <button type="button" id="booking-export-xlsx">匯出 Excel（.xlsx）</button>
+            </div>
+          </div>
+          <p class="booking-report-summary" id="booking-report-summary">正在讀取借用紀錄...</p>
+        </section>
 
         <div id="admin-booking-search-bar" class="booking-code-search-bar" hidden>
           <label for="booking-code-search" class="booking-code-search-label">借用代碼快速查詢</label>

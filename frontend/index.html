@@ -1167,7 +1167,6 @@
             <span>帳號審核</span>
             <span class="other-nav-badge" id="pending-user-count" hidden>0</span>
           </button>
-          <button type="button" class="other-nav-btn" id="other-reports-nav" role="tab" aria-selected="false" data-other-tab="reports" hidden>借用統計與報表匯出</button>
           <button type="button" class="other-nav-btn" id="other-semester-nav" role="tab" aria-selected="false" data-other-tab="semester">學期週次設定</button>
           <button type="button" class="other-nav-btn" id="other-account-manage-nav" role="tab" aria-selected="false" data-other-tab="account-manage">帳號管理</button>
         </aside>
@@ -1226,31 +1225,6 @@
                   <tbody id="pending-users"></tbody>
                 </table>
               </div>
-            </article>
-          </section>
-
-          <section class="other-tab-pane" id="other-tab-reports" role="tabpanel" hidden>
-            <article class="other-card">
-              <h2 id="other-report-title">借用統計與報表匯出</h2>
-              <p class="other-card-desc" id="other-report-desc">載入借用統計摘要並依篩選條件匯出報表。</p>
-              <div class="other-stat-grid" id="other-stat-grid"></div>
-              <div class="other-filter-bar">
-                <select id="other-report-status" aria-label="依狀態篩選">
-                  <option value="all">全部狀態</option>
-                  <option value="pending">待審核</option>
-                  <option value="approved">已核准</option>
-                  <option value="checked_out">使用中（未歸還）</option>
-                  <option value="returned">已歸還</option>
-                  <option value="rejected">已退件</option>
-                  <option value="cancelled">已取消</option>
-                </select>
-                <input type="search" id="other-report-keyword" placeholder="搜尋教室代號、事由或申請人..." />
-                <div class="other-export-actions">
-                  <button type="button" class="button-secondary" id="other-export-csv">匯出 CSV</button>
-                  <button type="button" class="button-primary" id="other-export-xlsx">匯出 Excel（.xlsx）</button>
-                </div>
-              </div>
-              <p class="other-report-summary" id="other-report-summary">正在讀取借用紀錄...</p>
             </article>
           </section>
 

@@ -365,16 +365,19 @@ function syncAdminSubtabView() {
   const subtabsNav = document.getElementById("admin-booking-subtabs");
   const createSection = document.getElementById("booking-create-section");
   const historySection = document.getElementById("booking-history-section");
+  const reportsPanel = document.getElementById("admin-booking-reports-panel");
   const isAdmin = currentUser?.role === "admin";
 
   if (!isAdmin) {
     if (subtabsNav) subtabsNav.hidden = true;
+    if (reportsPanel) reportsPanel.hidden = true;
     if (createSection) createSection.hidden = false;
     if (historySection) historySection.hidden = false;
     return;
   }
 
   if (subtabsNav) subtabsNav.hidden = false;
+  if (reportsPanel) reportsPanel.hidden = false;
   if (createSection) createSection.hidden = activeAdminSubtab !== "create";
   if (historySection) historySection.hidden = activeAdminSubtab !== "history";
 
@@ -388,6 +391,172 @@ function syncAdminSubtabView() {
 function setAdminBookingSubtab(subtab) {
   activeAdminSubtab = subtab === "history" ? "history" : "create";
   syncAdminSubtabView();
+  if (activeAdminSubtab === "history" && currentUser?.role === "admin") {
+    renderBookingReportStats();
+  }
+}
+
+function isBookingOverdue24hSimple(b) {
+  const items = Array.isArray(b?.items) ? b.items : [];
+  if (!items.length || b?.returned_at) return false;
+  const st = String(b?.status || "").toLowerCase();
+  if (["rejected", "cancelled", "returned", "completed"].includes(st)) return false;
+  const refStr = b.checked_out_at || (b.booking_date && b.start_time ? `${b.booking_date}T${String(b.start_time).slice(0, 8)}` : b.created_at);
+  if (!refStr) return false;
+  const refDate = new Date(refStr);
+  if (Number.isNaN(refDate.valueOf())) return false;
+  return Date.now() - refDate.getTime() >= 24 * 60 * 60 * 1000;
+}
+
+function getScopedBookings() {
+  const isAdmin = currentUser?.role === "admin";
+  return !isAdmin && currentUser?.id != null
+    ? allBookingsCache.filter((b) => b.user_id === undefined || String(b.user_id) === String(currentUser.id))
+    : allBookingsCache;
+}
+
+function getFilteredBookingsForView() {
+  const reportKeyword = (document.getElementById("booking-report-keyword")?.value || "").trim().toLowerCase();
+  const codeKeyword = (document.getElementById("booking-code-search")?.value || "").trim().toLowerCase();
+  return getScopedBookings().filter((b) => {
+    if (!matchesBookingStatusFilter(b, activeBookingStatusFilter)) return false;
+    if (reportKeyword) {
+      const hay = `${b.room_code || ""} ${b.room_name || ""} ${b.purpose || ""} ${b.user_name || ""} ${b.username || ""} ${b.booking_code || ""} #${b.id ?? ""}`.toLowerCase();
+      if (!hay.includes(reportKeyword)) return false;
+    }
+    if (codeKeyword) {
+      const code = String(b.booking_code || "").toLowerCase();
+      const idStr = String(b.id || "");
+      const matchesCode = code.includes(codeKeyword) || `#${idStr}`.includes(codeKeyword) || idStr === codeKeyword;
+      if (!matchesCode) return false;
+    }
+    return true;
+  });
+}
+
+function getFilteredReportBookings() {
+  return getFilteredBookingsForView();
+}
+
+function renderBookingReportStats() {
+  const grid = document.getElementById("booking-report-stat-grid");
+  const summary = document.getElementById("booking-report-summary");
+  if (!grid || !summary) return;
+  grid.replaceChildren();
+
+  if (currentUser?.role !== "admin") return;
+
+  const records = allBookingsCache;
+  const totalCount = records.length;
+  const unreturnedCount = records.filter((b) => b.status === "checked_out" && !b.returned_at).length;
+  const overdueCount = records.filter(isBookingOverdue24hSimple).length;
+  const roomCounts = new Map();
+  records.forEach((b) => {
+    if (b.room_code) roomCounts.set(b.room_code, (roomCounts.get(b.room_code) || 0) + 1);
+  });
+  const topRooms = [...roomCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([code, count], idx) => `${idx + 1}. ${code} (${count})`)
+    .join("、") || "尚無資料";
+
+  const cards = [
+    { label: "累計借用次數", value: `${totalCount} 筆` },
+    { label: "借出未歸還件數", value: `${unreturnedCount} 筆` },
+    { label: "逾期超過 24 小時", value: `${overdueCount} 筆` },
+    { label: "熱門空間 Top 1～3", value: topRooms, small: true },
+  ];
+
+  cards.forEach((c) => {
+    const card = document.createElement("div");
+    card.className = "booking-stat-card";
+    const lbl = document.createElement("div");
+    lbl.className = "booking-stat-label";
+    lbl.textContent = c.label;
+    const val = document.createElement("div");
+    val.className = `booking-stat-value${c.small ? " small-text" : ""}`;
+    val.textContent = c.value;
+    card.append(lbl, val);
+    grid.appendChild(card);
+  });
+
+  const filtered = getFilteredReportBookings();
+  summary.textContent = `符合目前篩選條件共 ${filtered.length} 筆借用紀錄（總計 ${records.length} 筆）。`;
+}
+
+function buildBookingExportRows(records) {
+  const statusLabels = {
+    pending: "待審核",
+    approved: "已核准",
+    checked_out: "使用中",
+    returned: "已歸還",
+    rejected: "已退件",
+    cancelled: "已取消",
+  };
+  const header = ["借用代碼", "單號", "教室", "日期", "開始時間", "結束時間", "事由", "申請人", "狀態", "借用物品"];
+  const rows = records.map((b) => {
+    const itemsText = (Array.isArray(b.items) ? b.items : [])
+      .map((it) => `${it.item_name || it.name || "物品"}×${it.quantity ?? 1}`)
+      .join("、") || "-";
+    return [
+      b.booking_code || (b.id != null ? `#${b.id}` : ""),
+      b.id ?? "",
+      b.room_code || "",
+      b.booking_date || "",
+      String(b.start_time || "").slice(0, 5),
+      String(b.end_time || "").slice(0, 5),
+      b.purpose || "",
+      b.user_name || b.username || "",
+      statusLabels[b.status] || b.status || "",
+      itemsText,
+    ];
+  });
+  return { header, rows };
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportBookingsCsv() {
+  if (currentUser?.role !== "admin") return;
+  const filtered = getFilteredReportBookings();
+  const { header, rows } = buildBookingExportRows(filtered);
+  const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csvContent = "\uFEFF" + [header, ...rows].map((r) => r.map(csvEscape).join(",")).join("\r\n");
+  const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  triggerBlobDownload(new Blob([csvContent], { type: "text/csv;charset=utf-8;" }), `1151_借用報表_${todayStr}.csv`);
+}
+
+function exportBookingsXlsx() {
+  if (currentUser?.role !== "admin") return;
+  if (typeof XLSX === "undefined") {
+    alert("Excel 匯出元件尚未載入，請重新整理頁面後再試。");
+    return;
+  }
+  const filtered = getFilteredReportBookings();
+  const { header, rows } = buildBookingExportRows(filtered);
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  ws["!cols"] = [
+    { wch: 18 }, { wch: 8 }, { wch: 12 }, { wch: 13 }, { wch: 10 }, { wch: 10 },
+    { wch: 24 }, { wch: 16 }, { wch: 12 }, { wch: 24 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "借用報表");
+  const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  triggerBlobDownload(
+    new Blob([wbout], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+    `1151_借用報表_${todayStr}.xlsx`
+  );
 }
 
 function updateAdminPendingBadge() {
@@ -1064,11 +1233,15 @@ const BOOKING_STATUS_FILTER_LABELS = {
   returned: "狀態（已歸還）",
   no_show: "狀態（逾期未領用）",
   rejected: "狀態（已退件）",
+  cancelled: "狀態（已取消）",
 };
 
 function matchesBookingStatusFilter(booking, filter) {
   if (!filter || filter === "all") return true;
   const effectiveStatus = getEffectiveBookingStatus(booking);
+  if (filter === "borrowed" || filter === "checked_out") {
+    return effectiveStatus === "borrowed";
+  }
   if (filter === "no_show") {
     return effectiveStatus === "no_show" || effectiveStatus === "expired";
   }
@@ -1203,7 +1376,8 @@ function toggleBookingStatusMenu() {
 }
 
 function setBookingStatusFilter(filter) {
-  activeBookingStatusFilter = filter || "all";
+  const normalizedFilter = filter === "checked_out" ? "borrowed" : (filter || "all");
+  activeBookingStatusFilter = normalizedFilter;
   const trigger = document.getElementById("booking-status-trigger");
   const label = document.getElementById("booking-status-trigger-label");
   if (label) label.textContent = BOOKING_STATUS_FILTER_LABELS[activeBookingStatusFilter] || "狀態";
@@ -1213,7 +1387,13 @@ function setBookingStatusFilter(filter) {
     option.classList.toggle("active", active);
     option.setAttribute("aria-selected", String(active));
   });
+  const reportStatusSelect = document.getElementById("booking-report-status");
+  if (reportStatusSelect) {
+    const hasOption = Array.from(reportStatusSelect.options).some((opt) => opt.value === activeBookingStatusFilter);
+    reportStatusSelect.value = hasOption ? activeBookingStatusFilter : "all";
+  }
   renderBookingsTable();
+  renderBookingReportStats();
 }
 
 function renderBookingsTable() {
@@ -1221,24 +1401,12 @@ function renderBookingsTable() {
   const tbody = document.getElementById("tb");
   if (!tbody) return;
   const isAdmin = currentUser?.role === "admin";
-  const keyword = (document.getElementById("booking-code-search")?.value || "").trim().toLowerCase();
-
-  const scopedBookings = !isAdmin && currentUser?.id != null
-    ? allBookingsCache.filter((b) => b.user_id === undefined || String(b.user_id) === String(currentUser.id))
-    : allBookingsCache;
-
-  const filtered = scopedBookings.filter((b) => {
-    if (keyword) {
-      const code = String(b.booking_code || "").toLowerCase();
-      const idStr = String(b.id || "");
-      const matchesKeyword = code.includes(keyword) || `#${idStr}`.includes(keyword) || idStr === keyword;
-      if (!matchesKeyword) return false;
-    }
-    return matchesBookingStatusFilter(b, activeBookingStatusFilter);
-  });
+  const reportKeyword = (document.getElementById("booking-report-keyword")?.value || "").trim();
+  const codeKeyword = (document.getElementById("booking-code-search")?.value || "").trim();
+  const filtered = getFilteredBookingsForView();
 
   if (!filtered.length) {
-    const emptyText = keyword || activeBookingStatusFilter !== "all"
+    const emptyText = reportKeyword || codeKeyword || activeBookingStatusFilter !== "all"
       ? "查無符合篩選條件的借用紀錄。"
       : "目前尚無借用紀錄。";
     tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:18px;">${emptyText}</td></tr>`;
@@ -1375,6 +1543,7 @@ async function loadBookings() {
   const res = await apiFetch(BOOKING_API);
   allBookingsCache = Array.isArray(res) ? res : res.data || res.bookings || [];
   renderBookingsTable();
+  renderBookingReportStats();
   locateAndHighlightBookingRow();
 }
 
@@ -1560,6 +1729,16 @@ window.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  document.getElementById("booking-report-status")?.addEventListener("change", (event) => {
+    setBookingStatusFilter(event.target.value || "all");
+  });
+  document.getElementById("booking-report-keyword")?.addEventListener("input", () => {
+    renderBookingsTable();
+    renderBookingReportStats();
+  });
+  document.getElementById("booking-export-csv")?.addEventListener("click", exportBookingsCsv);
+  document.getElementById("booking-export-xlsx")?.addEventListener("click", exportBookingsXlsx);
+
   document.getElementById("loginForm").addEventListener("submit", handleLogin);
   document.getElementById("logoutBtn").addEventListener("click", handleLogout);
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
@@ -1606,7 +1785,10 @@ window.addEventListener("DOMContentLoaded", () => {
     if (event.key === "Escape") closeBookingTimePopover();
   });
 
-  document.getElementById("booking-code-search")?.addEventListener("input", renderBookingsTable);
+  document.getElementById("booking-code-search")?.addEventListener("input", () => {
+    renderBookingsTable();
+    renderBookingReportStats();
+  });
   document.getElementById("booking-code-clear")?.addEventListener("click", () => {
     const input = document.getElementById("booking-code-search");
     if (input) input.value = "";
