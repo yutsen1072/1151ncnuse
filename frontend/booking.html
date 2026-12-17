@@ -33,7 +33,15 @@
     </header>
 
     <main>
-      <section class="card">
+      <nav id="admin-booking-subtabs" class="admin-booking-subtabs" role="tablist" aria-label="空間與物品管理功能分頁" hidden>
+        <button type="button" class="admin-subtab-btn active" role="tab" aria-selected="true" data-admin-subtab="create">借用登記（新增借用）</button>
+        <button type="button" class="admin-subtab-btn" role="tab" aria-selected="false" data-admin-subtab="history">
+          <span>歷史紀錄（審核與借用紀錄）</span>
+          <span class="admin-subtab-badge" id="admin-pending-booking-badge" hidden>0</span>
+        </button>
+      </nav>
+
+      <section class="card" id="booking-create-section">
         <div class="section-head">
           <h2>新增空間 / 物品預約</h2>
           <p class="section-desc">選擇借用時段、可搭配借用器材，並填寫課程或借用事由。</p>
@@ -135,7 +143,7 @@
         </form>
       </section>
 
-      <section class="card">
+      <section class="card" id="booking-history-section">
         <div class="section-head">
           <h2>借用紀錄</h2>
           <p class="section-desc">即時查看預約狀態與借用明細。</p>

@@ -97,6 +97,71 @@ h1 {
   letter-spacing: 0.03em;
 }
 
+.admin-booking-subtabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  margin-bottom: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-booking-subtabs[hidden] {
+  display: none;
+}
+
+.admin-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.admin-subtab-btn:hover {
+  color: var(--text);
+  background: var(--surface-soft);
+}
+
+.admin-subtab-btn.active {
+  color: #ffffff;
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.admin-subtab-btn.active:hover {
+  background: var(--primary-hover);
+}
+
+.admin-subtab-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  background: #B8504A;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-subtab-badge[hidden] {
+  display: none;
+}
+
 .section-head {
   margin-bottom: 16px;
 }
@@ -1058,6 +1123,18 @@ html.embedded .topbar {
 
   .borrower-info {
     grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .admin-booking-subtabs {
+    display: flex;
+    width: 100%;
+  }
+
+  .admin-subtab-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 8px 12px;
+    font-size: 0.86rem;
   }
 
   .card,

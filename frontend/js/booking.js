@@ -15,6 +15,7 @@ let equipmentRequestSequence = 0;
 let allBookingsCache = [];
 let lastWeeklySchedulePayload = null;
 let pendingLocateBookingId = new URLSearchParams(window.location.search).get("locateBookingId") || null;
+let activeAdminSubtab = pendingLocateBookingId ? "history" : "create";
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -360,6 +361,47 @@ function clearBookingErrorMsg() {
   }
 }
 
+function syncAdminSubtabView() {
+  const subtabsNav = document.getElementById("admin-booking-subtabs");
+  const createSection = document.getElementById("booking-create-section");
+  const historySection = document.getElementById("booking-history-section");
+  const isAdmin = currentUser?.role === "admin";
+
+  if (!isAdmin) {
+    if (subtabsNav) subtabsNav.hidden = true;
+    if (createSection) createSection.hidden = false;
+    if (historySection) historySection.hidden = false;
+    return;
+  }
+
+  if (subtabsNav) subtabsNav.hidden = false;
+  if (createSection) createSection.hidden = activeAdminSubtab !== "create";
+  if (historySection) historySection.hidden = activeAdminSubtab !== "history";
+
+  document.querySelectorAll(".admin-subtab-btn").forEach((btn) => {
+    const active = btn.dataset.adminSubtab === activeAdminSubtab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+}
+
+function setAdminBookingSubtab(subtab) {
+  activeAdminSubtab = subtab === "history" ? "history" : "create";
+  syncAdminSubtabView();
+}
+
+function updateAdminPendingBadge() {
+  const badge = document.getElementById("admin-pending-booking-badge");
+  if (!badge) return;
+  if (currentUser?.role !== "admin") {
+    badge.hidden = true;
+    return;
+  }
+  const pendingCount = allBookingsCache.filter((b) => b.status === "pending").length;
+  badge.textContent = String(pendingCount);
+  badge.hidden = pendingCount === 0;
+}
+
 function renderAuthUI() {
   const infoEl = document.getElementById("userInfo");
   const logoutBtn = document.getElementById("logoutBtn");
@@ -379,6 +421,7 @@ function renderAuthUI() {
     const weeklyRange = document.getElementById("weekly-status-range");
     if (weeklyStatus) weeklyStatus.textContent = "登入並選擇教室後載入。";
     if (weeklyRange) weeklyRange.textContent = "";
+    syncAdminSubtabView();
     return;
   }
 
@@ -397,6 +440,7 @@ function renderAuthUI() {
   if (weeklyStatus && roomSelect && !roomSelect.value) {
     weeklyStatus.textContent = "請先選擇上方教室以檢視本週空間使用狀況。";
   }
+  syncAdminSubtabView();
 }
 
 function renderBorrowerInfo(user) {
@@ -628,6 +672,9 @@ function applyPendingBookingAndUser() {
 
   renderBorrowerInfo(pendingRoomSelection?.userInfo || currentUser);
   if (!pendingRoomSelection) return false;
+  if (currentUser?.role === "admin") {
+    setAdminBookingSubtab("create");
+  }
 
   const roomSelect = document.getElementById("room");
   if (!roomSelect || !roomSelect.options.length) return false;
@@ -1170,6 +1217,7 @@ function setBookingStatusFilter(filter) {
 }
 
 function renderBookingsTable() {
+  updateAdminPendingBadge();
   const tbody = document.getElementById("tb");
   if (!tbody) return;
   const isAdmin = currentUser?.role === "admin";
@@ -1285,6 +1333,9 @@ function highlightBookingRow(row) {
 
 function locateAndHighlightBookingRow() {
   if (!pendingLocateBookingId) return;
+  if (currentUser?.role === "admin" && activeAdminSubtab !== "history") {
+    setAdminBookingSubtab("history");
+  }
   const tbody = document.getElementById("tb");
   if (!tbody) return;
   const targetId = String(pendingLocateBookingId).trim();
@@ -1503,6 +1554,12 @@ window.addEventListener("DOMContentLoaded", () => {
   }
   renderBookingTimeSelects();
 
+  document.querySelectorAll(".admin-subtab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setAdminBookingSubtab(btn.dataset.adminSubtab);
+    });
+  });
+
   document.getElementById("loginForm").addEventListener("submit", handleLogin);
   document.getElementById("logoutBtn").addEventListener("click", handleLogout);
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
@@ -1644,6 +1701,9 @@ window.addEventListener("message", (event) => {
     const bookingId = event.data.bookingId == null ? "" : String(event.data.bookingId).trim();
     if (!bookingId) return;
     pendingLocateBookingId = bookingId;
+    if (currentUser?.role === "admin") {
+      setAdminBookingSubtab("history");
+    }
     if (allBookingsCache.length > 0) {
       locateAndHighlightBookingRow();
     }
