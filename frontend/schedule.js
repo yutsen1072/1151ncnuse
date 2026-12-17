@@ -3183,9 +3183,11 @@ async function updateCourse(item, payload) {
   });
   if (!confirmed) return;
   let updatedCount = 0;
+  let revertedToPending = false;
 
   try {
     for (const record of records) {
+      const wasConfirmed = getNormalizedCourseStatus(record) === "confirmed";
       const [year, month, day] = record.course_date.split("-").map(Number);
       const courseDate = localDateString(new Date(year, month - 1, day + dayShift));
       const updatePayload = { ...payload, course_date: courseDate };
@@ -3209,10 +3211,21 @@ async function updateCourse(item, payload) {
             : (data.detail?.message || `HTTP ${res.status} 課程修改失敗`));
         throw new Error(detail);
       }
+      if (wasConfirmed && data?.course?.status === "pending") {
+        revertedToPending = true;
+      }
       updatedCount += 1;
     }
 
-    showToast(updatedCount > 1 ? `已修改定期課程，共 ${updatedCount} 筆` : "課程修改成功");
+    if (revertedToPending) {
+      showToast(
+        updatedCount > 1
+          ? `已修改定期課程，共 ${updatedCount} 筆（因異動時間或教室已改為待審核）`
+          : "課程修改成功（因異動時間或教室已改為待審核）"
+      );
+    } else {
+      showToast(updatedCount > 1 ? `已修改定期課程，共 ${updatedCount} 筆` : "課程修改成功");
+    }
     resetCourseForm();
     await loadAllScheduleData();
   } catch (error) {

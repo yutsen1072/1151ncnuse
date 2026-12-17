@@ -922,7 +922,8 @@ def update_course(
             update_data["teacher_id"] = resolve_target_teacher_id(
                 update_data["teacher_id"], current_user, session
             )
-    if update_data.get("status") == "confirmed" and operator_role != "admin":
+    CONFIRMED_STATUSES = {"confirmed", "approved", "已核定"}
+    if update_data.get("status") in CONFIRMED_STATUSES and operator_role != "admin":
         raise HTTPException(status_code=403, detail="只有管理員可以核定課程")
 
     validate_course_time(
@@ -930,12 +931,22 @@ def update_course(
         update_data.get("end_time", course.end_time),
     )
 
-    target_status = update_data.get("status", course.status)
     schedule_changed = any(
-        field in update_data
+        field in update_data and update_data[field] != getattr(course, field)
         for field in ("course_date", "start_time", "end_time", "classroom_id")
     )
-    if target_status == "confirmed" and (course.status != "confirmed" or schedule_changed):
+
+    if operator_role == "teacher":
+        if course.status in CONFIRMED_STATUSES:
+            if schedule_changed:
+                update_data["status"] = "pending"
+            elif "status" not in update_data:
+                update_data["status"] = course.status
+        else:
+            update_data["status"] = "pending"
+
+    target_status = update_data.get("status", course.status)
+    if target_status in CONFIRMED_STATUSES and (course.status not in CONFIRMED_STATUSES or schedule_changed):
         target_date = update_data.get("course_date", course.course_date)
         target_room_id = update_data.get("classroom_id", course.classroom_id)
         target_start = update_data.get("start_time", course.start_time)
