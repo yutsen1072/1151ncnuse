@@ -453,6 +453,17 @@ function renderTeacherSelectOptions() {
   }
 }
 
+function getCurrentTeacherCode() {
+  if (!currentUser) return "";
+  return String(
+    currentUser.teacher_id ||
+    currentUser.account ||
+    currentUser.username ||
+    currentUser.id ||
+    ""
+  ).trim();
+}
+
 // 依據登入身分調整畫面權限與欄位
 function applyRoleUI() {
   const roleLabels = { student: "學生", teacher: "老師", admin: "管理員", user: "使用者" };
@@ -498,16 +509,28 @@ function applyRoleUI() {
   }
 
   const teacherSelect = document.getElementById("teacher-select");
+  const teacherIdInput = document.getElementById("teacher-id");
+  const teacherIdLabel = document.getElementById("teacher-id-label");
   if (isTeacher) {
     document.getElementById("form-title").textContent = "教師登記排課志願";
     document.getElementById("submit-course-btn").textContent = "送出志願登記";
-    document.getElementById("teacher-id").value = currentUser.id;
-    document.getElementById("teacher-id").readOnly = true;
+    if (teacherIdLabel) teacherIdLabel.textContent = "教師編號";
+    if (teacherIdInput) {
+      teacherIdInput.value = getCurrentTeacherCode();
+      teacherIdInput.readOnly = true;
+      teacherIdInput.setAttribute("aria-readonly", "true");
+      teacherIdInput.classList.add("input-locked");
+    }
     teacherSelect?.classList.add("hidden");
   } else if (isAdmin) {
     document.getElementById("form-title").textContent = "管理員直接指派排課";
     document.getElementById("submit-course-btn").textContent = "確認並排入課表";
-    document.getElementById("teacher-id").readOnly = false;
+    if (teacherIdLabel) teacherIdLabel.textContent = "授課教師";
+    if (teacherIdInput) {
+      teacherIdInput.readOnly = false;
+      teacherIdInput.removeAttribute("aria-readonly");
+      teacherIdInput.classList.remove("input-locked");
+    }
     teacherSelect?.classList.remove("hidden");
   }
 }
@@ -3106,8 +3129,21 @@ function editCourse(item) {
   document.getElementById("course-code").value = course.course_code || "";
   document.getElementById("course-name").value = course.course_name || "";
   const matchedTeacher = allTeachers.find((t) => String(t.id) === String(course.teacher_id));
-  const teacherVal = (matchedTeacher?.username || course.teacher_id) ?? "";
-  document.getElementById("teacher-id").value = teacherVal;
+  const teacherVal = currentUser.role === "teacher"
+    ? getCurrentTeacherCode()
+    : ((matchedTeacher?.username || course.teacher_id) ?? "");
+  const teacherIdInput = document.getElementById("teacher-id");
+  if (teacherIdInput) {
+    teacherIdInput.value = teacherVal;
+    const isTeacher = currentUser.role === "teacher";
+    teacherIdInput.readOnly = isTeacher;
+    teacherIdInput.classList.toggle("input-locked", isTeacher);
+    if (isTeacher) {
+      teacherIdInput.setAttribute("aria-readonly", "true");
+    } else {
+      teacherIdInput.removeAttribute("aria-readonly");
+    }
+  }
   const teacherSelect = document.getElementById("teacher-select");
   if (teacherSelect) {
     teacherSelect.value = Array.from(teacherSelect.options).some((opt) => opt.value === String(teacherVal))

@@ -163,6 +163,19 @@
       outline: 2px solid rgba(127, 152, 141, 0.2);
       border-color: var(--primary);
     }
+    .form-group input.input-locked,
+    .form-group input[readonly] {
+      opacity: 0.65;
+      background-color: rgba(240, 238, 232, 0.7);
+      color: #6B6560;
+      border-color: #DCD8D0;
+      cursor: not-allowed;
+    }
+    .form-group input.input-locked:focus,
+    .form-group input[readonly]:focus {
+      outline: none;
+      border-color: #DCD8D0;
+    }
     .row-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
     .row-2 .form-group { min-width: 0; }
     .row-2 select {
@@ -948,7 +961,7 @@
             <input type="text" id="course-name" required placeholder="例如：軟體工程" />
           </div>
           <div class="form-group" id="teacher-id-group">
-            <label for="teacher-id">授課教師</label>
+            <label for="teacher-id" id="teacher-id-label">授課教師</label>
             <select id="teacher-select" class="hidden" aria-label="選擇授課教師" style="margin-bottom: 6px;"></select>
             <input type="text" id="teacher-id" required placeholder="輸入教師編號或帳號" />
           </div>
