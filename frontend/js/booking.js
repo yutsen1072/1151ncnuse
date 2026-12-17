@@ -26,15 +26,105 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-function getTaipeiTodayDateString(now = new Date()) {
+function getTaipeiNowParts(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Taipei",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
   }).formatToParts(now);
   const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  return `${map.year}-${map.month}-${map.day}`;
+  const rawHour = Number.parseInt(map.hour, 10);
+  return {
+    dateStr: `${map.year}-${map.month}-${map.day}`,
+    hour: rawHour === 24 ? 0 : rawHour,
+    minute: Number.parseInt(map.minute, 10),
+  };
+}
+
+function getTaipeiTodayDateString(now = new Date()) {
+  return getTaipeiNowParts(now).dateStr;
+}
+
+function addDaysToDateString(dateStr, days) {
+  const match = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return dateStr;
+  const utc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days));
+  const y = utc.getUTCFullYear();
+  const m = String(utc.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(utc.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getNextWholeHourSlot(now = new Date()) {
+  const { dateStr, hour } = getTaipeiNowParts(now);
+  const nextStartHour = hour + 1;
+  if (nextStartHour >= 22) {
+    return {
+      dateStr: addDaysToDateString(dateStr, 1),
+      startTime: "09:00",
+      endTime: "11:00",
+      rolledToTomorrow: true,
+    };
+  }
+  return {
+    dateStr,
+    startTime: formatHHMM(nextStartHour, 0),
+    endTime: formatHHMM(nextStartHour + 2, 0),
+    rolledToTomorrow: false,
+  };
+}
+
+function syncBookingTimeMinAttr() {
+  const bdateInput = document.getElementById("bdate");
+  const stimeInput = document.getElementById("stime");
+  if (!bdateInput || !stimeInput) return;
+  const { dateStr: taipeiToday, hour, minute } = getTaipeiNowParts();
+  if (bdateInput.value === taipeiToday) {
+    const minHHMM = formatHHMM(hour, minute);
+    stimeInput.setAttribute("min", minHHMM);
+    stimeInput.dataset.minTime = minHHMM;
+  } else {
+    stimeInput.removeAttribute("min");
+    delete stimeInput.dataset.minTime;
+  }
+}
+
+function applyDefaultTimeForSelectedDate({ notifyIfRolled = false } = {}) {
+  const bdateInput = document.getElementById("bdate");
+  const stimeInput = document.getElementById("stime");
+  const etimeInput = document.getElementById("etime");
+  if (!bdateInput || !stimeInput || !etimeInput) return;
+
+  const taipeiToday = getTaipeiTodayDateString();
+  bdateInput.min = taipeiToday;
+  if (!bdateInput.value || bdateInput.value < taipeiToday) {
+    const slot = getNextWholeHourSlot();
+    bdateInput.value = slot.dateStr;
+    stimeInput.value = slot.startTime;
+    etimeInput.value = slot.endTime;
+  } else if (bdateInput.value === taipeiToday) {
+    const slot = getNextWholeHourSlot();
+    if (slot.rolledToTomorrow) {
+      bdateInput.value = slot.dateStr;
+      stimeInput.value = slot.startTime;
+      etimeInput.value = slot.endTime;
+      if (notifyIfRolled) {
+        showToast("今日可預約時段已近結束，已自動為您切換至明日 09:00～11:00。");
+      }
+    } else {
+      stimeInput.value = slot.startTime;
+      etimeInput.value = slot.endTime;
+    }
+  } else {
+    stimeInput.value = "09:00";
+    etimeInput.value = "11:00";
+  }
+  syncBookingTimeMinAttr();
+  renderBookingTimeSelects();
 }
 
 function parseTimestamp(value) {
@@ -88,6 +178,9 @@ function renderTimePickerPopoverColumns() {
 
   const is12h = (window.NcnuTimeFormat?.getTimeFormat() || "24") === "12";
   const { hour, minute } = parseHHMM(hiddenEl.value, activeTimePickerTargetId === "stime" ? "09:00" : "11:00");
+  const bdateValue = document.getElementById("bdate")?.value || "";
+  const nowParts = getTaipeiNowParts();
+  const isTodayStart = activeTimePickerTargetId === "stime" && bdateValue === nowParts.dateStr;
   colsEl.replaceChildren();
 
   const applyTimeChange = (nextHour, nextMinute) => {
@@ -126,9 +219,12 @@ function renderTimePickerPopoverColumns() {
       btn.type = "button";
       btn.className = `time-picker-item${hour12 === h ? " is-selected" : ""}`;
       btn.textContent = String(h).padStart(2, "0");
+      const actualHour = isPm ? (h === 12 ? 12 : h + 12) : (h === 12 ? 0 : h);
+      if (isTodayStart && actualHour < nowParts.hour) {
+        btn.disabled = true;
+      }
       btn.addEventListener("click", () => {
-        const nextHour = isPm ? (h === 12 ? 12 : h + 12) : (h === 12 ? 0 : h);
-        applyTimeChange(nextHour, minute);
+        applyTimeChange(actualHour, minute);
       });
       hourCol.appendChild(btn);
     }
@@ -141,6 +237,9 @@ function renderTimePickerPopoverColumns() {
       btn.type = "button";
       btn.className = `time-picker-item${hour === h ? " is-selected" : ""}`;
       btn.textContent = String(h).padStart(2, "0");
+      if (isTodayStart && h < nowParts.hour) {
+        btn.disabled = true;
+      }
       btn.addEventListener("click", () => {
         applyTimeChange(h, minute);
       });
@@ -156,6 +255,9 @@ function renderTimePickerPopoverColumns() {
     btn.type = "button";
     btn.className = `time-picker-item${minute === m ? " is-selected" : ""}`;
     btn.textContent = String(m).padStart(2, "0");
+    if (isTodayStart && (hour < nowParts.hour || (hour === nowParts.hour && m < nowParts.minute))) {
+      btn.disabled = true;
+    }
     btn.addEventListener("click", () => {
       applyTimeChange(hour, m);
     });
@@ -1768,15 +1870,7 @@ window.addEventListener("DOMContentLoaded", () => {
   applyPendingBookingAndUser();
   syncCustomPurposeField();
 
-  const bdateInput = document.getElementById("bdate");
-  if (bdateInput) {
-    const taipeiToday = getTaipeiTodayDateString();
-    bdateInput.min = taipeiToday;
-    if (!bdateInput.value || bdateInput.value < taipeiToday) {
-      bdateInput.value = taipeiToday;
-    }
-  }
-  renderBookingTimeSelects();
+  applyDefaultTimeForSelectedDate();
 
   document.querySelectorAll(".admin-subtab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1802,19 +1896,39 @@ window.addEventListener("DOMContentLoaded", () => {
     clearBookingErrorMsg();
     loadWeeklySchedule();
   });
+  const validateSelectedBookingTimes = () => {
+    const bdate = document.getElementById("bdate")?.value || "";
+    const stime = normalizeTimeTo24Hour(document.getElementById("stime")?.value);
+    const etime = normalizeTimeTo24Hour(document.getElementById("etime")?.value);
+    if (!bdate || !stime || !etime) return true;
+    if (stime >= etime) {
+      setMsg("結束時間必須晚於開始時間。", true);
+      return false;
+    }
+    const nowParts = getTaipeiNowParts();
+    if (bdate === nowParts.dateStr && stime < formatHHMM(nowParts.hour, nowParts.minute)) {
+      setMsg("開始時間不可早於目前時間，請向後調整。", true);
+      return false;
+    }
+    clearBookingErrorMsg();
+    return true;
+  };
+
   document.getElementById("bdate").addEventListener("change", () => {
     clearBookingErrorMsg();
+    applyDefaultTimeForSelectedDate({ notifyIfRolled: true });
     loadWeeklySchedule();
     refreshRoomAvailability();
     refreshEquipmentAvailability();
   });
   document.getElementById("stime").addEventListener("change", () => {
-    clearBookingErrorMsg();
+    syncBookingTimeMinAttr();
+    validateSelectedBookingTimes();
     refreshRoomAvailability();
     refreshEquipmentAvailability();
   });
   document.getElementById("etime").addEventListener("change", () => {
-    clearBookingErrorMsg();
+    validateSelectedBookingTimes();
     refreshRoomAvailability();
     refreshEquipmentAvailability();
   });
