@@ -340,18 +340,49 @@ function clearPendingBookingRoom() {
   }
 }
 
-function setMsg(text, isError = false) {
-  const el = document.getElementById("msg");
-  if (!el) return;
-  const cleanText = String(text || "").trim();
-  el.style.color = "";
+let bookingToastTimer = null;
+
+function showToast(msg, isError = false) {
+  const toast = document.getElementById("toast");
+  if (!toast) return;
+  const cleanText = String(msg || "").trim();
+  clearTimeout(bookingToastTimer);
   if (!cleanText) {
-    el.className = "";
-    el.textContent = "";
+    toast.style.display = "none";
+    toast.dataset.isError = "false";
     return;
   }
-  el.className = `msg-banner ${isError ? "is-error" : "is-success"}`;
-  el.textContent = `${isError ? "⚠" : "✓"} ${cleanText}`;
+  toast.textContent = cleanText;
+  toast.style.background = isError ? "#D38882" : "#7F988D";
+  toast.dataset.isError = isError ? "true" : "false";
+  toast.style.display = "block";
+  const displayDuration = Math.max(3200, Math.min(12000, 3200 + cleanText.length * 35));
+  bookingToastTimer = setTimeout(() => {
+    toast.style.display = "none";
+  }, displayDuration);
+}
+
+function setMsg(text, isError = false) {
+  const el = document.getElementById("msg");
+  const cleanText = String(text || "").trim();
+  if (el) {
+    el.style.color = "";
+    if (!cleanText) {
+      el.className = "";
+      el.textContent = "";
+    } else {
+      el.className = `msg-banner ${isError ? "is-error" : "is-success"}`;
+      el.textContent = `${isError ? "⚠" : "✓"} ${cleanText}`;
+    }
+  }
+  if (cleanText) {
+    showToast(cleanText, isError);
+  } else {
+    const toast = document.getElementById("toast");
+    if (toast && toast.dataset.isError === "true") {
+      showToast("");
+    }
+  }
 }
 
 function clearBookingErrorMsg() {
@@ -529,34 +560,52 @@ function triggerBlobDownload(blob, filename) {
 function exportBookingsCsv() {
   if (currentUser?.role !== "admin") return;
   const filtered = getFilteredReportBookings();
-  const { header, rows } = buildBookingExportRows(filtered);
-  const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const csvContent = "\uFEFF" + [header, ...rows].map((r) => r.map(csvEscape).join(",")).join("\r\n");
-  const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  triggerBlobDownload(new Blob([csvContent], { type: "text/csv;charset=utf-8;" }), `1151_借用報表_${todayStr}.csv`);
+  if (!filtered.length) {
+    showToast("目前篩選條件下沒有可匯出的借用紀錄。", true);
+    return;
+  }
+  try {
+    const { header, rows } = buildBookingExportRows(filtered);
+    const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csvContent = "\uFEFF" + [header, ...rows].map((r) => r.map(csvEscape).join(",")).join("\r\n");
+    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    triggerBlobDownload(new Blob([csvContent], { type: "text/csv;charset=utf-8;" }), `1151_借用報表_${todayStr}.csv`);
+    showToast(`已匯出 ${filtered.length} 筆借用紀錄（CSV）。`);
+  } catch (err) {
+    showToast(`CSV 匯出失敗：${err.message || "未知錯誤"}`, true);
+  }
 }
 
 function exportBookingsXlsx() {
   if (currentUser?.role !== "admin") return;
   if (typeof XLSX === "undefined") {
-    alert("Excel 匯出元件尚未載入，請重新整理頁面後再試。");
+    showToast("Excel 匯出元件尚未載入，請重新整理頁面後再試。", true);
     return;
   }
   const filtered = getFilteredReportBookings();
-  const { header, rows } = buildBookingExportRows(filtered);
-  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
-  ws["!cols"] = [
-    { wch: 18 }, { wch: 8 }, { wch: 12 }, { wch: 13 }, { wch: 10 }, { wch: 10 },
-    { wch: 24 }, { wch: 16 }, { wch: 12 }, { wch: 24 },
-  ];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "借用報表");
-  const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-  const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  triggerBlobDownload(
-    new Blob([wbout], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
-    `1151_借用報表_${todayStr}.xlsx`
-  );
+  if (!filtered.length) {
+    showToast("目前篩選條件下沒有可匯出的借用紀錄。", true);
+    return;
+  }
+  try {
+    const { header, rows } = buildBookingExportRows(filtered);
+    const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+    ws["!cols"] = [
+      { wch: 18 }, { wch: 8 }, { wch: 12 }, { wch: 13 }, { wch: 10 }, { wch: 10 },
+      { wch: 24 }, { wch: 16 }, { wch: 12 }, { wch: 24 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "借用報表");
+    const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    triggerBlobDownload(
+      new Blob([wbout], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+      `1151_借用報表_${todayStr}.xlsx`
+    );
+    showToast(`已匯出 ${filtered.length} 筆借用紀錄（Excel）。`);
+  } catch (err) {
+    showToast(`Excel 匯出失敗：${err.message || "未知錯誤"}`, true);
+  }
 }
 
 function updateAdminPendingBadge() {
@@ -1634,6 +1683,12 @@ async function handleAction(id, kind, action) {
     } else if (kind === "handover" && action === "return") {
       const t = formatDateTimeFull(getBookingReturnedAt(updated));
       setMsg(t ? `已確認歸還（歸還時間：${t}）。` : "已確認歸還！");
+    } else if (kind === "review" && action === "approve") {
+      setMsg("已核准借用申請！");
+    } else if (kind === "review" && action === "reject") {
+      setMsg("已退件借用申請。");
+    } else if (kind === "review" && action === "cancel") {
+      setMsg("已取消借用申請。");
     } else {
       setMsg("操作成功！");
     }
