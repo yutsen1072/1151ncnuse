@@ -1053,7 +1053,122 @@ function renderWeeklySchedule(schedule, selectedDate) {
   status.appendChild(dayRow);
 }
 
-async function loadWeeklySchedule() {
+let isNoAvailableSlotForDay = false;
+
+function syncSubmitButtonState() {
+  const submitBtn = document.querySelector('#bookingForm button[type="submit"]');
+  if (!submitBtn) return;
+  submitBtn.disabled = !currentUser || isBookingSubmitting || isNoAvailableSlotForDay;
+}
+
+function timeToMinutes(hhmm) {
+  const norm = normalizeTimeTo24Hour(hhmm);
+  if (!norm) return null;
+  const [h, m] = norm.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
+function minutesToHHMM(totalMinutes) {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  return formatHHMM(Math.floor(clamped / 60), clamped % 60);
+}
+
+function extractOccupiedIntervalsForDate(schedule, targetDate) {
+  const targetDay = (schedule?.days || []).find((day) => day.date === targetDate);
+  if (!targetDay) return [];
+
+  const nowParts = getTaipeiNowParts();
+  const isToday = targetDate === nowParts.dateStr;
+  const nowTotalMins = nowParts.hour * 60 + nowParts.minute;
+  const intervals = [];
+
+  (targetDay.courses || []).forEach((course) => {
+    if (String(course.status || "").toLowerCase() !== "confirmed") return;
+    const s = timeToMinutes(course.start_time);
+    const e = timeToMinutes(course.end_time);
+    if (s !== null && e !== null && e > s) intervals.push([s, e]);
+  });
+
+  (targetDay.bookings || []).forEach((booking) => {
+    const st = String(booking.status || "").toLowerCase();
+    if (!["approved", "checked_out", "borrowed", "pending"].includes(st)) return;
+    const s = timeToMinutes(booking.start_time);
+    const e = timeToMinutes(booking.end_time);
+    if (s === null || e === null || e <= s) return;
+    if (st === "pending" && isToday && e <= nowTotalMins) return;
+    intervals.push([s, e]);
+  });
+
+  return intervals;
+}
+
+function hasIntervalOverlap(startMins, endMins, intervals) {
+  return intervals.some(([occStart, occEnd]) => startMins < occEnd && endMins > occStart);
+}
+
+function autoAdjustTimeToNextAvailableSlot(schedule, selectedDate) {
+  const stimeInput = document.getElementById("stime");
+  const etimeInput = document.getElementById("etime");
+  if (!stimeInput || !etimeInput || !selectedDate) return;
+
+  const intervals = extractOccupiedIntervalsForDate(schedule, selectedDate);
+  const nowParts = getTaipeiNowParts();
+  const isToday = selectedDate === nowParts.dateStr;
+  const earliestStartMins = isToday ? (nowParts.hour + 1) * 60 : 9 * 60;
+  const latestEndMins = 22 * 60;
+
+  const curStart = timeToMinutes(stimeInput.value);
+  const curEnd = timeToMinutes(etimeInput.value);
+  const currentValid =
+    curStart !== null &&
+    curEnd !== null &&
+    curEnd > curStart &&
+    curStart >= earliestStartMins &&
+    curEnd <= latestEndMins &&
+    !hasIntervalOverlap(curStart, curEnd, intervals);
+
+  if (currentValid) {
+    isNoAvailableSlotForDay = false;
+    syncSubmitButtonState();
+    clearBookingErrorMsg();
+    return;
+  }
+
+  let foundStart = null;
+  let foundEnd = null;
+  for (let candStart = earliestStartMins; candStart <= latestEndMins - 60; candStart += 60) {
+    const tryDurations = candStart + 120 <= latestEndMins ? [120, 60] : [60];
+    for (const dur of tryDurations) {
+      const candEnd = candStart + dur;
+      if (!hasIntervalOverlap(candStart, candEnd, intervals)) {
+        foundStart = candStart;
+        foundEnd = candEnd;
+        break;
+      }
+    }
+    if (foundStart !== null) break;
+  }
+
+  if (foundStart !== null && foundEnd !== null) {
+    isNoAvailableSlotForDay = false;
+    stimeInput.value = minutesToHHMM(foundStart);
+    etimeInput.value = minutesToHHMM(foundEnd);
+    syncBookingTimeMinAttr();
+    renderBookingTimeSelects();
+    clearBookingErrorMsg();
+    syncSubmitButtonState();
+    refreshRoomAvailability({ suppressOccupiedAlert: true });
+    refreshEquipmentAvailability();
+    return;
+  }
+
+  isNoAvailableSlotForDay = true;
+  syncSubmitButtonState();
+  setMsg("當日已無時段可借用，請選擇其他教室", true);
+}
+
+async function loadWeeklySchedule({ autoAdjustTime = false } = {}) {
   const requestSequence = ++weeklyRequestSequence;
   const roomSelect = document.getElementById("room");
   const dateInput = document.getElementById("bdate");
@@ -1079,12 +1194,15 @@ async function loadWeeklySchedule() {
     const params = new URLSearchParams({
       classroom_id: roomSelect.value,
       week_start: selectedDate,
-      approved_only: "true",
+      approved_only: "false",
     });
     const schedule = await apiFetch(`${BOOKING_API}/weekly?${params}`);
     if (requestSequence !== weeklyRequestSequence) return;
     lastWeeklySchedulePayload = { schedule, selectedDate };
     renderWeeklySchedule(schedule, selectedDate);
+    if (autoAdjustTime) {
+      autoAdjustTimeToNextAvailableSlot(schedule, selectedDate);
+    }
   } catch (error) {
     if (requestSequence !== weeklyRequestSequence) return;
     range.textContent = "";
@@ -1236,7 +1354,7 @@ async function initBookingData() {
       syncCustomPurposeField();
     }
 
-    loadWeeklySchedule();
+    loadWeeklySchedule({ autoAdjustTime: true });
     await loadBookings();
   } catch (err) {
     setMsg(`載入失敗：${err.message}`, true);
@@ -1250,6 +1368,10 @@ async function handleBookingSubmit(e) {
   if (isBookingSubmitting) return;
   if (!currentUser) {
     setMsg("請先登入帳號再送出預約。", true);
+    return;
+  }
+  if (isNoAvailableSlotForDay) {
+    setMsg("當日已無時段可借用，請選擇其他教室", true);
     return;
   }
 
@@ -1378,8 +1500,8 @@ async function handleBookingSubmit(e) {
     if (submitBtn) {
       submitBtn.textContent = originalSubmitText || "送出預約";
       submitBtn.classList.remove("is-submitting");
-      submitBtn.disabled = !currentUser;
     }
+    syncSubmitButtonState();
   }
 }
 
@@ -1812,7 +1934,7 @@ async function handleAction(id, kind, action) {
   }
 }
 
-async function refreshRoomAvailability() {
+async function refreshRoomAvailability({ suppressOccupiedAlert = false } = {}) {
   const roomSelect = document.getElementById("room");
   const bdate = document.getElementById("bdate")?.value;
   const stime = normalizeTimeTo24Hour(document.getElementById("stime")?.value);
@@ -1851,19 +1973,17 @@ async function refreshRoomAvailability() {
       if (!option.value) return;
       const baseLabel = option.dataset.baseLabel || option.textContent;
       const isOccupied = occupiedSet.has(Number(option.value));
-      option.disabled = isOccupied;
+      option.disabled = false;
       option.textContent = isOccupied
-        ? `${baseLabel} (已預約／有課)`
+        ? `${baseLabel} (此時段已預約／有課)`
         : baseLabel;
       if (isOccupied && option.selected) {
         selectedBecameOccupied = true;
       }
     });
 
-    if (selectedBecameOccupied) {
-      roomSelect.value = "";
-      setMsg("原選取的教室於此時段已有預約或課程，請改選其他空堂教室。", true);
-      loadWeeklySchedule();
+    if (selectedBecameOccupied && !suppressOccupiedAlert && !isNoAvailableSlotForDay) {
+      setMsg("目前所選時段該教室已有預約或課程，請調整時間或改選其他空堂教室。", true);
     }
   } catch (error) {
     if (requestSeq !== availabilityRequestSequence) return;
@@ -1900,8 +2020,10 @@ window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
   document.getElementById("purposeSelect")?.addEventListener("change", syncCustomPurposeField);
   document.getElementById("room").addEventListener("change", () => {
+    isNoAvailableSlotForDay = false;
+    syncSubmitButtonState();
     clearBookingErrorMsg();
-    loadWeeklySchedule();
+    loadWeeklySchedule({ autoAdjustTime: true });
   });
   const validateSelectedBookingTimes = () => {
     const bdate = document.getElementById("bdate")?.value || "";
@@ -1922,19 +2044,25 @@ window.addEventListener("DOMContentLoaded", () => {
   };
 
   document.getElementById("bdate").addEventListener("change", () => {
+    isNoAvailableSlotForDay = false;
+    syncSubmitButtonState();
     clearBookingErrorMsg();
     applyDefaultTimeForSelectedDate({ notifyIfRolled: true });
-    loadWeeklySchedule();
-    refreshRoomAvailability();
+    loadWeeklySchedule({ autoAdjustTime: true });
+    refreshRoomAvailability({ suppressOccupiedAlert: true });
     refreshEquipmentAvailability();
   });
   document.getElementById("stime").addEventListener("change", () => {
+    isNoAvailableSlotForDay = false;
+    syncSubmitButtonState();
     syncBookingTimeMinAttr();
     validateSelectedBookingTimes();
     refreshRoomAvailability();
     refreshEquipmentAvailability();
   });
   document.getElementById("etime").addEventListener("change", () => {
+    isNoAvailableSlotForDay = false;
+    syncSubmitButtonState();
     validateSelectedBookingTimes();
     refreshRoomAvailability();
     refreshEquipmentAvailability();
