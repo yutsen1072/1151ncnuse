@@ -35,9 +35,9 @@
                                     │  ORM / SQL
                                     ▼
 +-----------------------------------------------------------------------+
-|                     資料持久層 (Shared Database)                       |
-|  [統一關聯式資料庫：PostgreSQL / MySQL]                                  |
-|  Users │ Classrooms │ Equipment │ Bookings │ Booking_Items │ Courses  |
+| **資料持久層 (Shared Database)**                                           |
+| [統一關聯式資料庫：PostgreSQL (Supabase)]                                   |
+| Users │ Classrooms │ Bookings │ Courses │ Semester_Settings │ Notifications |
 +-----------------------------------------------------------------------+
 ```
 
@@ -83,39 +83,52 @@
   * `map_y` (FLOAT) — 管院平面圖 Y 軸相對百分比座標 (`0.0 ~ 100.0`)
 
 ### 4.3 空間 / 物品預約借用模組 (模組 B)
-* **`equipment_items` (可借用物品主表)**
-  * `id` (INT, PK, Auto Increment)
-  * `name` (VARCHAR) — 物品名稱（如：`教室鑰匙`、`投影筆`、`公務筆電`、`延長線`）
-  * `total_stock` (INT) — 庫存總數
 * **`bookings` (空間借用申請單)**
   * `id` (INT, PK, Auto Increment)
+  * `booking_code` (VARCHAR, Indexed) — 借用單編號（如：`BK-YYYYMMDD-0001`）
   * `user_id` (INT, FK -> `users.id`) — 申請人
   * `classroom_id` (INT, FK -> `classrooms.id`) — 借用教室
   * `booking_date` (DATE) — 借用日期
   * `start_time` (TIME) — 開始時間
   * `end_time` (TIME) — 結束時間
-  * `purpose` (TEXT) — 借用用途說明
-  * `status` (ENUM: `'pending'`, `'approved'`, `'rejected'`, `'checked_out'`, `'returned'`) — 借用狀態機
-  * `admin_comment` (TEXT, Nullable) — 管理員審核意見（退件或通過備註）
-  * `checked_out_at` (DATETIME, Nullable) — 管理員註記領用時間
-  * `returned_at` (DATETIME, Nullable) — 管理員註記歸還時間
-* **`booking_items` (借用物品明細表 — 支援多選)**
-  * `id` (INT, PK, Auto Increment)
-  * `booking_id` (INT, FK -> `bookings.id`)
-  * `item_id` (INT, FK -> `equipment_items.id`)
-  * `quantity` (INT) — 借用數量（預設 `1`）
+  * `purpose` (TEXT, Nullable) — 借用用途／器材說明
+  * `note` (TEXT, Nullable) — 備註
+  * `status` (VARCHAR: `'pending'`, `'approved'`, `'rejected'`, `'cancelled'`, `'checked_out'`, `'returned'`) — 借用狀態機
+  * `admin_comment` / `review_note` / `reject_reason` / `cancel_reason` (TEXT, Nullable) — 審核與退件/取消說明
+  * `review_status` (VARCHAR, Nullable) / `reviewed_at` (TIMESTAMP, Nullable) — 審核狀態與時間
+  * `checked_out_at` (TIMESTAMP, Nullable) — 管理員註記領用時間
+  * `returned_at` (TIMESTAMP, Nullable) — 管理員註記歸還時間
+  * `created_at` (TIMESTAMP) — 建立時間
 
 ### 4.4 志願排課模組 (模組 C)
 * **`courses` (課程與排課表)**
   * `id` (INT, PK, Auto Increment)
-  * `course_code` (VARCHAR) — 課號
+  * `course_code` (VARCHAR, Indexed) — 課號
   * `course_name` (VARCHAR) — 課程名稱
   * `teacher_id` (INT, FK -> `users.id`) — 授課教師
   * `classroom_id` (INT, FK -> `classrooms.id`, Nullable) — 希望教室 / 實際分配教室
-  * `day_of_week` (INT) — 星期幾 (`1` = 週一 ~ `7` = 週日)
+  * `course_date` (DATE) — 上課 / 排課日期
   * `start_time` (TIME) — 上課開始時間
   * `end_time` (TIME) — 上課結束時間
-  * `status` (ENUM: `'wish'`, `'confirmed'`) — `'wish'` 為教師志願登記，`'confirmed'` 為管理員確認排定
+  * `status` (VARCHAR: `'pending'`, `'confirmed'`) — `'pending'` 為教師志願登記，`'confirmed'` 為管理員確認排定
+  * `created_at` (TIMESTAMP) — 建立時間
+* **`semester_settings` (學期設定表)**
+  * `id` (INT, PK, Auto Increment)
+  * `semester_name` (VARCHAR) — 學期名稱（預設 `'115-1 學期'`）
+  * `start_date` (DATE) — 學期開始日（預設 `'2026-09-06'`）
+  * `total_weeks` (INT) — 學期總週數（預設 `18`）
+  * `is_active` (BOOLEAN) — 是否為現行學期
+  * `updated_at` (TIMESTAMP) — 更新時間
+* **`course_change_notifications` (課程異動通知表)**
+  * `id` (INT, PK, Auto Increment)
+  * `teacher_id` (INT, FK -> `users.id`, Indexed) — 通知對象教師
+  * `course_code` (VARCHAR) — 課號
+  * `course_name` (VARCHAR) — 課程名稱
+  * `action_type` (VARCHAR: `'updated'`, `'moved'`, `'deleted'`) — 異動類型
+  * `changes_json` (TEXT) — 變更明細 JSON
+  * `summary` (TEXT) — 異動摘要
+  * `is_read` (BOOLEAN) — 是否已讀
+  * `created_at` (TIMESTAMP) — 建立時間
 
 ---
 
@@ -139,18 +152,26 @@
 
 | 模組 | Method | Endpoint | 說明 | 權限 |
 | :--- | :--- | :--- | :--- | :--- |
+| **共用** | `GET` | `/api/options` | 取得教師與教室下拉選單清單 | 公開 |
 | **共用** | `POST` | `/api/auth/register` | 提交帳號註冊申請 | 公開 |
 | **共用** | `POST` | `/api/auth/login` | 帳號登入（驗證 `status == 'active'`） | 公開 |
-| **共用** | `GET` | `/api/auth/users?status=pending\|all` | 查詢待審核或所有帳號 | Admin |
+| **共用** | `POST` | `/api/auth/change-password` | 修改目前登入帳號密碼 | 已登入 |
+| **共用** | `GET` | `/api/auth/users` | 查詢待審核或所有帳號 | Admin |
 | **共用** | `PATCH` | `/api/auth/users/{id}/approve` | 核准待審核帳號並啟用登入 | Admin |
+| **共用** | `PATCH` | `/api/auth/users/{id}/reject` | 退回帳號申請 | Admin |
+| **共用** | `PATCH` | `/api/auth/users/{id}/status` | 更新帳號審核狀態 | Admin |
+| **共用** | `DELETE` | `/api/auth/users/{id}` | 刪除帳號 | Admin |
 | **模組 A** | `GET` | `/api/classrooms` | 取得所有教室基本資料、平面圖座標與 360 圖路徑 | 公開 |
-| **模組 A** | `POST/PUT/DELETE` | `/api/classrooms/{id}` | 新增、修改、刪除教室資料 | Admin |
-| **模組 B** | `GET` | `/api/bookings/weekly` | 依教室與週次查詢當週借用與排課占用狀況 | 已登入 |
+| **模組 A** | `POST/PUT/DELETE` | `/api/classrooms`、`/api/classrooms/{id}` | 新增、修改、刪除教室資料 | Admin |
+| **模組 B** | `GET` | `/api/bookings/weekly` | 依教室與週次查詢當週借用與排課占用狀況 | 公開/已登入 |
 | **模組 B** | `POST` | `/api/bookings` | 提交空間與多項物品借用申請（含衝突檢查） | 已登入 |
-| **模組 B** | `PATCH` | `/api/bookings/{id}/status` | 管理員審核（通過/退件+意見）、註記領用、註記歸還 | Admin |
+| **模組 B** | `PATCH` | `/api/bookings/{id}/review` | 管理員審核（通過/退件與審核意見） | Admin |
+| **模組 B** | `PATCH` | `/api/bookings/{id}/handover` | 管理員註記領用（`checked_out`）與歸還（`returned`） | Admin |
+| **模組 B** | `PATCH` | `/api/bookings/{id}/cancel` | 申請人或管理員取消借用單 | 已登入 |
 | **模組 C** | `GET` | `/api/courses` | 取得課程清單（教師僅看自己；管理員看全系） | Teacher/Admin |
-| **模組 C** | `POST/PUT/DELETE` | `/api/courses/{id}` | 教師登記志願/修改個人課程；管理員增刪指派課程 | Teacher/Admin |
-| **模組 C** | `PATCH` | `/api/courses/{id}/drag-drop` | 接收日曆拖曳後的星期/時間/教室並更新 | Admin |
+| **模組 C** | `POST/PUT/DELETE` | `/api/courses`、`/api/courses/{id}` | 教師登記志願/修改個人課程；管理員增刪指派課程 | Teacher/Admin |
+| **模組 C** | `PATCH` | `/api/courses/{course_id}/move` | 接收日曆拖曳後的日期/時間/教室並更新 | Admin |
+| **模組 C** | `PATCH` | `/api/courses/batch/move` | 批次移動多筆課程時段或教室 | Admin |
 | **模組 C** | `GET` | `/api/courses/conflicts` | 列出所有時間/教室衝突的課程清單 | Admin |
 
 ---
@@ -164,10 +185,5 @@
   * **360° 全景檢視**：[Pannellum.js](https://pannellum.org/)
   * **週日曆與 Drag & Drop 排課**：[FullCalendar.js](https://fullcalendar.io/)（啟用 `timeGridWeek` 視圖與 `editable: true` 即可支援滑鼠拖曳調課與事件變更回呼）。
 
-### 7.2 Git 分支管理策略
-為確保「共用同一個 Git Repo」且「每位組員皆有合理 Commit 紀錄」，建議採用以下分支結構：
-* `main`：最終 Demo 穩定版本（僅接受來自 `dev` 的 Merge）。
-* `dev`：整合測試分支（各模組完成後合併至此進行跨模組測試）。
-* `feat/core-and-space`：組員 A 開發分支（共用驗證 + 空間查詢與 360 全景）。
-* `feat/booking`：組員 B 開發分支（空間/物品預約、審核與領還紀錄）。
-* `feat/schedule`：組員 C 開發分支（志願排課、週日曆與 Drag & Drop）。
+### 7.2 Git 分支現況
+目前專案統一於 `main` 分支進行整合開發與維護（與 Vercel 部署連動），各次功能更新直接以明確的 commit 訊息提交至 `main`。

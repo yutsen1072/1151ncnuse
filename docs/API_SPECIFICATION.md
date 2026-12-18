@@ -1,237 +1,185 @@
-# 國立暨南國際大學 管理學院空間查詢模組
-## RESTful API 規格詳細規格書 (API Specification)
+# 國立暨南國際大學 管理學院空間與排課整合系統
+## RESTful API 規格書 (API Specification)
 
-- **Base URL**: `/api/v1`
+- **Base URL**: `/api`
 - **內容格式 (Content-Type)**: `application/json; charset=utf-8`
-- **身份驗證機制 (Authentication)**: 
-  - 公開查詢端點：免驗證 (無須 Bearer Token)
-  - 管理端點：`Authorization: Bearer <JWT_TOKEN>`
+- **回應結構**: 直接回傳 JSON 陣列或物件（錯誤時回傳 HTTP 4xx/5xx 與 `{"detail": "..."}`）。
+- **身份驗證機制 (Authentication)**:
+  - 公開端點：免驗證（無須 Bearer Token）。
+  - 受保護端點：於 Header 帶入 `Authorization: Bearer <ACCESS_TOKEN>`（由 `POST /api/auth/login` 簽發，採用 HMAC-SHA256 簽章，預設效期 8 小時）。
 
 ---
 
-## 1. 空間查詢與公開模組 (Public Endpoints)
+## 1. 共用選項端點 (Common Options)
 
-### 1.1 查詢教室空間列表
-- **端點**: `GET /api/v1/classrooms`
-- **權限**: 公開 (免登入)
-- **Query 參數**:
-  - `floor` *(選填, string)*: 樓層代碼 (例: `1F`, `2F`, `3F`, `4F`, `B1`)
-  - `type` *(選填, string)*: 空間性質 (例: `一般教室`, `個案教室`, `階梯教室`, `會議廳`, `研討室`)
-  - `min_capacity` *(選填, integer)*: 最小容納人數
-  - `keyword` *(選填, string)*: 關鍵字比對 (教室編號、名稱或描述)
-- **回應範例 (200 OK)**:
-```json
-{
-  "success": true,
-  "count": 2,
-  "data": [
-    {
-      "id": 1,
-      "room_code": "管112",
-      "name": "一般教學教室",
-      "floor_code": "1F",
-      "room_type": "一般教室",
-      "capacity": 50,
-      "map_coord_x": 28.5,
-      "map_coord_y": 36.2,
-      "panorama_url": "/assets/panoramas/room-112.jpg",
-      "facilities": [
-        "投影機",
-        "投影螢幕",
-        "無線網路",
-        "白板",
-        "冷氣與電扇",
-        "有線麥克風"
-      ]
-    },
-    {
-      "id": 5,
-      "room_code": "管213",
-      "name": "哈佛式個案討論教室",
-      "floor_code": "2F",
-      "room_type": "個案教室",
-      "capacity": 50,
-      "map_coord_x": 48.0,
-      "map_coord_y": 45.8,
-      "panorama_url": "/assets/panoramas/room-213.jpg",
-      "facilities": [
-        "投影機",
-        "布幕",
-        "無線麥克風1支",
-        "擴大機"
-      ]
-    }
-  ]
-}
-```
-
-### 1.2 取得單一教室詳細資料 (含 360 視角與借用規範)
-- **端點**: `GET /api/v1/classrooms/:id`
-- **權限**: 公開 (免登入)
-- **回應範例 (200 OK)**:
-```json
-{
-  "success": true,
-  "data": {
-    "id": 5,
-    "room_code": "管213",
-    "name": "哈佛式個案討論教室",
-    "floor_code": "2F",
-    "room_type": "個案教室",
-    "capacity": 50,
-    "map_coord_x": 48.0,
-    "map_coord_y": 45.8,
-    "panorama_url": "/assets/panoramas/room-213.jpg",
-    "default_yaw": 10.5,
-    "default_pitch": -5.0,
-    "default_hfov": 100.0,
-    "description": "比照哈佛大學商學院個案教學規格設計之環形教室，強化師生雙向思辨。",
-    "borrow_info": "個案討論、EMBA課程、國際企業專題優先借用。借用手續請洽管院二樓辦公室。",
-    "facilities": [
-      { "id": 1, "name": "投影機", "category": "影音設備" },
-      { "id": 2, "name": "布幕", "category": "影音設備" },
-      { "id": 3, "name": "無線麥克風1支", "category": "影音設備" },
-      { "id": 4, "name": "擴大機", "category": "影音設備" }
-    ],
-    "created_at": "2026-11-20T10:00:00Z",
-    "updated_at": "2026-11-25T08:30:00Z"
-  }
-}
-```
-
-### 1.3 取得樓層與平面圖配置
-- **端點**: `GET /api/v1/floors`
-- **權限**: 公開 (免登入)
-- **回應範例 (200 OK)**:
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "floor_code": "B1",
-      "floor_name": "地下各專業講堂與實驗室",
-      "svg_map_path": "/assets/maps/floor-b1.svg",
-      "classroom_count": 4
-    },
-    {
-      "floor_code": "1F",
-      "floor_name": "一樓主門廳與創業育成空間",
-      "svg_map_path": "/assets/maps/floor-1f.svg",
-      "classroom_count": 6
-    },
-    {
-      "floor_code": "2F",
-      "floor_name": "二樓主要教學區與演講廳",
-      "svg_map_path": "/assets/maps/floor-2f.svg",
-      "classroom_count": 8
-    }
-  ]
-}
-```
-
----
-
-## 2. 管理員維護模組 (Admin Protected Endpoints)
-
-### 2.1 管理員登入
-- **端點**: `POST /api/v1/auth/login`
+### 1.1 取得教師與教室下拉清單
+- **端點**: `GET /api/options`
 - **權限**: 公開
-- **請求格式 (JSON)**:
+- **回應範例 (200 OK)**:
+```json
+{
+  "teachers": [
+    { "id": 2, "name": "王老師", "username": "t001" }
+  ],
+  "classrooms": [
+    {
+      "id": 3,
+      "room_code": "管112",
+      "name": "一般教室",
+      "floor": "1F",
+      "capacity": 50
+    }
+  ]
+}
+```
+
+---
+
+## 2. 帳號驗證與管理模組 (`/api/auth/*`)
+
+| 方法 | 路徑 | 說明 | 權限 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | 提交帳號註冊申請（預設狀態為 `pending`，被退回者可重新申請） | 公開 |
+| `POST` | `/api/auth/login` | 帳號登入（須 `status == "active"`），回傳 `access_token` 與使用者資訊 | 公開 |
+| `POST` | `/api/auth/change-password` | 驗證舊密碼並更新為新密碼，同時換發新 `access_token` | 已登入 |
+| `GET` | `/api/auth/users` | 查詢使用者清單（可依 `status` 篩選） | Admin |
+| `PATCH` | `/api/auth/users/{user_id}/approve` | 核准待審核帳號（狀態設為 `active`） | Admin |
+| `PATCH` | `/api/auth/users/{user_id}/reject` | 退回帳號申請（狀態設為 `rejected`） | Admin |
+| `PATCH` | `/api/auth/users/{user_id}/status` | 更新帳號審核狀態 | Admin |
+| `DELETE` | `/api/auth/users/{user_id}` | 刪除使用者帳號 | Admin |
+
+### 2.1 帳號登入範例 (`POST /api/auth/login`)
+- **請求主體 (JSON)**:
 ```json
 {
   "username": "admin",
-  "password": "adminPassword123"
+  "password": "your_password"
 }
 ```
 - **回應範例 (200 OK)**:
 ```json
 {
-  "success": true,
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "admin": {
+  "access_token": "<HMAC_SHA256_TOKEN>",
+  "token_type": "bearer",
+  "user": {
     "id": 1,
     "username": "admin",
-    "display_name": "管院空間系統管理員",
-    "role": "superadmin"
+    "name": "系統管理員",
+    "email": "admin@ncnu.edu.tw",
+    "role": "admin",
+    "status": "active"
   }
 }
 ```
 
-### 2.2 新增教室資料 (Create)
-- **端點**: `POST /api/v1/classrooms`
-- **權限**: 管理員 (Header: `Authorization: Bearer <token>`)
-- **請求格式 (JSON)**:
+---
+
+## 3. 教室空間查詢與管理模組 (`/api/classrooms/*`)
+
+### 3.1 取得所有教室空間清單
+- **端點**: `GET /api/classrooms`
+- **權限**: 公開
+- **回應範例 (200 OK)**（直接回傳 JSON 陣列，依樓層與教室編號排序）:
+```json
+[
+  {
+    "id": 3,
+    "room_code": "管112",
+    "name": "一般教室",
+    "floor": "1F",
+    "capacity": 50,
+    "equipment_desc": "投影機、投影螢幕、無線網路、白板、冷氣與電扇、有線麥克風",
+    "panorama_url": "https://pannellum.org/images/bma-0.jpg",
+    "map_x": 25.0,
+    "map_y": 32.0
+  },
+  {
+    "id": 12,
+    "room_code": "管213",
+    "name": "個案教室",
+    "floor": "2F",
+    "capacity": 50,
+    "equipment_desc": "投影機、布幕、無線麥克風1支、擴大機",
+    "panorama_url": "https://pannellum.org/images/bma-0.jpg",
+    "map_x": 69.0,
+    "map_y": 26.0
+  }
+]
+```
+
+### 3.2 新增教室 (`POST /api/classrooms`)
+- **權限**: Admin (`Authorization: Bearer <token>`)
+- **請求主體 (JSON)**:
 ```json
 {
   "room_code": "管228",
-  "name": "個案階梯教室(二)",
-  "floor_code": "2F",
-  "room_type": "階梯教室",
+  "name": "個案階梯教室",
+  "floor": "2F",
   "capacity": 80,
-  "map_coord_x": 75.2,
-  "map_coord_y": 45.8,
-  "panorama_url": "/assets/panoramas/room-228.jpg",
-  "default_yaw": 0,
-  "default_pitch": 0,
-  "default_hfov": 100,
-  "description": "二樓第二個案階梯教室，適合80人規模之大型個案與研討。",
-  "borrow_info": "洽管院系所辦公室。",
-  "facility_ids": [1, 2, 3, 5, 6]
+  "equipment_desc": "投影機、布幕、資訊講桌、無線麥克風1支、冷氣、擴大機",
+  "panorama_url": "https://pannellum.org/images/cerro-toco-0.jpg",
+  "map_x": 34.0,
+  "map_y": 72.0
 }
 ```
-- **回應範例 (201 Created)**:
+- **回應 (201 Created)**: 直接回傳新建的教室 JSON 物件。
+
+### 3.3 修改教室 (`PUT /api/classrooms/{classroom_id}`)
+- **權限**: Admin (`Authorization: Bearer <token>`)
+- **請求主體**: 同 `POST /api/classrooms`。
+- **回應 (200 OK)**: 直接回傳更新後的教室 JSON 物件。
+
+### 3.4 刪除教室 (`DELETE /api/classrooms/{classroom_id}`)
+- **權限**: Admin (`Authorization: Bearer <token>`)
+- **說明**: 若該教室尚有關聯的 `bookings` 紀錄則阻擋刪除（400）；有關聯 `courses` 時會將其 `classroom_id` 設為 `NULL`。
+- **回應 (200 OK)**:
 ```json
 {
-  "success": true,
-  "message": "教室新增成功",
-  "data": { "id": 16, "room_code": "管228" }
+  "message": "已刪除教室 管228",
+  "id": 16
 }
 ```
 
-### 2.3 修改教室資料 (Update)
-- **端點**: `PUT /api/v1/classrooms/:id`
-- **權限**: 管理員 (Header: `Authorization: Bearer <token>`)
-- **請求格式 (JSON)**:
-```json
-{
-  "capacity": 85,
-  "map_coord_x": 76.0,
-  "map_coord_y": 46.2,
-  "facility_ids": [1, 2, 3, 5, 6, 7]
-}
-```
-- **回應範例 (200 OK)**:
-```json
-{
-  "success": true,
-  "message": "教室資料更新成功",
-  "updated_fields": ["capacity", "map_coord_x", "map_coord_y", "facility_ids"]
-}
-```
+---
 
-### 2.4 刪除教室資料 (Delete)
-- **端點**: `DELETE /api/v1/classrooms/:id`
-- **權限**: 管理員 (Header: `Authorization: Bearer <token>`)
-- **回應範例 (200 OK)**:
-```json
-{
-  "success": true,
-  "message": "教室資料已安全移除"
-}
-```
+## 4. 空間與物品預約借用模組 (`/api/bookings/*`)
 
-### 2.5 360 全景照片上傳端點
-- **端點**: `POST /api/v1/upload/panorama`
-- **權限**: 管理員 (Header: `Authorization: Bearer <token>`)
-- **Content-Type**: `multipart/form-data`
-- **請求欄位**: `file` (圖檔，支援 JPG/PNG，長寬比為 2:1 等距柱狀投影 equirectangular)
-- **回應範例 (200 OK)**:
-```json
-{
-  "success": true,
-  "url": "/assets/panoramas/upload_1795576000.jpg",
-  "width": 4096,
-  "height": 2048,
-  "aspect_ratio": "2:1"
-}
-```
+| 方法 | 路徑 | 說明 | 權限 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/bookings/availability` | 查詢指定日期與時段之可用／不可用教室狀態 | 公開 |
+| `GET` | `/api/bookings/classrooms` | 取得借用模組用教室清單 | 公開 |
+| `GET` | `/api/bookings/equipment` | 取得可借用器材清單與庫存資訊 | 公開 |
+| `GET` | `/api/bookings/courses` | 取得借用週表所需的已確認課程資料 | 公開 |
+| `GET` | `/api/bookings/weekly` | 查詢指定教室與週次之借用與排課佔用週表 | 公開 |
+| `GET` | `/api/bookings` | 查詢借用申請單清單（管理員可看全部，一般使用者看本人） | 已登入 |
+| `POST` | `/api/bookings` | 提交空間／器材借用申請（含課表與既有借用衝突檢查） | 已登入 |
+| `PATCH` | `/api/bookings/{booking_id}/review` | 管理員審核借用單（核准 / 退回與審核意見） | Admin |
+| `PATCH` | `/api/bookings/{booking_id}/handover` | 管理員註記領用（`checked_out`）與歸還（`returned`） | Admin |
+| `PATCH` | `/api/bookings/{booking_id}/cancel` | 申請人或管理員取消借用單 | 已登入 |
+| `DELETE` | `/api/bookings/{booking_id}` | 刪除借用紀錄 | 已登入 / Admin |
+| `PATCH` | `/api/bookings/{booking_id}/approve` | （相容端點）管理員核准空間借用 | Admin |
+
+---
+
+## 5. 志願排課與學期管理模組 (`/api/courses/*`)
+
+| 方法 | 路徑 | 說明 | 權限 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/courses/semester-settings` | 取得所有學期設定與現行學期 | 公開 / 已登入 |
+| `PUT` | `/api/courses/semester-settings` | 新增或更新學期設定 | Admin |
+| `PATCH` | `/api/courses/semester-settings/{semester_id}/activate` | 切換現行啟用學期 | Admin |
+| `DELETE` | `/api/courses/semester-settings/{semester_id}` | 刪除學期設定 | Admin |
+| `GET` | `/api/courses` | 取得排課清單（支援依角色、日期或教師篩選） | 已登入 |
+| `GET` | `/api/courses/conflicts` | 檢測教師衝堂、教室衝堂與借用衝突清單 | Admin |
+| `GET` | `/api/courses/lookup` | 依條件查詢課程資訊 | 已登入 |
+| `POST` | `/api/courses` | 教師登記授課志願或管理員新增排課 | Teacher / Admin |
+| `PATCH` | `/api/courses/batch/approve` | 批次核定待確認課程為 `confirmed` | Admin |
+| `PUT` | `/api/courses/{course_id}` | 更新課程資訊（含衝突檢查與異動通知） | Teacher / Admin |
+| `PATCH` | `/api/courses/batch/move` | 批次移動多筆課程日期／時段／教室 | Admin |
+| `PATCH` | `/api/courses/{course_id}/move` | 拖曳移動單筆課程日期／時段／教室 | Admin |
+| `DELETE` | `/api/courses/batch` | 批次刪除課程 | Admin |
+| `DELETE` | `/api/courses/{course_id}` | 刪除單筆課程 | Teacher / Admin |
+| `GET` | `/api/courses/notifications` | 取得教師課程異動通知清單 | Teacher / Admin |
+| `PATCH` | `/api/courses/notifications/read-all` | 將全部異動通知標記為已讀 | Teacher / Admin |
+| `PATCH` | `/api/courses/notifications/{notif_id}/read` | 將單筆異動通知標記為已讀 | Teacher / Admin |
+| `DELETE` | `/api/courses/notifications` | 清空目前使用者的異動通知 | Teacher / Admin |

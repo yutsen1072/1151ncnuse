@@ -2,6 +2,8 @@
 
 本專案為 **1151 軟體工程學期專案**，旨在為國立暨南國際大學管理學院打造一套整合「空間查詢與 360° 導覽」、「空間與物品預約借用」及「教師志願排課」的 Web 系統。全系統共用單一帳號驗證機制與 PostgreSQL 關聯式資料庫，並支援本機開發執行與 Vercel 雲端部署。
 
+> **現況基準說明**：本專案功能、API 與資料表結構皆以現行程式碼及 [docs/DATABASE_SCHEMA.sql](docs/DATABASE_SCHEMA.sql) 為準，其餘早期規劃文件（如 `system.md`、`資料庫＆後端.md`）僅供背景參考。
+
 ---
 
 ## 主要功能
@@ -45,13 +47,14 @@
 ├── backend/
 │   ├── main.py                    # 後端獨立啟動入口（Auth / Booking）
 │   ├── database.py                # 讀取 DATABASE_URL 與資料庫連線／欄位檢查
-│   ├── models.py                  # 資料表模型（User, Classroom, Booking, Course, SemesterSetting）
+│   ├── models.py                  # 資料表模型（User, Classroom, Booking, Course, SemesterSetting, CourseChangeNotification）
 │   ├── classrooms_seed.py         # 管院官方教室種子資料同步
 │   └── routers/
 │       ├── auth.py                # 帳號註冊、登入、密碼修改與審核 API
 │       ├── booking.py             # 空間與器材預約、週借用表、審核與領還 API
-│       ├── bookings.py            # 空間預約補充端點
-│       └── schedule.py            # 學期設定、志願排課、調課與衝突偵測 API
+│       ├── bookings.py            # 空間預約相容補充端點
+│       ├── classrooms.py          # 教室資料查詢與管理 CRUD API
+│       └── schedule.py            # 學期設定、志願排課、調課、通知與衝突偵測 API
 ├── frontend/
 │   ├── index.html                 # 系統整合首頁與管理儀表板
 │   ├── space-query.html           # 空間查詢、平面圖與 360° 全景導覽頁
