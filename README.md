@@ -2,7 +2,9 @@
 
 本專案為 **1151 軟體工程學期專案**，旨在為國立暨南國際大學管理學院打造一套整合「空間查詢與 360° 導覽」、「空間與物品預約借用」及「教師志願排課」的 Web 系統。全系統共用單一帳號驗證機制與 PostgreSQL 關聯式資料庫，並支援本機開發執行與 Vercel 雲端部署。
 
-> **現況基準說明**：本專案功能、API 與資料表結構皆以現行程式碼及 [docs/DATABASE_SCHEMA.sql](docs/DATABASE_SCHEMA.sql) 為準，其餘早期規劃文件（如 `system.md`、`資料庫＆後端.md`）僅供背景參考。
+**SQL 資料庫檔案**：[docs_and_sql/DATABASE_SCHEMA.sql](docs_and_sql/DATABASE_SCHEMA.sql)
+
+> **現況基準說明**：本專案功能、API 與資料表結構皆以現行程式碼及 [docs_and_sql/DATABASE_SCHEMA.sql](docs_and_sql/DATABASE_SCHEMA.sql) 為準，其餘早期規劃文件（如 `system.md`、`資料庫＆後端.md`）僅供背景參考。
 
 ---
 
@@ -65,7 +67,7 @@
 │   └── js/                        # 各模組與共用前端腳本
 ├── assets/
 │   └── maps/                      # 管院 1F–3F 向量平面圖（floor-1f.svg ~ floor-3f.svg）
-├── docs/
+├── docs_and_sql/
 │   ├── SYSTEM_ARCHITECTURE.md     # 系統整體架構設計文件
 │   ├── DATABASE_SCHEMA.sql        # 資料庫 DDL 與初始資料腳本
 │   └── API_SPECIFICATION.md       # RESTful API 規格說明
@@ -108,8 +110,8 @@
 
 ## 相關設計文件
 
-- [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md)：系統整體架構設計書
-- [docs/DATABASE_SCHEMA.sql](docs/DATABASE_SCHEMA.sql)：資料庫建表與初始資料腳本
-- [docs/API_SPECIFICATION.md](docs/API_SPECIFICATION.md)：API 介面規格書
+- [docs_and_sql/SYSTEM_ARCHITECTURE.md](docs_and_sql/SYSTEM_ARCHITECTURE.md)：系統整體架構設計書
+- [docs_and_sql/DATABASE_SCHEMA.sql](docs_and_sql/DATABASE_SCHEMA.sql)：資料庫建表與初始資料腳本
+- [docs_and_sql/API_SPECIFICATION.md](docs_and_sql/API_SPECIFICATION.md)：API 介面規格書
 - [system.md](system.md)：三模組整合架構與分工規劃
 - [資料庫＆後端.md](資料庫＆後端.md)：多人協作與雲端 PostgreSQL 設定指南

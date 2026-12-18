@@ -5,7 +5,7 @@
 
 ## 1. 系統概述與模組整合範圍
 
-本系統整合國立暨南國際大學管理學院三大核心業務，並共用單一帳號驗證機制與 PostgreSQL 關聯式資料庫（`backend/models.py` / `docs/DATABASE_SCHEMA.sql`）：
+本系統整合國立暨南國際大學管理學院三大核心業務，並共用單一帳號驗證機制與 PostgreSQL 關聯式資料庫（`backend/models.py` / `docs_and_sql/DATABASE_SCHEMA.sql`）：
 
 1. **帳號驗證與權限管理（Auth & RBAC）**：支援註冊申請、管理員帳號審核（`pending` / `active` / `rejected`）、登入簽發 Bearer Token 與修改密碼。
 2. **空間查詢與 360° 導覽模組（`frontend/space-query.html`）**：提供樓層／容量／設備篩選、1F–3F 互動式 SVG 平面圖定位、Pannellum 2.5.6 360° 全景瀏覽、一鍵跳轉預約與管理員教室 CRUD。
@@ -60,7 +60,7 @@ flowchart TD
 
 ## 3. 資料庫設計 (Database Schema & ERD)
 
-實際資料表定義於 `backend/models.py`，對應之 DDL 與種子資料腳本為 `docs/DATABASE_SCHEMA.sql`，共包含 6 張資料表：
+實際資料表定義於 `backend/models.py`，對應之 DDL 與種子資料腳本為 `docs_and_sql/DATABASE_SCHEMA.sql`，共包含 6 張資料表：
 
 ```mermaid
 erDiagram
@@ -155,7 +155,7 @@ erDiagram
 
 ## 4. API 模組總覽
 
-完整端點規格請參閱 [docs/API_SPECIFICATION.md](API_SPECIFICATION.md)：
+完整端點規格請參閱 [docs_and_sql/API_SPECIFICATION.md](API_SPECIFICATION.md)：
 
 - **共用選項**：`GET /api/options`
 - **帳號與權限 (`/api/auth/*`)**：註冊、登入、改密碼、使用者查詢、審核（`approve` / `reject` / `status`）與刪除。
