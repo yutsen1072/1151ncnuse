@@ -839,7 +839,10 @@ async function apiFetch(url, options = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(extractApiErrorMessage(data, res.status));
+    const err = new Error(extractApiErrorMessage(data, res.status));
+    err.status = res.status;
+    err.data = data;
+    throw err;
   }
   return data;
 }
@@ -1363,6 +1366,51 @@ async function initBookingData() {
 
 let isBookingSubmitting = false;
 
+function getSelectedRoomDisplayLabel() {
+  const roomSelect = document.getElementById("room");
+  const selectedOption = roomSelect?.selectedOptions?.[0];
+  if (!selectedOption || !selectedOption.value) return "-";
+  return (
+    selectedOption.dataset?.baseLabel ||
+    selectedOption.textContent.replace(/\s*\(此時段已預約／有課\)\s*$/, "").trim() ||
+    "-"
+  );
+}
+
+async function showBookingErrorModal(err, payload) {
+  clearBookingErrorMsg();
+  const errorMessage = String(err?.message || "送出預約時發生錯誤，請稍後再試。").trim();
+  const conflicts = Array.isArray(err?.data?.detail?.conflicts)
+    ? err.data.detail.conflicts.map((item) => String(item || "").trim()).filter(Boolean)
+    : [];
+  const isConflict =
+    err?.status === 409 ||
+    conflicts.length > 0 ||
+    /衝突|已有課程|已核准|已預約|剩餘可借數量/.test(errorMessage);
+
+  const roomLabel = getSelectedRoomDisplayLabel();
+  const timeSlotLabel = `${payload.booking_date} ${String(payload.start_time).slice(0, 5)}-${String(payload.end_time).slice(0, 5)}`;
+
+  if (typeof window.showConfirmModal === "function") {
+    await window.showConfirmModal({
+      title: isConflict ? "時段衝突" : "預約失敗",
+      message: errorMessage,
+      badgeText: "!",
+      variant: "danger",
+      details: [
+        { label: "借用空間", value: roomLabel },
+        { label: "所選時段", value: timeSlotLabel },
+      ],
+      warningText: conflicts.length > 0 ? `衝突明細：${conflicts.join("；")}` : "",
+      confirmText: isConflict ? "更換時段" : "我知道了",
+      hideCancel: true,
+      showCloseButton: true,
+    });
+  } else {
+    setMsg(`預約失敗：${errorMessage}`, true);
+  }
+}
+
 async function handleBookingSubmit(e) {
   e.preventDefault();
   if (isBookingSubmitting) return;
@@ -1456,45 +1504,15 @@ async function handleBookingSubmit(e) {
     submitBtn.classList.add("is-submitting");
   }
 
+  let created = null;
+  let submitError = null;
   try {
-    const created = await apiFetch(BOOKING_API, {
+    created = await apiFetch(BOOKING_API, {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    const purposeSelect = document.getElementById("purposeSelect");
-    if (purposeSelect) purposeSelect.value = "";
-    const customPurpose = document.getElementById("customPurpose");
-    if (customPurpose) customPurpose.value = "";
-    const bookingNote = document.getElementById("bookingNote");
-    if (bookingNote) bookingNote.value = "";
-    syncCustomPurposeField();
-    setMsg("");
-
-    const displayCode = created.booking_code || `#${created.id}`;
-    await Promise.all([
-      loadBookings(),
-      loadWeeklySchedule(),
-      refreshEquipmentAvailability(),
-    ]);
-    await window.showConfirmModal({
-      title: "預約成功",
-      message: "您的空間／物品預約申請已成功送出，目前為待審核狀態。",
-      badgeText: "✓",
-      details: [
-        { label: "借用代碼", value: displayCode },
-        { label: "單號", value: `#${created.id}` },
-        { label: "借用空間", value: [created.room_code, created.room_name].filter(Boolean).join(" ") || "-" },
-        { label: "借用時段", value: `${created.booking_date || payload.booking_date} ${String(created.start_time || payload.start_time).slice(0, 5)}-${String(created.end_time || payload.end_time).slice(0, 5)}` },
-      ],
-      confirmText: "查看紀錄",
-      hideCancel: true,
-    });
-    if (currentUser?.role === "admin") {
-      setAdminBookingSubtab("history");
-    }
-    document.getElementById("tb")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (err) {
-    setMsg(`預約失敗：${err.message}`, true);
+    submitError = err;
   } finally {
     isBookingSubmitting = false;
     if (submitBtn) {
@@ -1503,6 +1521,44 @@ async function handleBookingSubmit(e) {
     }
     syncSubmitButtonState();
   }
+
+  if (submitError) {
+    await showBookingErrorModal(submitError, payload);
+    return;
+  }
+
+  const purposeSelect = document.getElementById("purposeSelect");
+  if (purposeSelect) purposeSelect.value = "";
+  const customPurpose = document.getElementById("customPurpose");
+  if (customPurpose) customPurpose.value = "";
+  const bookingNote = document.getElementById("bookingNote");
+  if (bookingNote) bookingNote.value = "";
+  syncCustomPurposeField();
+  setMsg("");
+
+  const displayCode = created.booking_code || `#${created.id}`;
+  await Promise.all([
+    loadBookings(),
+    loadWeeklySchedule(),
+    refreshEquipmentAvailability(),
+  ]);
+  await window.showConfirmModal({
+    title: "預約成功",
+    message: "您的空間／物品預約申請已成功送出，目前為待審核狀態。",
+    badgeText: "✓",
+    details: [
+      { label: "借用代碼", value: displayCode },
+      { label: "單號", value: `#${created.id}` },
+      { label: "借用空間", value: [created.room_code, created.room_name].filter(Boolean).join(" ") || "-" },
+      { label: "借用時段", value: `${created.booking_date || payload.booking_date} ${String(created.start_time || payload.start_time).slice(0, 5)}-${String(created.end_time || payload.end_time).slice(0, 5)}` },
+    ],
+    confirmText: "查看紀錄",
+    hideCancel: true,
+  });
+  if (currentUser?.role === "admin") {
+    setAdminBookingSubtab("history");
+  }
+  document.getElementById("tb")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 const BOOKING_STATUS_FILTER_LABELS = {
