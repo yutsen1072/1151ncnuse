@@ -2917,8 +2917,16 @@ async function loadConflicts() {
     const visibleBookingIds = new Set(scheduleEvents
       .filter(isBookingEvent)
       .map((event) => String(event.booking_id ?? String(event.id).replace(/^booking-/, ""))));
-    const allConflicts = (data.conflicts || []).filter((conflict) =>
-      conflict.booking_id === undefined || visibleBookingIds.has(String(conflict.booking_id)));
+    const visibleCourseIds = new Set(scheduleEvents
+      .filter((event) => !isBookingEvent(event))
+      .map((event) => String(event.id)));
+    const allConflicts = (data.conflicts || []).filter((conflict) => {
+      const bookingVisible = conflict.booking_id === undefined || visibleBookingIds.has(String(conflict.booking_id));
+      const coursesVisible = !Array.isArray(conflict.course_ids)
+        || conflict.course_ids.length === 0
+        || conflict.course_ids.every((id) => visibleCourseIds.has(String(id)));
+      return bookingVisible && coursesVisible;
+    });
     const conflicts = isTeacher
       ? allConflicts.filter(isConflictRelevantToCurrentTeacher)
       : allConflicts;
@@ -3554,15 +3562,41 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
       return;
     }
 
-    if (recurringDates) {
-      showToast(currentUser.role === "admin"
-        ? `已直接排入課表：${formatSelectedWeekRange(selectedWeeks)}共 ${recurringDates.length} 筆`
-        : `已成功登記${formatSelectedWeekRange(selectedWeeks)}共 ${recurringDates.length} 筆排課志願（待審核）`);
-    } else {
-      showToast(data.message || "課程登記成功");
-    }
+    const isAdminAssign = currentUser.role === "admin";
+    const successMessage = recurringDates
+      ? (isAdminAssign
+        ? `已直接排入課表：${formatSelectedWeekRange(selectedWeeks)}共 ${recurringDates.length} 筆。`
+        : `已成功登記 ${formatSelectedWeekRange(selectedWeeks)}共 ${recurringDates.length} 筆排課志願（待審核）。`)
+      : (data.message || (isAdminAssign ? "課程已直接排入課表。" : "課程登記成功，已送出排課志願（待審核）。"));
+    const classroomLabel = document.getElementById("classroom-search")?.value.trim() || "未定教室";
+    const timeRangeLabel = `${formatPeriodTime(startTime)} - ${formatPeriodTime(endTime)}`;
+    const dateOrWeeksLabel = recurringDates
+      ? `${formatSelectedWeekRange(selectedWeeks)}（共 ${recurringDates.length} 週）`
+      : payload.course_date;
+
     resetCourseForm();
-    loadAllScheduleData();
+    await loadAllScheduleData();
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        { type: "ncnu:schedule-updated" },
+        window.location.protocol === "file:" || location.origin === "null" ? "*" : location.origin
+      );
+    }
+
+    await window.showConfirmModal({
+      title: isAdminAssign ? "排課成功" : "排課志願已送出",
+      message: successMessage,
+      details: [
+        { label: "課程名稱", value: payload.course_name || "-" },
+        { label: "上課日期／週次", value: dateOrWeeksLabel || "-" },
+        { label: "上課時段", value: timeRangeLabel },
+        { label: "教室", value: classroomLabel },
+      ],
+      badgeText: "✓",
+      confirmText: "確認",
+      hideCancel: true,
+      showCloseButton: true,
+    });
   } catch (err) {
     showToast("無法連線至後端伺服器", true);
   }
@@ -3653,6 +3687,12 @@ async function deleteCourse(item) {
     }
     showToast(data.message || (isBatch ? "課程批次刪除完成" : "課程已刪除"));
     await loadAllScheduleData();
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        { type: "ncnu:schedule-updated" },
+        window.location.protocol === "file:" || location.origin === "null" ? "*" : location.origin
+      );
+    }
   } catch (err) {
     showToast("連線後端失敗", true);
   }
