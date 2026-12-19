@@ -124,6 +124,48 @@
         text-align: right;
         word-break: break-all;
       }
+      .ncnu-confirm-details.is-collapsible {
+        cursor: pointer;
+        outline: none;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+      }
+      .ncnu-confirm-details.is-collapsible:hover,
+      .ncnu-confirm-details.is-collapsible:focus-within,
+      .ncnu-confirm-details.is-collapsible.is-expanded {
+        border-color: #C7D3CC;
+        background: #F4F2EC;
+      }
+      .ncnu-confirm-details-summary {
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px dashed #DFDBD0;
+        font-size: 12.5px;
+        color: #5C766B;
+      }
+      .ncnu-confirm-details-summary .ncnu-confirm-detail-value {
+        color: #5C766B;
+        font-weight: 600;
+      }
+      .ncnu-confirm-details-extra {
+        max-height: 0;
+        opacity: 0;
+        overflow: hidden;
+        transition: max-height 0.24s ease, opacity 0.18s ease;
+      }
+      .ncnu-confirm-details.is-collapsible:hover .ncnu-confirm-details-extra,
+      .ncnu-confirm-details.is-collapsible:focus-within .ncnu-confirm-details-extra,
+      .ncnu-confirm-details.is-collapsible.is-expanded .ncnu-confirm-details-extra {
+        max-height: 260px;
+        opacity: 1;
+        overflow-y: auto;
+        margin-top: 4px;
+        padding-right: 4px;
+      }
+      .ncnu-confirm-details.is-collapsible:hover .ncnu-confirm-details-summary,
+      .ncnu-confirm-details.is-collapsible:focus-within .ncnu-confirm-details-summary,
+      .ncnu-confirm-details.is-collapsible.is-expanded .ncnu-confirm-details-summary {
+        display: none;
+      }
       .ncnu-confirm-warning {
         margin: 0 0 16px;
         padding: 10px 12px;
@@ -229,6 +271,7 @@
       badgeText = "",
       hideCancel = false,
       details = null,
+      collapsibleDetails = false,
       warningText = "",
       requireInput = null,
       showCloseButton = false,
@@ -279,10 +322,12 @@
 
       if (Array.isArray(details) && details.length > 0) {
         const detailsEl = document.createElement("div");
-        detailsEl.className = "ncnu-confirm-details";
-        details.forEach((item) => {
+        const isCollapsible = Boolean(collapsibleDetails && details.length > 1);
+        detailsEl.className = `ncnu-confirm-details${isCollapsible ? " is-collapsible" : ""}`;
+
+        const createDetailRow = (item, extraClass = "") => {
           const row = document.createElement("div");
-          row.className = "ncnu-confirm-detail-row";
+          row.className = `ncnu-confirm-detail-row${extraClass ? ` ${extraClass}` : ""}`;
           const lbl = document.createElement("span");
           lbl.className = "ncnu-confirm-detail-label";
           lbl.textContent = item.label || "";
@@ -290,8 +335,47 @@
           val.className = "ncnu-confirm-detail-value";
           val.textContent = item.value ?? "-";
           row.append(lbl, val);
-          detailsEl.appendChild(row);
-        });
+          return row;
+        };
+
+        if (isCollapsible) {
+          detailsEl.tabIndex = 0;
+          detailsEl.setAttribute("aria-expanded", "false");
+          detailsEl.appendChild(createDetailRow(details[0]));
+
+          const summaryRow = createDetailRow(
+            {
+              label: "其餘衝突",
+              value: `另有 ${details.length - 1} 筆時段重疊（滑鼠移入查看全部）`,
+            },
+            "ncnu-confirm-details-summary"
+          );
+          detailsEl.appendChild(summaryRow);
+
+          const extraWrap = document.createElement("div");
+          extraWrap.className = "ncnu-confirm-details-extra";
+          details.slice(1).forEach((item) => {
+            extraWrap.appendChild(createDetailRow(item));
+          });
+          detailsEl.appendChild(extraWrap);
+
+          const toggleExpanded = () => {
+            const next = !detailsEl.classList.contains("is-expanded");
+            detailsEl.classList.toggle("is-expanded", next);
+            detailsEl.setAttribute("aria-expanded", String(next));
+          };
+          detailsEl.addEventListener("click", toggleExpanded);
+          detailsEl.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              toggleExpanded();
+            }
+          });
+        } else {
+          details.forEach((item) => {
+            detailsEl.appendChild(createDetailRow(item));
+          });
+        }
         dialog.appendChild(detailsEl);
       }
 
@@ -487,10 +571,12 @@
 
       if (Array.isArray(details) && details.length > 0) {
         const detailsEl = document.createElement("div");
-        detailsEl.className = "ncnu-confirm-details";
-        details.forEach((item) => {
+        const isCollapsible = Boolean(collapsibleDetails && details.length > 1);
+        detailsEl.className = `ncnu-confirm-details${isCollapsible ? " is-collapsible" : ""}`;
+
+        const createDetailRow = (item, extraClass = "") => {
           const row = document.createElement("div");
-          row.className = "ncnu-confirm-detail-row";
+          row.className = `ncnu-confirm-detail-row${extraClass ? ` ${extraClass}` : ""}`;
           const lbl = document.createElement("span");
           lbl.className = "ncnu-confirm-detail-label";
           lbl.textContent = item.label || "";
@@ -498,8 +584,47 @@
           val.className = "ncnu-confirm-detail-value";
           val.textContent = item.value ?? "-";
           row.append(lbl, val);
-          detailsEl.appendChild(row);
-        });
+          return row;
+        };
+
+        if (isCollapsible) {
+          detailsEl.tabIndex = 0;
+          detailsEl.setAttribute("aria-expanded", "false");
+          detailsEl.appendChild(createDetailRow(details[0]));
+
+          const summaryRow = createDetailRow(
+            {
+              label: "其餘衝突",
+              value: `另有 ${details.length - 1} 筆時段重疊（滑鼠移入查看全部）`,
+            },
+            "ncnu-confirm-details-summary"
+          );
+          detailsEl.appendChild(summaryRow);
+
+          const extraWrap = document.createElement("div");
+          extraWrap.className = "ncnu-confirm-details-extra";
+          details.slice(1).forEach((item) => {
+            extraWrap.appendChild(createDetailRow(item));
+          });
+          detailsEl.appendChild(extraWrap);
+
+          const toggleExpanded = () => {
+            const next = !detailsEl.classList.contains("is-expanded");
+            detailsEl.classList.toggle("is-expanded", next);
+            detailsEl.setAttribute("aria-expanded", String(next));
+          };
+          detailsEl.addEventListener("click", toggleExpanded);
+          detailsEl.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              toggleExpanded();
+            }
+          });
+        } else {
+          details.forEach((item) => {
+            detailsEl.appendChild(createDetailRow(item));
+          });
+        }
         dialog.appendChild(detailsEl);
       }
 

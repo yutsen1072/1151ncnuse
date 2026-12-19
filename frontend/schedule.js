@@ -3638,22 +3638,17 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
 
     if (res.status === 409 && data.detail && Array.isArray(data.detail.conflicts)) {
       const conflicts = data.detail.conflicts;
-      const details = conflicts.slice(0, 6).map((c) => ({
+      const details = conflicts.map((c) => ({
         label: [c.week_label || c.date, c.time_range].filter(Boolean).join(" · "),
         value: `【${c.type || "時段衝突"}】${c.name || ""}${c.reason ? `（${c.reason}）` : ""}`,
       }));
-      if (conflicts.length > 6) {
-        details.push({
-          label: "其餘衝突",
-          value: `另有 ${conflicts.length - 6} 筆時段重疊`,
-        });
-      }
       const forceSubmit = await window.showConfirmModal({
         title: "偵測到排課時段衝突",
         message: currentUser.role === "admin"
           ? "所選時段與現有課程或空間借用重疊，仍要直接排入課表嗎？"
           : "所選時段與已核定課程／已核准空間借用重疊，仍要送出志願或選擇其他時間？",
         details,
+        collapsibleDetails: conflicts.length > 1,
         warningText: "選擇「仍要排入」將送出並保留為待審或衝突項目；若要避開重疊，請選「選擇其他時間」修改表單。",
         confirmText: "仍要排入",
         cancelText: "選擇其他時間",

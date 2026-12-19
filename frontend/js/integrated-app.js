@@ -34,7 +34,7 @@
   const modules = {
     space: { src: "space-query.html?embedded=1", title: "管院空間查詢", adminTitle: "管院空間管理", requiresLogin: false },
     booking: { src: "booking.html?embedded=1", title: "空間與物品預約", adminTitle: "空間與物品管理", requiresLogin: true },
-    schedule: { src: "schedule.html?embedded=1&v=20261219-4", title: "志願排課系統", adminTitle: "志願排課管理", requiresLogin: true },
+    schedule: { src: "schedule.html?embedded=1&v=20261219-5", title: "志願排課系統", adminTitle: "志願排課管理", requiresLogin: true },
     other: { title: "其他", adminTitle: "其他", requiresLogin: true, requiresAdmin: true },
   };
 
@@ -236,9 +236,9 @@
   }
 
   function formatCourseChangeLine(change) {
-    if (!change) return "";
+    if (!change || typeof change !== "object") return "";
     if (change.kind === "info") {
-      return change.text || change.after || "";
+      return String(change.text || change.after || "").trim();
     }
     if (change.kind === "schedule") {
       const fmtClock = (t) => (window.NcnuTimeFormat ? window.NcnuTimeFormat.formatClockTime(t) : String(t || "").slice(0, 5));
@@ -247,15 +247,30 @@
         change.before_start && change.before_end ? `${fmtClock(change.before_start)}-${fmtClock(change.before_end)}` : "",
       ].filter(Boolean).join(" ");
       if (!change.after_date && !change.after_start) {
-        return `原時段：${beforeText}`;
+        return beforeText ? `原時段：${beforeText}` : "";
       }
       const afterText = [
         change.after_weekday || change.after_date,
         change.after_start && change.after_end ? `${fmtClock(change.after_start)}-${fmtClock(change.after_end)}` : "",
       ].filter(Boolean).join(" ");
-      return `時段：${beforeText} → ${afterText}`;
+      if (!beforeText && !afterText) return "";
+      return `時段：${beforeText || "-"} → ${afterText || "-"}`;
     }
-    return `${change.field || "項目"}：${change.before || "-"} → ${change.after || "-"}`;
+    const field = String(change.field || "").trim();
+    const beforeVal = String(change.before ?? change.old_value ?? "").trim();
+    const afterVal = String(change.after ?? change.new_value ?? "").trim();
+    const isEmptyMarker = (v) => !v || v === "-" || v === "→";
+    if (isEmptyMarker(beforeVal) && isEmptyMarker(afterVal)) {
+      return "";
+    }
+    return `${field || "異動項目"}：${beforeVal || "-"} → ${afterVal || "-"}`;
+  }
+
+  function getRenderableCourseChangeLines(notif) {
+    const rawLines = (Array.isArray(notif?.changes) ? notif.changes : [])
+      .map(formatCourseChangeLine)
+      .filter(Boolean);
+    return rawLines.length > 0 ? rawLines : ["已更新課程排定資訊"];
   }
 
   function renderTeacherCourseChangeToast() {
@@ -293,10 +308,10 @@
       head.append(title, tag);
       item.appendChild(head);
 
-      (Array.isArray(notif.changes) ? notif.changes : []).forEach((chg) => {
+      getRenderableCourseChangeLines(notif).forEach((text) => {
         const line = document.createElement("div");
         line.className = "teacher-course-toast-diff";
-        line.textContent = formatCourseChangeLine(chg);
+        line.textContent = text;
         item.appendChild(line);
       });
 
@@ -459,10 +474,10 @@
       titleRow.append(titleText, badge);
       content.appendChild(titleRow);
 
-      (Array.isArray(notif.changes) ? notif.changes : []).forEach((chg) => {
+      getRenderableCourseChangeLines(notif).forEach((text) => {
         const line = document.createElement("p");
         line.className = "review-notice-detail";
-        line.textContent = formatCourseChangeLine(chg);
+        line.textContent = text;
         content.appendChild(line);
       });
 

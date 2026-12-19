@@ -895,13 +895,50 @@ def record_course_change_notification(
         return f"{start_d or ''}（{_weekday_zh(start_d)}）".strip("（）")
 
     changes = []
-    if action_type in {"created", "approved"}:
-        headline = "管理員已為您新增課程" if action_type == "created" else "課程已審核通過"
-        changes.append({"kind": "info", "text": headline})
-        changes.append({"kind": "info", "text": f"教室：{before_room}"})
+    if action_type == "created":
+        time_range_label = f"{_format_date_range(before_date)} {before_start}-{before_end}".strip()
         changes.append({
             "kind": "info",
-            "text": f"時段：{_format_date_range(before_date)} {before_start}-{before_end}".strip(),
+            "field": "通知",
+            "before": "未排課",
+            "after": "管理員已為您新增課程",
+            "text": "管理員已為您新增課程",
+        })
+        changes.append({
+            "kind": "info",
+            "field": "教室",
+            "before": "-",
+            "after": before_room,
+            "text": f"教室：{before_room}",
+        })
+        changes.append({
+            "kind": "info",
+            "field": "時段",
+            "before": "-",
+            "after": time_range_label,
+            "text": f"時段：{time_range_label}",
+        })
+    elif action_type == "approved":
+        time_range_label = f"{_format_date_range(before_date)} {before_start}-{before_end}".strip()
+        changes.append({
+            "kind": "text",
+            "field": "狀態",
+            "before": "待審核",
+            "after": "已核定",
+        })
+        changes.append({
+            "kind": "info",
+            "field": "教室",
+            "before": "待審核",
+            "after": before_room,
+            "text": f"教室：{before_room}",
+        })
+        changes.append({
+            "kind": "info",
+            "field": "時段",
+            "before": "待審核",
+            "after": time_range_label,
+            "text": f"時段：{time_range_label}",
         })
     elif action_type == "deleted":
         changes.append({
@@ -970,9 +1007,13 @@ def record_course_change_notification(
                 "after_end": after_end,
             })
         if changes and week_count > 1:
+            range_label = _format_date_range(after_date)
             changes.append({
                 "kind": "info",
-                "text": f"適用範圍：{_format_date_range(after_date)}",
+                "field": "適用範圍",
+                "before": "單週",
+                "after": range_label,
+                "text": f"適用範圍：{range_label}",
             })
 
     if not changes:
