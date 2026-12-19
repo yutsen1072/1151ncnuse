@@ -34,7 +34,7 @@
   const modules = {
     space: { src: "space-query.html?embedded=1", title: "管院空間查詢", adminTitle: "管院空間管理", requiresLogin: false },
     booking: { src: "booking.html?embedded=1", title: "空間與物品預約", adminTitle: "空間與物品管理", requiresLogin: true },
-    schedule: { src: "schedule.html?embedded=1", title: "志願排課系統", adminTitle: "志願排課管理", requiresLogin: true },
+    schedule: { src: "schedule.html?embedded=1&v=20261219-4", title: "志願排課系統", adminTitle: "志願排課管理", requiresLogin: true },
     other: { title: "其他", adminTitle: "其他", requiresLogin: true, requiresAdmin: true },
   };
 
@@ -237,6 +237,9 @@
 
   function formatCourseChangeLine(change) {
     if (!change) return "";
+    if (change.kind === "info") {
+      return change.text || change.after || "";
+    }
     if (change.kind === "schedule") {
       const fmtClock = (t) => (window.NcnuTimeFormat ? window.NcnuTimeFormat.formatClockTime(t) : String(t || "").slice(0, 5));
       const beforeText = [
@@ -269,7 +272,13 @@
     }
     teacherToastList.replaceChildren();
 
-    const actionLabels = { updated: "已修改", moved: "已改期", deleted: "已取消" };
+    const actionLabels = {
+      created: "已新增",
+      approved: "已核定",
+      updated: "課程異動",
+      moved: "已改期",
+      deleted: "已取消",
+    };
     unreadChanges.forEach((notif) => {
       const item = document.createElement("div");
       item.className = "teacher-course-toast-item";
@@ -426,7 +435,13 @@
       return;
     }
 
-    const changeActionLabels = { updated: "已修改", moved: "已改期", deleted: "已取消" };
+    const changeActionLabels = {
+      created: "已新增",
+      approved: "已核定",
+      updated: "課程異動",
+      moved: "已改期",
+      deleted: "已取消",
+    };
     teacherCourseChangeNotifications.forEach((notif) => {
       const card = document.createElement("article");
       card.className = `review-notice-card${notif.is_read ? " is-read" : ""}`;

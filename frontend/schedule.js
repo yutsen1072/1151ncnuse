@@ -3369,6 +3369,36 @@ function editCourse(item) {
   document.getElementById("form-card").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+function resolveCourseTeacherLabel(teacherVal) {
+  const matched = allTeachers.find(
+    (t) => String(t.id) === String(teacherVal) || String(t.username) === String(teacherVal)
+  );
+  if (matched) return matched.name || matched.username || String(teacherVal);
+  if (currentUser?.role === "teacher") return currentUser.name || currentUser.username || String(teacherVal || "-");
+  return String(teacherVal || "-");
+}
+
+function buildScheduleModalDetails({ courseName, teacherLabel, classroomLabel, dateLabel, timeRangeLabel }) {
+  return [
+    { label: "課程名稱", value: courseName || "-" },
+    { label: "授課教師", value: teacherLabel || "-" },
+    { label: "教室", value: classroomLabel || "未定教室" },
+    { label: "上課日期／時段", value: [dateLabel, timeRangeLabel].filter(Boolean).join(" · ") || "-" },
+  ];
+}
+
+async function showScheduleSuccessModal(options) {
+  if (typeof window.showConfirmModal !== "function") {
+    console.error("[schedule] window.showConfirmModal 未定義，無法顯示中央成功彈窗。", options);
+    return;
+  }
+  try {
+    await window.showConfirmModal(options);
+  } catch (modalError) {
+    console.error("[schedule] 顯示中央成功彈窗失敗：", modalError, options);
+  }
+}
+
 async function updateCourse(item, payload) {
   const courseIds = item.ids || [item.id];
   const allRecords = courseIds.map((id) => scheduleEvents.find((event) => String(event.id) === String(id)));
@@ -3472,15 +3502,24 @@ async function updateCourse(item, payload) {
       updatedCount = 1;
     }
 
-    if (revertedToPending) {
-      showToast(
-        updatedCount > 1
-          ? `已修改定期課程，共 ${updatedCount} 筆（因異動時間或教室已改為待審核）`
-          : "課程修改成功（因異動時間或教室已改為待審核）"
-      );
-    } else {
-      showToast(updatedCount > 1 ? `已修改定期課程，共 ${updatedCount} 筆` : "課程修改成功");
-    }
+    const successMessage = revertedToPending
+      ? (updatedCount > 1
+        ? `已修改定期課程，共 ${updatedCount} 筆（因異動時間或教室已改為待審核）。`
+        : "課程修改成功（因異動時間或教室已改為待審核）。")
+      : (updatedCount > 1
+        ? `已將修改套用至定期課程，共 ${updatedCount} 週。`
+        : "課程排課資料已更新。");
+    const teacherLabel = resolveCourseTeacherLabel(payload.teacher_id);
+    const classroomLabel = document.getElementById("classroom-search")?.value.trim() || "未定教室";
+    const timeRangeLabel = `${formatPeriodTime(payload.start_time.slice(0, 5))} - ${formatPeriodTime(payload.end_time.slice(0, 5))}`;
+    const shiftedDates = records.map((record) => {
+      const [year, month, day] = record.course_date.split("-").map(Number);
+      return localDateString(new Date(year, month - 1, day + (Number.isFinite(dayShift) ? dayShift : 0)));
+    });
+    const dateLabel = records.length > 1
+      ? `${shiftedDates[0]} ~ ${shiftedDates[shiftedDates.length - 1]}（共 ${records.length} 週）`
+      : shiftedDates[0];
+
     resetCourseForm();
     await loadAllScheduleData();
     if (window.parent && window.parent !== window) {
@@ -3489,6 +3528,22 @@ async function updateCourse(item, payload) {
         window.location.protocol === "file:" || location.origin === "null" ? "*" : location.origin
       );
     }
+
+    await showScheduleSuccessModal({
+      title: "修改成功",
+      message: successMessage,
+      details: buildScheduleModalDetails({
+        courseName: payload.course_name,
+        teacherLabel,
+        classroomLabel,
+        dateLabel,
+        timeRangeLabel,
+      }),
+      badgeText: "✓",
+      confirmText: "確定",
+      hideCancel: true,
+      showCloseButton: true,
+    });
   } catch (error) {
     const reason = error?.message === "Failed to fetch"
       ? "無法連線至後端伺服器或被 CORS 阻擋（請確認後端服務已啟動）"
@@ -3629,6 +3684,7 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
         ? `已直接排入課表：${formatSelectedWeekRange(selectedWeeks)}共 ${recurringDates.length} 筆。`
         : `已成功登記 ${formatSelectedWeekRange(selectedWeeks)}共 ${recurringDates.length} 筆排課志願（待審核）。`)
       : (data.message || (isAdminAssign ? "課程已直接排入課表。" : "課程登記成功，已送出排課志願（待審核）。"));
+    const teacherLabel = resolveCourseTeacherLabel(payload.teacher_id);
     const classroomLabel = document.getElementById("classroom-search")?.value.trim() || "未定教室";
     const timeRangeLabel = `${formatPeriodTime(startTime)} - ${formatPeriodTime(endTime)}`;
     const dateOrWeeksLabel = recurringDates
@@ -3644,17 +3700,18 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
       );
     }
 
-    await window.showConfirmModal({
-      title: isAdminAssign ? "排課成功" : "排課志願已送出",
+    await showScheduleSuccessModal({
+      title: "排課成功",
       message: successMessage,
-      details: [
-        { label: "課程名稱", value: payload.course_name || "-" },
-        { label: "上課日期／週次", value: dateOrWeeksLabel || "-" },
-        { label: "上課時段", value: timeRangeLabel },
-        { label: "教室", value: classroomLabel },
-      ],
+      details: buildScheduleModalDetails({
+        courseName: payload.course_name,
+        teacherLabel,
+        classroomLabel,
+        dateLabel: dateOrWeeksLabel,
+        timeRangeLabel,
+      }),
       badgeText: "✓",
-      confirmText: "確認",
+      confirmText: "確定",
       hideCancel: true,
       showCloseButton: true,
     });

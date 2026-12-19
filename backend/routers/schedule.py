@@ -719,6 +719,27 @@ def create_course(
         for requested_date in requested_dates
     ]
     session.add_all(new_courses)
+    if viewer.role == "admin" and resolved_teacher_id != viewer.id and new_courses:
+        sorted_new = sorted(new_courses, key=lambda c: c.course_date)
+        first_new = sorted_new[0]
+        last_new = sorted_new[-1]
+        record_course_change_notification(
+            session,
+            teacher_id=resolved_teacher_id,
+            action_type="created",
+            before_snapshot={
+                "course_code": first_new.course_code,
+                "course_name": first_new.course_name,
+                "teacher_id": first_new.teacher_id,
+                "classroom_id": first_new.classroom_id,
+                "course_date": first_new.course_date,
+                "start_time": first_new.start_time,
+                "end_time": first_new.end_time,
+                "status": first_new.status,
+            },
+            week_count=len(sorted_new),
+            end_date=last_new.course_date,
+        )
     commit_course_changes(session)
     for new_course in new_courses:
         session.refresh(new_course)
@@ -791,9 +812,38 @@ def approve_courses_batch(
                     detail=f"{course.course_date} 批次課程彼此時段衝突，無法核定",
                 )
 
+    approved_groups: dict[tuple, list[Course]] = {}
     for course in courses:
         course.status = "confirmed"
         session.add(course)
+        if course.teacher_id != _admin.id:
+            key = (course.teacher_id, (course.course_code or "").strip(), course.course_name)
+            approved_groups.setdefault(key, []).append(course)
+
+    if approved_groups:
+        rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
+        for (target_teacher_id, _code, _name), group_courses in approved_groups.items():
+            sorted_group = sorted(group_courses, key=lambda c: c.course_date)
+            first_c = sorted_group[0]
+            last_c = sorted_group[-1]
+            record_course_change_notification(
+                session,
+                teacher_id=target_teacher_id,
+                action_type="approved",
+                before_snapshot={
+                    "course_code": first_c.course_code,
+                    "course_name": first_c.course_name,
+                    "teacher_id": first_c.teacher_id,
+                    "classroom_id": first_c.classroom_id,
+                    "course_date": first_c.course_date,
+                    "start_time": first_c.start_time,
+                    "end_time": first_c.end_time,
+                    "status": first_c.status,
+                },
+                rooms_map=rooms_map,
+                week_count=len(sorted_group),
+                end_date=last_c.course_date,
+            )
     session.commit()
     return {"message": f"共 {len(courses)} 筆課程已核定", "ids": payload.ids}
 
@@ -821,8 +871,12 @@ def record_course_change_notification(
     after_snapshot: Optional[dict] = None,
     rooms_map: Optional[dict[int, str]] = None,
     week_count: int = 1,
+    end_date: Optional[date] = None,
 ) -> None:
-    if not teacher_id or before_snapshot.get("status") != "confirmed":
+    CONFIRMED_STATUSES = {"confirmed", "approved", "已核定"}
+    if not teacher_id:
+        return
+    if action_type not in {"created", "approved"} and before_snapshot.get("status") not in CONFIRMED_STATUSES:
         return
 
     if rooms_map is None:
@@ -833,8 +887,23 @@ def record_course_change_notification(
     before_start = str(before_snapshot.get("start_time") or "")[:5]
     before_end = str(before_snapshot.get("end_time") or "")[:5]
 
+    def _format_date_range(start_d: Optional[date]) -> str:
+        if week_count > 1 and start_d and end_date and end_date != start_d:
+            return f"{start_d} ~ {end_date}（{_weekday_zh(start_d)}，共 {week_count} 週）"
+        if week_count > 1 and start_d:
+            return f"{start_d}（{_weekday_zh(start_d)}，共 {week_count} 週）"
+        return f"{start_d or ''}（{_weekday_zh(start_d)}）".strip("（）")
+
     changes = []
-    if action_type == "deleted":
+    if action_type in {"created", "approved"}:
+        headline = "管理員已為您新增課程" if action_type == "created" else "課程已審核通過"
+        changes.append({"kind": "info", "text": headline})
+        changes.append({"kind": "info", "text": f"教室：{before_room}"})
+        changes.append({
+            "kind": "info",
+            "text": f"時段：{_format_date_range(before_date)} {before_start}-{before_end}".strip(),
+        })
+    elif action_type == "deleted":
         changes.append({
             "field": "狀態",
             "kind": "text",
@@ -899,6 +968,11 @@ def record_course_change_notification(
                 "after_weekday": _weekday_zh(after_date),
                 "after_start": after_start,
                 "after_end": after_end,
+            })
+        if changes and week_count > 1:
+            changes.append({
+                "kind": "info",
+                "text": f"適用範圍：{_format_date_range(after_date)}",
             })
 
     if not changes:
@@ -1147,6 +1221,7 @@ def update_courses_batch(
             updated_snapshots.append((course, before_snapshot, after_snapshot))
 
         if operator_role == "admin":
+            CONFIRMED_STATUSES = {"confirmed", "approved", "已核定"}
             notified_groups: dict[int, list[tuple[dict, dict]]] = {}
             for _course, before_snap, after_snap in updated_snapshots:
                 if operator_id != before_snap["teacher_id"]:
@@ -1154,15 +1229,22 @@ def update_courses_batch(
             if notified_groups:
                 rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
                 for target_teacher_id, snaps in notified_groups.items():
-                    first_before, first_after = snaps[0]
+                    sorted_snaps = sorted(snaps, key=lambda pair: pair[1]["course_date"])
+                    first_before, first_after = sorted_snaps[0]
+                    _last_before, last_after = sorted_snaps[-1]
+                    is_newly_approved = (
+                        first_before.get("status") not in CONFIRMED_STATUSES
+                        and first_after.get("status") in CONFIRMED_STATUSES
+                    )
                     record_course_change_notification(
                         session,
                         teacher_id=target_teacher_id,
-                        action_type="updated",
+                        action_type="approved" if is_newly_approved else "updated",
                         before_snapshot=first_before,
                         after_snapshot=first_after,
                         rooms_map=rooms_map,
-                        week_count=len(snaps),
+                        week_count=len(sorted_snaps),
+                        end_date=last_after.get("course_date"),
                     )
 
         commit_course_changes(session)
@@ -1203,10 +1285,15 @@ def update_course(
     )
 
     if operator_role == "admin" and operator_id != before_snapshot["teacher_id"]:
+        CONFIRMED_STATUSES = {"confirmed", "approved", "已核定"}
+        is_newly_approved = (
+            before_snapshot.get("status") not in CONFIRMED_STATUSES
+            and after_snapshot.get("status") in CONFIRMED_STATUSES
+        )
         record_course_change_notification(
             session,
             teacher_id=before_snapshot["teacher_id"],
-            action_type="updated",
+            action_type="approved" if is_newly_approved else "updated",
             before_snapshot=before_snapshot,
             after_snapshot=after_snapshot,
         )
