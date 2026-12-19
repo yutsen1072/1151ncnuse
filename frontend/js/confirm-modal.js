@@ -524,6 +524,7 @@
       title = "請選擇調整範圍",
       message = "",
       details = null,
+      collapsibleDetails = false,
       choices = [],
       showCloseButton = false,
       onSelect = null,

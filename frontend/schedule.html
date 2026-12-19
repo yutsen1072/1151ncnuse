@@ -221,6 +221,35 @@
     .conflict-box.checking .conflict-title { color: #3E5C76; margin-bottom: 0; }
     .conflict-list { margin: 0; padding-left: 18px; font-size: 0.9rem; color: #8E3B3B; }
     .conflict-list li { margin-bottom: 4px; }
+    .conflict-box.is-collapsible { cursor: pointer; outline: none; }
+    .conflict-box.is-collapsible .conflict-extra-item { display: none; }
+    .conflict-box.is-collapsible .conflict-summary-item {
+      list-style: none;
+      margin-left: -18px;
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed #DFB4B4;
+      color: #5C766B;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .conflict-box.is-collapsible:hover .conflict-list,
+    .conflict-box.is-collapsible:focus-within .conflict-list,
+    .conflict-box.is-collapsible.is-expanded .conflict-list {
+      max-height: 240px;
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+    .conflict-box.is-collapsible:hover .conflict-extra-item,
+    .conflict-box.is-collapsible:focus-within .conflict-extra-item,
+    .conflict-box.is-collapsible.is-expanded .conflict-extra-item {
+      display: list-item;
+    }
+    .conflict-box.is-collapsible:hover .conflict-summary-item,
+    .conflict-box.is-collapsible:focus-within .conflict-summary-item,
+    .conflict-box.is-collapsible.is-expanded .conflict-summary-item {
+      display: none;
+    }
 
     /* 課程清單表格 */
     .table-wrap { width: 100%; overflow-x: auto; }
@@ -1252,7 +1281,7 @@
   </div>
 
   <script src="js/time-format.js?v=20261216"></script>
-  <script src="js/confirm-modal.js?v=20261219-5"></script>
-  <script src="schedule.js?v=20261219-5"></script>
+  <script src="js/confirm-modal.js?v=20261219-7"></script>
+  <script src="schedule.js?v=20261219-6"></script>
 </body>
 </html>

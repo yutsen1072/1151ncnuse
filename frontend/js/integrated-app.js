@@ -34,7 +34,7 @@
   const modules = {
     space: { src: "space-query.html?embedded=1", title: "管院空間查詢", adminTitle: "管院空間管理", requiresLogin: false },
     booking: { src: "booking.html?embedded=1", title: "空間與物品預約", adminTitle: "空間與物品管理", requiresLogin: true },
-    schedule: { src: "schedule.html?embedded=1&v=20261219-5", title: "志願排課系統", adminTitle: "志願排課管理", requiresLogin: true },
+    schedule: { src: "schedule.html?embedded=1&v=20261219-7", title: "志願排課系統", adminTitle: "志願排課管理", requiresLogin: true },
     other: { title: "其他", adminTitle: "其他", requiresLogin: true, requiresAdmin: true },
   };
 

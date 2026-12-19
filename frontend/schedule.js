@@ -2774,7 +2774,9 @@ function setConflictPanelState(state, summaryText) {
   const list = document.getElementById("conflict-list");
   if (!panel || !summary) return;
 
-  panel.classList.remove("checking", "clean");
+  panel.classList.remove("checking", "clean", "is-collapsible", "is-expanded");
+  panel.removeAttribute("tabindex");
+  panel.removeAttribute("aria-expanded");
   if (state === "hidden") {
     panel.classList.add("hidden");
     if (list) list.innerHTML = "";
@@ -2900,9 +2902,56 @@ function isConflictRelevantToCurrentTeacher(conflict) {
   return false;
 }
 
+function renderConflictPanelList(conflicts) {
+  const panel = document.getElementById("conflict-panel");
+  const list = document.getElementById("conflict-list");
+  if (!panel || !list) return;
+
+  list.innerHTML = "";
+  const hasMultiple = Array.isArray(conflicts) && conflicts.length > 1;
+  panel.classList.toggle("is-collapsible", hasMultiple);
+  panel.classList.remove("is-expanded");
+  if (hasMultiple) {
+    panel.tabIndex = 0;
+    panel.setAttribute("aria-expanded", "false");
+    if (!panel.dataset.collapseBound) {
+      panel.dataset.collapseBound = "1";
+      const togglePanel = () => {
+        if (!panel.classList.contains("is-collapsible")) return;
+        const next = !panel.classList.contains("is-expanded");
+        panel.classList.toggle("is-expanded", next);
+        panel.setAttribute("aria-expanded", String(next));
+      };
+      panel.addEventListener("click", togglePanel);
+      panel.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          togglePanel();
+        }
+      });
+    }
+  } else {
+    panel.removeAttribute("tabindex");
+    panel.removeAttribute("aria-expanded");
+  }
+
+  conflicts.forEach((c, index) => {
+    const li = document.createElement("li");
+    if (index > 0) li.className = "conflict-extra-item";
+    li.textContent = `【${c.type}】(${c.date}) ${c.detail}`;
+    list.appendChild(li);
+
+    if (index === 0 && hasMultiple) {
+      const summaryLi = document.createElement("li");
+      summaryLi.className = "conflict-summary-item";
+      summaryLi.textContent = `其餘衝突：另有 ${conflicts.length - 1} 筆（滑鼠移入查看全部）`;
+      list.appendChild(summaryLi);
+    }
+  });
+}
+
 // 取得並渲染時間衝突警告 (GET /api/courses/conflicts)
 async function loadConflicts() {
-  const list = document.getElementById("conflict-list");
   const isAdmin = currentUser?.role === "admin";
   const isTeacher = currentUser?.role === "teacher";
   if (isTeacher) {
@@ -2946,14 +2995,7 @@ async function loadConflicts() {
         setConflictPanelState("hidden", "");
       } else {
         setConflictPanelState("error", `偵測到 ${conflicts.length} 筆與您相關的排課／空間衝堂，請確認以下時段：`);
-        if (list) {
-          list.innerHTML = "";
-          conflicts.forEach((c) => {
-            const li = document.createElement("li");
-            li.textContent = `【${c.type}】(${c.date}) ${c.detail}`;
-            list.appendChild(li);
-          });
-        }
+        renderConflictPanelList(conflicts);
       }
       return;
     }
@@ -2962,14 +3004,7 @@ async function loadConflicts() {
       setConflictPanelState("clean", "目前排課與空間借用均無任何時間衝突");
     } else if (isAdmin) {
       setConflictPanelState("error", `偵測到 ${conflicts.length} 筆排課／空間衝堂，請拖曳課表或調整時段：`);
-      if (list) {
-        list.innerHTML = "";
-        conflicts.forEach((c) => {
-          const li = document.createElement("li");
-          li.textContent = `【${c.type}】(${c.date}) ${c.detail}`;
-          list.appendChild(li);
-        });
-      }
+      renderConflictPanelList(conflicts);
     }
   } catch (err) {
     setConflictPanelState("error", "衝突偵測載入失敗");
