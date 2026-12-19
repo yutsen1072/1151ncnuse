@@ -1107,6 +1107,8 @@
       }
     } else if (event.data?.type === "ncnu:logout") {
       document.getElementById("logout").click();
+    } else if (event.data?.type === "ncnu:schedule-updated") {
+      refreshReviewNotifications();
     }
   });
   window.addEventListener("admin-pending-users-updated", (event) => {

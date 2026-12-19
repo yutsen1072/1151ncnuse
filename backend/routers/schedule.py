@@ -283,6 +283,11 @@ class CourseBatchRequest(BaseModel):
     ids: List[int]
 
 
+class CourseBatchUpdate(CourseUpdate):
+    ids: List[int]
+    day_shift: int = 0
+
+
 def get_optional_viewer(
     authorization: Optional[str] = Header(default=None),
     session: Session = Depends(get_session),
@@ -456,26 +461,29 @@ def get_schedule_conflicts(
                 or (bool(t1_code) and t1_code == t2_code)
                 or (bool(t1_name) and t1_name == t2_name)
             )
-            if same_teacher:
-                t_ids = [tid for tid in (t1_id, t2_id) if tid is not None]
-                conflicts.append({
-                    "type": "教師時間衝突",
-                    "date": str(c1.course_date),
-                    "detail": f"{users_map.get(c1.teacher_id)} 同時段有「{c1.course_name}」({c1.start_time}-{c1.end_time}) 與「{c2.course_name}」({c2.start_time}-{c2.end_time})",
-                    "course_ids": [c1.id, c2.id],
-                    "teacher_ids": t_ids,
-                    "teacher_codes": [usernames_map[tid] for tid in t_ids if usernames_map.get(tid)],
-                    "teacher_names": [users_map[tid] for tid in t_ids if users_map.get(tid)],
-                })
-
-            # 條件 2：同一間教室在同一時段被兩門課佔用（排除未定教室）
             r1_code = rooms_map.get(c1.classroom_id, "") if c1.classroom_id else ""
-            if c1.classroom_id and c2.classroom_id and c1.classroom_id == c2.classroom_id and r1_code and r1_code != "未定教室":
+            same_room = bool(
+                c1.classroom_id
+                and c2.classroom_id
+                and c1.classroom_id == c2.classroom_id
+                and r1_code
+                and r1_code != "未定教室"
+            )
+            if same_teacher or same_room:
                 t_ids = [tid for tid in (t1_id, t2_id) if tid is not None]
+                if same_teacher and same_room:
+                    conflict_type = "教師與教室時間衝突"
+                    detail = f"{users_map.get(c1.teacher_id)} 於教室 {r1_code} 同時段有「{c1.course_name}」({c1.start_time}-{c1.end_time}) 與「{c2.course_name}」({c2.start_time}-{c2.end_time})"
+                elif same_teacher:
+                    conflict_type = "教師時間衝突"
+                    detail = f"{users_map.get(c1.teacher_id)} 同時段有「{c1.course_name}」({c1.start_time}-{c1.end_time}) 與「{c2.course_name}」({c2.start_time}-{c2.end_time})"
+                else:
+                    conflict_type = "教室排課衝突"
+                    detail = f"教室 {r1_code} 同時段有「{c1.course_name}」({c1.start_time}-{c1.end_time}) 與「{c2.course_name}」({c2.start_time}-{c2.end_time})"
                 conflicts.append({
-                    "type": "教室排課衝突",
+                    "type": conflict_type,
                     "date": str(c1.course_date),
-                    "detail": f"教室 {r1_code} 同時段有「{c1.course_name}」({c1.start_time}-{c1.end_time}) 與「{c2.course_name}」({c2.start_time}-{c2.end_time})",
+                    "detail": detail,
                     "course_ids": [c1.id, c2.id],
                     "teacher_ids": t_ids,
                     "teacher_codes": [usernames_map[tid] for tid in t_ids if usernames_map.get(tid)],
@@ -984,26 +992,21 @@ def delete_all_course_notifications(
 # ==========================================
 # 4. 修改課程 (老師僅能改自己課程 / 管理員可改全部並指派老師)
 # ==========================================
-@router.put("/{course_id}")
-def update_course(
-    course_id: int,
-    payload: CourseUpdate,
-    current_user: User = Depends(get_authenticated_user),
-    session: Session = Depends(get_session),
-):
+def _apply_course_update(
+    course: Course,
+    raw_update_data: dict,
+    current_user: User,
+    session: Session,
+    *,
+    exclude_course_ids: Optional[set[int]] = None,
+) -> tuple[dict, dict]:
+    """Validate and apply an update dict to a single Course without committing."""
     operator_id = current_user.id
     operator_role = current_user.role
-    if operator_role not in {"teacher", "admin"}:
-        raise HTTPException(status_code=403, detail="權限不足：只有教師或管理員可以修改課程")
-    course = session.get(Course, course_id)
-    if not course:
-        raise HTTPException(status_code=404, detail="找不到該課程")
-
-    # 權限驗證：老師只能修改自己的課程
     if operator_role == "teacher" and course.teacher_id != operator_id:
         raise HTTPException(status_code=403, detail="權限不足：老師只能修改自己的課程")
 
-    update_data = payload.model_dump(exclude_unset=True)
+    update_data = dict(raw_update_data)
     if "course_code" in update_data:
         update_data["course_code"] = normalize_course_code(update_data["course_code"])
         if update_data["course_code"] != normalize_course_code(course.course_code):
@@ -1020,6 +1023,7 @@ def update_course(
             update_data["teacher_id"] = resolve_target_teacher_id(
                 update_data["teacher_id"], current_user, session
             )
+
     CONFIRMED_STATUSES = {"confirmed", "approved", "已核定"}
     if update_data.get("status") in CONFIRMED_STATUSES and operator_role != "admin":
         raise HTTPException(status_code=403, detail="只有管理員可以核定課程")
@@ -1050,12 +1054,13 @@ def update_course(
         target_start = update_data.get("start_time", course.start_time)
         target_end = update_data.get("end_time", course.end_time)
         if target_room_id is not None:
+            excluded = exclude_course_ids or {course.id}
             confirmed_courses = session.exec(
                 select(Course).where(
                     Course.course_date == target_date,
                     Course.classroom_id == target_room_id,
                     Course.status == "confirmed",
-                    Course.id != course.id,
+                    Course.id.notin_(excluded),
                 )
             ).all()
             for existing in confirmed_courses:
@@ -1088,17 +1093,116 @@ def update_course(
     for key, value in update_data.items():
         setattr(course, key, value)
 
+    after_snapshot = {
+        "course_code": course.course_code,
+        "course_name": course.course_name,
+        "teacher_id": course.teacher_id,
+        "classroom_id": course.classroom_id,
+        "course_date": course.course_date,
+        "start_time": course.start_time,
+        "end_time": course.end_time,
+        "status": course.status,
+    }
+    session.add(course)
+    return before_snapshot, after_snapshot
+
+
+@router.put("/batch")
+def update_courses_batch(
+    payload: CourseBatchUpdate,
+    current_user: User = Depends(get_authenticated_user),
+    session: Session = Depends(get_session),
+):
+    operator_id = current_user.id
+    operator_role = current_user.role
+    if operator_role not in {"teacher", "admin"}:
+        raise HTTPException(status_code=403, detail="權限不足：只有教師或管理員可以修改課程")
+    if not payload.ids or len(set(payload.ids)) != len(payload.ids):
+        raise HTTPException(status_code=400, detail="批次課程 ID 不可為空或重複")
+
+    courses = session.exec(select(Course).where(Course.id.in_(payload.ids))).all()
+    courses_by_id = {course.id: course for course in courses}
+    missing_ids = [course_id for course_id in payload.ids if course_id not in courses_by_id]
+    if missing_ids:
+        raise HTTPException(status_code=404, detail=f"找不到課程紀錄：{missing_ids}")
+
+    ordered_courses = [courses_by_id[cid] for cid in payload.ids]
+    base_update_data = payload.model_dump(exclude_unset=True, exclude={"ids", "day_shift", "course_date"})
+    day_shift = payload.day_shift or 0
+    exclude_ids = set(payload.ids)
+    updated_snapshots: list[tuple[Course, dict, dict]] = []
+
+    try:
+        for course in ordered_courses:
+            per_course_data = dict(base_update_data)
+            if day_shift:
+                per_course_data["course_date"] = course.course_date + timedelta(days=day_shift)
+            before_snapshot, after_snapshot = _apply_course_update(
+                course,
+                per_course_data,
+                current_user,
+                session,
+                exclude_course_ids=exclude_ids,
+            )
+            updated_snapshots.append((course, before_snapshot, after_snapshot))
+
+        if operator_role == "admin":
+            notified_groups: dict[int, list[tuple[dict, dict]]] = {}
+            for _course, before_snap, after_snap in updated_snapshots:
+                if operator_id != before_snap["teacher_id"]:
+                    notified_groups.setdefault(before_snap["teacher_id"], []).append((before_snap, after_snap))
+            if notified_groups:
+                rooms_map = {r.id: r.room_code for r in session.exec(select(Classroom)).all()}
+                for target_teacher_id, snaps in notified_groups.items():
+                    first_before, first_after = snaps[0]
+                    record_course_change_notification(
+                        session,
+                        teacher_id=target_teacher_id,
+                        action_type="updated",
+                        before_snapshot=first_before,
+                        after_snapshot=first_after,
+                        rooms_map=rooms_map,
+                        week_count=len(snaps),
+                    )
+
+        commit_course_changes(session)
+    except Exception:
+        session.rollback()
+        raise
+
+    for course in ordered_courses:
+        session.refresh(course)
+    return {
+        "message": f"共 {len(ordered_courses)} 筆課程已更新",
+        "updated_count": len(ordered_courses),
+        "courses": ordered_courses,
+    }
+
+
+@router.put("/{course_id}")
+def update_course(
+    course_id: int,
+    payload: CourseUpdate,
+    current_user: User = Depends(get_authenticated_user),
+    session: Session = Depends(get_session),
+):
+    operator_id = current_user.id
+    operator_role = current_user.role
+    if operator_role not in {"teacher", "admin"}:
+        raise HTTPException(status_code=403, detail="權限不足：只有教師或管理員可以修改課程")
+    course = session.get(Course, course_id)
+    if not course:
+        raise HTTPException(status_code=404, detail="找不到該課程")
+
+    update_data = payload.model_dump(exclude_unset=True)
+    before_snapshot, after_snapshot = _apply_course_update(
+        course,
+        update_data,
+        current_user,
+        session,
+    )
+
     if operator_role == "admin" and operator_id != before_snapshot["teacher_id"]:
-        after_snapshot = {
-            "course_code": course.course_code,
-            "course_name": course.course_name,
-            "teacher_id": course.teacher_id,
-            "classroom_id": course.classroom_id,
-            "course_date": course.course_date,
-            "start_time": course.start_time,
-            "end_time": course.end_time,
-            "status": course.status,
-        }
         record_course_change_notification(
             session,
             teacher_id=before_snapshot["teacher_id"],
@@ -1107,7 +1211,6 @@ def update_course(
             after_snapshot=after_snapshot,
         )
 
-    session.add(course)
     commit_course_changes(session)
     session.refresh(course)
     return {"message": "課程更新成功", "course": course}

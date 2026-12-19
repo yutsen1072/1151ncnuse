@@ -3398,18 +3398,57 @@ async function updateCourse(item, payload) {
     cancelText: "取消",
   });
   if (!confirmed) return;
-  let updatedCount = 0;
-  let revertedToPending = false;
-
   try {
-    for (const record of records) {
+    const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+    const putHeaders = { "Content-Type": "application/json" };
+    if (token) putHeaders.Authorization = `Bearer ${token}`;
+
+    const isBatchUpdate = records.length > 1;
+    let updatedCount = 0;
+    let revertedToPending = false;
+
+    if (isBatchUpdate) {
+      const { course_date: _ignoredDate, ...batchFields } = payload;
+      const batchPayload = {
+        ...batchFields,
+        ids: records.map((record) => record.id),
+        day_shift: Number.isFinite(dayShift) ? dayShift : 0,
+      };
+      const res = await fetch(`${COURSE_API}/batch`, {
+        method: "PUT",
+        headers: putHeaders,
+        body: JSON.stringify(batchPayload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const detail = Array.isArray(data.detail)
+          ? data.detail.map((d) => d?.msg || JSON.stringify(d)).join("；")
+          : (typeof data.detail === "string"
+            ? data.detail
+            : (data.detail?.message || `HTTP ${res.status} 課程批次修改失敗`));
+        throw new Error(detail);
+      }
+      const updatedList = Array.isArray(data.courses) ? data.courses : [];
+      const returnedCount = data.updated_count !== undefined && data.updated_count !== null
+        ? Number(data.updated_count)
+        : updatedList.length;
+      if (!Number.isFinite(returnedCount) || returnedCount !== batchPayload.ids.length) {
+        throw new Error(
+          `批次更新筆數不一致：送出 ${batchPayload.ids.length} 筆，後端實際回傳 ${data.updated_count ?? updatedList.length} 筆。`
+        );
+      }
+      updatedCount = returnedCount;
+      revertedToPending = records.some((record, idx) => {
+        const wasConfirmed = getNormalizedCourseStatus(record) === "confirmed";
+        const nextStatus = updatedList[idx]?.status;
+        return wasConfirmed && nextStatus === "pending";
+      });
+    } else {
+      const record = records[0];
       const wasConfirmed = getNormalizedCourseStatus(record) === "confirmed";
       const [year, month, day] = record.course_date.split("-").map(Number);
       const courseDate = localDateString(new Date(year, month - 1, day + dayShift));
       const updatePayload = { ...payload, course_date: courseDate };
-      const token = localStorage.getItem("authToken") || localStorage.getItem("token");
-      const putHeaders = { "Content-Type": "application/json" };
-      if (token) putHeaders.Authorization = `Bearer ${token}`;
       const res = await fetch(
         `${COURSE_API}/${record.id}`,
         {
@@ -3430,7 +3469,7 @@ async function updateCourse(item, payload) {
       if (wasConfirmed && data?.course?.status === "pending") {
         revertedToPending = true;
       }
-      updatedCount += 1;
+      updatedCount = 1;
     }
 
     if (revertedToPending) {
@@ -3444,18 +3483,36 @@ async function updateCourse(item, payload) {
     }
     resetCourseForm();
     await loadAllScheduleData();
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        { type: "ncnu:schedule-updated" },
+        window.location.protocol === "file:" || location.origin === "null" ? "*" : location.origin
+      );
+    }
   } catch (error) {
     const reason = error?.message === "Failed to fetch"
       ? "無法連線至後端伺服器或被 CORS 阻擋（請確認後端服務已啟動）"
       : (error?.message || "課程修改失敗");
-    showToast(`課程修改未完成（${updatedCount}/${records.length} 筆已更新）：${reason}`, true);
     await loadAllScheduleData();
+    await window.showConfirmModal({
+      title: "課程修改失敗",
+      message: records.length > 1
+        ? `批次修改未完成，所有週次皆維持原狀（未部分寫入）：\n${reason}`
+        : `無法儲存課程修改：\n${reason}`,
+      variant: "danger",
+      badgeText: "!",
+      confirmText: "確認",
+      hideCancel: true,
+      showCloseButton: true,
+    });
   }
 }
 
 // 送出新增排課志願 / 管理員直接排課 (POST /api/courses)
+let isSubmittingCourseForm = false;
 document.getElementById("course-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (isSubmittingCourseForm) return;
   const startTime = document.getElementById("start-time").value;
   const endTime = document.getElementById("end-time").value;
   if (timeToMinutes(startTime) >= timeToMinutes(endTime)) {
@@ -3499,20 +3556,24 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
     end_time: endTime + ":00",
   };
 
-  if (editingCourse) {
-    await updateCourse(editingCourse, payload);
-    return;
-  }
-  payload.status = currentUser.role === "admin" ? "confirmed" : "pending";
-  if (recurringDates) payload.dates = recurringDates;
-
-  const token = localStorage.getItem("authToken") || localStorage.getItem("token");
-  const authHeaders = {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+  const submitBtn = document.getElementById("submit-course-btn");
+  isSubmittingCourseForm = true;
+  if (submitBtn) submitBtn.disabled = true;
 
   try {
+    if (editingCourse) {
+      await updateCourse(editingCourse, payload);
+      return;
+    }
+    payload.status = currentUser.role === "admin" ? "confirmed" : "pending";
+    if (recurringDates) payload.dates = recurringDates;
+
+    const token = localStorage.getItem("authToken") || localStorage.getItem("token");
+    const authHeaders = {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+
     let res = await fetch(COURSE_API, {
       method: "POST",
       headers: authHeaders,
@@ -3599,6 +3660,9 @@ document.getElementById("course-form").addEventListener("submit", async (e) => {
     });
   } catch (err) {
     showToast("無法連線至後端伺服器", true);
+  } finally {
+    isSubmittingCourseForm = false;
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
